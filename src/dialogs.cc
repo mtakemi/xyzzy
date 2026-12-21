@@ -185,8 +185,7 @@ buffer_list_init_item (HWND list)
         lvi.iSubItem = 2;
         store_string (list, symbol_value (Vmode_name, bp), &lvi);
         lvi.iSubItem = 3;
-        store_string (list, (stringp (bp->lfile_name)
-                             ? bp->lfile_name : bp->lalternate_file_name),
+        store_string (list, bp->display_file_name (),
                       &lvi);
       }
 

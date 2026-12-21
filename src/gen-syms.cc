@@ -1781,6 +1781,8 @@ static symbols ed[] =
   DEFUN3 (get-buffer-file-name, 0, 1, 0),
   DEFUN3 (set-buffer-alternate-file-name, 1, 1, 0),
   DEFUN3 (get-buffer-alternate-file-name, 0, 1, 0),
+  DEFUN3 (set-buffer-display-file-name, 1, 2, 0),
+  DEFUN3 (get-buffer-display-file-name, 0, 1, 0),
   DEFUN3 (default-directory, 0, 1, 0),
   DEFUN3 (set-default-directory, 1, 1, 0),
   DEFCMD3 (rename-buffer, 1, 1, 0, "sRename buffer: "),

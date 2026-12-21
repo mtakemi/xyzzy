@@ -712,6 +712,8 @@
 (si::defun-builtin get-buffer-file-name (&optional buffer))
 (si::defun-builtin set-buffer-alternate-file-name (name &optional buffer))
 (si::defun-builtin get-buffer-alternate-file-name (&optional buffer))
+(si::defun-builtin set-buffer-display-file-name (name &optional buffer identification))
+(si::defun-builtin get-buffer-display-file-name (&optional buffer))
 (si::defun-builtin default-directory (&optional buffer))
 (si::defun-builtin set-default-directory (directory &optional buffer))
 (si::defun-builtin rename-buffer (buffer-name &optional buffer))

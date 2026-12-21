@@ -14062,6 +14062,25 @@ get-buffer-createを用いて実装されています。
 </chapter>
 
 <chapter>
+<title>get-buffer-display-file-name</title>
+<type>Function</type>
+<arguments>get-buffer-display-file-name &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+set-buffer-display-file-name で設定した、ファイル名の代わりに表示する名前を
+返します。設定していないときと、設定したあとでファイル名が変わったときは
+nil を返します。
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>set-buffer-display-file-name</seealso>
+<link></link>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>get-buffer-file-name</title>
 <type>Function</type>
 <arguments>get-buffer-file-name &amp;optional BUFFER</arguments>
@@ -24500,6 +24519,41 @@ get-buffer-file-nameの戻り値がnilの場合）に限り、
   xyzzy 0.2.2.236 から利用可能です。
 </description>
 <seealso>set-buffer-colors</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-buffer-display-file-name</title>
+<type>Function</type>
+<arguments>set-buffer-display-file-name NAME &amp;optional BUFFER IDENTIFICATION</arguments>
+<package>editor</package>
+<description>
+バッファ BUFFER のファイル名の代わりに表示する名前を NAME にします。NAME が
+nil なら元に戻します。表示が変わるのは、モードライン・タイトルバー・
+ステータスバーの書式の %f と %F、タイトルバー、バッファバーのツールチップ、
+バッファの一覧、印刷のヘッダーです。get-buffer-file-name が返すファイル名や、
+保存するファイルは変わりません。
+
+  NAME           : 表示する名前を指定します。
+  BUFFER         : バッファを指定します。省略すると選択しているバッファです。
+  IDENTIFICATION : %b (バッファ名) の前に付ける文字列を指定します。
+
+設定はそのときのファイル名に対するものとして覚え、ファイル名が変わったら
+(rename や emacs-write-file など) 使いません。ファイル名のないバッファでは
+エラーになります。設定しているバッファでは、%* のあとに Emacs のモード
+ラインと同じく @ を表示します。
+
+リモートのファイルを扱う拡張は、/ssh:HOST:PATH で開いたバッファ (実際のファイル名は作業用
+コピー) で、リモートの名前とホスト名を表示するのに使います。
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>get-buffer-display-file-name</seealso>
+<seealso>set-buffer-alternate-file-name</seealso>
+<seealso>get-buffer-file-name</seealso>
+<link></link>
 <section>バッファ</section>
 <file>builtin.l</file>
 </chapter>

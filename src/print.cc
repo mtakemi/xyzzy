@@ -1394,8 +1394,7 @@ char *
 print_engine::fmt_filename_short (char *b, char *be)
 {
   lisp name;
-  if (!stringp (name = pe_bp->lfile_name)
-      && !stringp (name = pe_bp->lalternate_file_name))
+  if (!stringp (name = pe_bp->display_file_name ()))
     return fmt_buffer_name (b, be);
 
   const Char *p0, *pe, *p;
@@ -1413,8 +1412,7 @@ char *
 print_engine::fmt_filename_long (char *b, char *be)
 {
   lisp name;
-  if (!stringp (name = pe_bp->lfile_name)
-      && !stringp (name = pe_bp->lalternate_file_name))
+  if (!stringp (name = pe_bp->display_file_name ()))
     return fmt_buffer_name (b, be);
 
   char s[PATH_MAX + 1];
@@ -1792,8 +1790,7 @@ print_engine::doprint1 (HWND hwnd)
 
   char *docname;
   lisp name;
-  if (stringp (name = pe_bp->lfile_name)
-      || stringp (name = pe_bp->lalternate_file_name))
+  if (stringp (name = pe_bp->display_file_name ()))
     {
       docname = (char *)alloca (xstring_length (name) * 2 + 32);
       w2s (docname, name);

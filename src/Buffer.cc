@@ -191,6 +191,7 @@ Buffer::Buffer (lisp name, lisp filename, lisp dirname, int temporary)
                    : xsymbol_value (Qdefault_dir)));
   lfile_name = filename;
   lalternate_file_name = Qnil;
+  ldisplay_file_name = Qnil;
   lmarkers = Qnil;
   lminibuffer_buffer = Qnil;
   lminibuffer_default = Qnil;
@@ -909,6 +910,7 @@ Fdelete_buffer (lisp buffer)
       bp->erase ();
       bp->lfile_name = Qnil;
       bp->lalternate_file_name = Qnil;
+      bp->ldisplay_file_name = Qnil;
       Frename_buffer (make_string ("*scratch*"), bp->lbp);
       if (bp->read_only_p ())
         bp->set_local_variable (Vbuffer_read_only, Qnil);
@@ -1025,6 +1027,74 @@ lisp
 Fget_buffer_alternate_file_name (lisp buffer)
 {
   return Buffer::coerce_to_buffer (buffer)->lalternate_file_name;
+}
+
+int
+Buffer::display_file_name_p () const
+{
+  lisp x = ldisplay_file_name;
+  return (consp (x) && stringp (xcar (x)) && stringp (lfile_name)
+          && string_equalp (xcar (x), lfile_name)
+          && consp (xcdr (x)) && stringp (xcar (xcdr (x))));
+}
+
+lisp
+Buffer::display_file_name () const
+{
+  if (display_file_name_p ())
+    return xcar (xcdr (ldisplay_file_name));
+  if (stringp (lfile_name))
+    return lfile_name;
+  if (stringp (lalternate_file_name))
+    return lalternate_file_name;
+  return Qnil;
+}
+
+lisp
+Buffer::display_identification () const
+{
+  if (!display_file_name_p ())
+    return Qnil;
+  lisp x = xcdr (xcdr (ldisplay_file_name));
+  return consp (x) && stringp (xcar (x)) ? xcar (x) : Qnil;
+}
+
+/// <summary>
+/// BUFFER のファイル名の代わりに、モードライン・タイトルバー・バッファバー・
+/// バッファの一覧・印刷のヘッダーに表示する名前を NAME にする (nil なら戻す)。
+/// IDENTIFICATION を渡すと、%b でバッファ名の前に付ける。いまのファイル名に
+/// 対する設定として覚え、ファイル名が変わったら使わない。
+/// get-buffer-file-name は変わらない。lisp/remote.l がリモートの名前を表示するのに使う。
+/// </summary>
+lisp
+Fset_buffer_display_file_name (lisp name, lisp buffer, lisp identification)
+{
+  Buffer *bp = Buffer::coerce_to_buffer (buffer);
+  if (!name || name == Qnil)
+    bp->ldisplay_file_name = Qnil;
+  else
+    {
+      check_string (name);
+      if (identification && identification != Qnil)
+        check_string (identification);
+      else
+        identification = Qnil;
+      if (!stringp (bp->lfile_name))
+        FEsimple_error (Eno_file_name);
+      bp->ldisplay_file_name = xcons (bp->lfile_name,
+                                      xcons (name, xcons (identification, Qnil)));
+    }
+  bp->modify_mode_line ();
+  bp->modify_buffer_bar ();
+  bp->set_frame_title (1);
+  return Qt;
+}
+
+lisp
+Fget_buffer_display_file_name (lisp buffer)
+{
+  Buffer *bp = Buffer::coerce_to_buffer (buffer);
+  return bp->display_file_name_p () ? xcar (xcdr (bp->ldisplay_file_name)) : Qnil;
 }
 
 lisp
@@ -1299,12 +1369,8 @@ Buffer::refresh_title_bar () const
     }
   else
     {
-      lisp x;
-      if (stringp (lfile_name))
-        x = lfile_name;
-      else if (stringp (lalternate_file_name))
-        x = lalternate_file_name;
-      else
+      lisp x = display_file_name ();
+      if (x == Qnil)
         x = lbuffer_name;
 
       int l = (xstring_length (x) * 2 + strlen (TitleBarString) + 32 + 8);

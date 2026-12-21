@@ -103,11 +103,8 @@ buffer_bar::need_text (TOOLTIPTEXT &ttt)
     return 0;
 
   lisp x;
-  if (stringp (bp->lfile_name))
-    x = bp->lfile_name;
-  else if (stringp (bp->lalternate_file_name))
-    x = bp->lalternate_file_name;
-  else
+  x = bp->display_file_name ();
+  if (x == Qnil)
     x = bp->lbuffer_name;
 
   w2s (b_ttbuf, b_ttbuf + TTBUFSIZE, x);
