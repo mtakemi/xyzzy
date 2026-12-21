@@ -195,8 +195,11 @@ sockssl::perform_handshake ()
     &out_flags,
     &expiry);
 
+  // Client certificates are not supported: on SEC_I_INCOMPLETE_CREDENTIALS
+  // the handshake continues with the anonymous credentials (see
+  // handshake_loop).
   if (status == SEC_I_INCOMPLETE_CREDENTIALS)
-    ; // TODO: LoadNewClientCredentials
+    ;
   else if (status != SEC_I_CONTINUE_NEEDED)
     throw sock_error ("InitializeSecurityContext (handshake)", status);
 
@@ -233,6 +236,7 @@ sockssl::handshake_loop (void *buf, int &len, SecBuffer *extra_buf)
   TimeStamp expiry;
 
   SECURITY_STATUS status = SEC_I_CONTINUE_NEEDED;
+  bool incomplete_credentials_retried = false;
   while (status == SEC_I_CONTINUE_NEEDED || status == SEC_I_INCOMPLETE_CREDENTIALS)
     {
       //
@@ -332,7 +336,13 @@ sockssl::handshake_loop (void *buf, int &len, SecBuffer *extra_buf)
       //
       if (status == SEC_I_INCOMPLETE_CREDENTIALS)
         {
-          // TODO: LoadNewClientCredentials
+          // Client certificates are not supported.  Calling
+          // InitializeSecurityContext again with the same input continues
+          // the handshake without a client certificate (the server may then
+          // reject it).  Retry only once so that we never loop forever.
+          if (incomplete_credentials_retried)
+            throw sock_error ("InitializeSecurityContext (client certificate requested)", status);
+          incomplete_credentials_retried = true;
           continue;
         }
 
@@ -595,14 +605,29 @@ sockssl::decrypt_data (const char *data, int datalen)
       if (status == SEC_I_RENEGOTIATE)
         {
           // The server wants to perform another handshake sequence.
-          // TODO: LoadNewClientCredentials
+          // Client certificates are not supported: the same (anonymous)
+          // credentials are used for the new handshake.
           ss_handshake_p = true;
 
+          // Only the data moved to buf above (SECBUFFER_EXTRA) belongs to
+          // the new handshake; anything else in buf is already decrypted.
           int dummy = 0;
-          if (p_extra_buf)
-            handshake_loop (buf, buflen, &extra_buf);
-          else
-            handshake_loop (nullptr, dummy, &extra_buf);
+          bool complete = (has_extra_data
+                           ? handshake_loop (buf, buflen, &extra_buf)
+                           : handshake_loop (nullptr, dummy, &extra_buf));
+
+          if (!complete)
+            {
+              // The handshake record is incomplete.  Keep the fragment and
+              // wait for more data; it is handled by the ss_handshake_p
+              // branch on the next call (buf is freed there).
+              if (has_extra_data)
+                {
+                  ss_extra_buf.set (buf, buflen);
+                  return;
+                }
+              break;
+            }
 
           if (!extra_buf.pvBuffer)
             break;
