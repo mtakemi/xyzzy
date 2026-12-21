@@ -135,7 +135,11 @@ xdll_function_arg_size (lisp x)
   return ((ldll_function *)x)->arg_size;
 }
 
-# define INSN_SIZE 16
+# ifdef _WIN64
+#  define INSN_SIZE 24
+# else
+#  define INSN_SIZE 16
+# endif
 
 class lc_callable: public lisp_object
 {

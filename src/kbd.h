@@ -167,7 +167,7 @@ kbd_queue::save_p () const
 inline int
 kbd_queue::macro_is_running () const
 {
-  return int (kbd_macro);
+  return kbd_macro != 0;
 }
 
 inline int

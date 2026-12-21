@@ -109,7 +109,7 @@ se_handler (u_int code, EXCEPTION_POINTERS *ep)
 static int
 get_section_name (void *base, void *p, char *buf, int size)
 {
-  DWORD nread;
+  SIZE_T nread;
   IMAGE_DOS_HEADER dos;
   if (!ReadProcessMemory (GetCurrentProcess (),
                           base, &dos, sizeof dos, &nread))
@@ -126,7 +126,7 @@ get_section_name (void *base, void *p, char *buf, int size)
   if (nt.Signature != IMAGE_NT_SIGNATURE)
     return 0;
 
-  DWORD rva = DWORD (p) - DWORD (base);
+  DWORD rva = DWORD (pointer_t (p) - pointer_t (base));
 
   IMAGE_SECTION_HEADER *section =
     (IMAGE_SECTION_HEADER *)((char *)base + dos.e_lfanew
@@ -165,7 +165,7 @@ get_module_base_name (HMODULE h, LPSTR buf, DWORD size)
 }
 
 static int
-get_module_name (DWORD addr, MEMORY_BASIC_INFORMATION *bi, char *buf)
+get_module_name (pointer_t addr, MEMORY_BASIC_INFORMATION *bi, char *buf)
 {
   switch (bi->AllocationProtect & ~(PAGE_GUARD | PAGE_NOCACHE))
     {
@@ -200,16 +200,16 @@ find_module_name (void *addr, char *buf)
 {
   SYSTEM_INFO si;
   GetSystemInfo (&si);
-  addr = (void *)(DWORD (addr) & ~si.dwPageSize);
+  addr = (void *)(pointer_t (addr) & ~pointer_t (si.dwPageSize));
 
   MEMORY_BASIC_INFORMATION bi;
   memset (&bi, 0, sizeof bi);
   return (VirtualQuery (addr, &bi, sizeof bi)
-          && get_module_name (DWORD (addr), &bi, buf));
+          && get_module_name (pointer_t (addr), &bi, buf));
 }
 
 static void
-print_modules (FILE *fp, DWORD addr, MEMORY_BASIC_INFORMATION *bi)
+print_modules (FILE *fp, pointer_t addr, MEMORY_BASIC_INFORMATION *bi)
 {
   switch (bi->AllocationProtect & ~(PAGE_GUARD | PAGE_NOCACHE))
     {
@@ -239,14 +239,17 @@ print_modules (FILE *fp, DWORD addr, MEMORY_BASIC_INFORMATION *bi)
 static void
 print_module_allocation (FILE *fp)
 {
-  for (DWORD addr = 0; addr < 0xffffffff;)
+  SYSTEM_INFO si;
+  GetSystemInfo (&si);
+  const pointer_t end = pointer_t (si.lpMaximumApplicationAddress);
+  for (pointer_t addr = 0; addr < end;)
     {
       MEMORY_BASIC_INFORMATION bi;
       if (VirtualQuery ((void *)addr, &bi, sizeof bi))
         print_modules (fp, addr, &bi);
       else
         bi.RegionSize = 0;
-      DWORD oaddr = addr;
+      pointer_t oaddr = addr;
       addr += bi.RegionSize ? bi.RegionSize : 64 * 1024;
       if (addr < oaddr)
         break;
@@ -290,7 +293,8 @@ x86_stack_dump (FILE *fp, const CONTEXT &c)
 
   for (int i = 0; i < 64; i++)
     {
-      DWORD buf[16], nread;
+      DWORD buf[16];
+      SIZE_T nread;
       if (!ReadProcessMemory (GetCurrentProcess (), (void *)esp,
                               buf, sizeof buf, &nread)
           || nread != sizeof buf)
@@ -493,11 +497,14 @@ cleanup_exception ()
         fprintf (fp, " (%s)", module);
       fprintf (fp, "\n\n");
 
-#ifdef _M_IX86
+#if defined (_M_IX86)
       x86_print_registers (fp, Win32Exception::c);
       x86_stack_dump (fp, Win32Exception::c);
+#elif defined (_M_X64)
+      x64_print_registers (fp, Win32Exception::c);
+      x64_stack_dump (fp, Win32Exception::c);
 #else
-# error "yet"
+# error "not supported"
 #endif
       fprintf (fp, "Initial stack: " ADDR_FMT "  GC: %d\n\n",
                pointer_t (app.initial_stack), app.in_gc);

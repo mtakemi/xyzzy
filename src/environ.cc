@@ -768,6 +768,12 @@ init_environ ()
       xsymbol_value (Vfeatures) = xcons (Kwow64, xsymbol_value (Vfeatures));
       break;
     }
+
+#ifdef _WIN64
+  // 64bit 版の xyzzy (:x64 はマシンの種類なので、32bit 版でも x64 の
+  // Windows 上では付く)
+  xsymbol_value (Vfeatures) = xcons (Kwin64, xsymbol_value (Vfeatures));
+#endif
 }
 
 lisp

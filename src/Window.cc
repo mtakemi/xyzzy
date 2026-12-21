@@ -293,7 +293,7 @@ StatusWindow::set (HWND hwnd)
 int
 StatusWindow::paint (const DRAWITEMSTRUCT *dis)
 {
-  if (dis->itemData != DWORD (&sw_last))
+  if (dis->itemData != ULONG_PTR (&sw_last))
     return 0;
 
   TEXTMETRIC tm;
@@ -1947,8 +1947,8 @@ lisp
 Fget_window_handle (lisp window)
 {
   if (!window || window == Qnil)
-    return make_fixnum (long (app.toplev));
-  return make_fixnum (long (Window::coerce_to_window (window)->w_hwnd));
+    return make_fixnum (long (LONG_PTR (app.toplev)));
+  return make_fixnum (long (LONG_PTR (Window::coerce_to_window (window)->w_hwnd)));
 }
 
 int
@@ -2668,8 +2668,8 @@ static void
 activate_xyzzy_window (HWND hwnd)
 {
   Fbegin_wait_cursor ();
-  DWORD r;
-  int ok = SendMessageTimeout (hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &r);
+  DWORD_PTR r;
+  int ok = 0 != SendMessageTimeout (hwnd, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &r);
   Fend_wait_cursor ();
   if (!ok)
     FEsimple_error (Etarget_xyzzy_is_busy);
@@ -3235,11 +3235,11 @@ ForceSetForegroundWindow (HWND hwnd)
     {
       SystemParametersInfo (SPI_SETFOREGROUNDLOCKTIMEOUT, 0, 0, 0);
       int ok = SetForegroundWindow (hwnd);
-      SystemParametersInfo (SPI_SETFOREGROUNDLOCKTIMEOUT, 0, (void *)timeout, 0);
+      SystemParametersInfo (SPI_SETFOREGROUNDLOCKTIMEOUT, 0, (void *)(UINT_PTR)timeout, 0);
       if (!ok)
         {
           HWND hwnd_fg = GetForegroundWindow ();
-          DWORD r;
+          DWORD_PTR r;
           if (hwnd_fg && SendMessageTimeout (hwnd_fg, WM_NULL, 0, 0,
                                              SMTO_ABORTIFHUNG | SMTO_BLOCK, 100, &r))
             {

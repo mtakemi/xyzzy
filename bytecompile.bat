@@ -6,6 +6,9 @@ echo Byte compile...
 rem startup.lc だけ「存在するファイルを作成することは出来ません」と言われて
 rem たまにエラーになるので削除
 del /S /Q lisp\startup.lc >nul 2>&1
+rem x86 版と x64 版では一部の .lc (foreign.l を使うもの) の内容が異なるので、
+rem 古い .lc を読み込まないようにすべて削除してから作り直す
+del /S /Q lisp\*.lc >nul 2>&1
 
 del /S /Q xyzzy.wxp >nul 2>&1
 set XYZZYHOME=%~dp0

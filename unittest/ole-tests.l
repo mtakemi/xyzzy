@@ -1,6 +1,8 @@
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "ole"))
 
+;; ScriptControl (msscript.ocx) ‚É‚Í 32bit ”Å‚µ‚©‚È‚¢
+#-win64
 (deftest ole-method-null-and-empty ()
   "ole-method‚ÅNull’l‚ÆEmpty’l‚ð“n‚·"
   (unwind-protect

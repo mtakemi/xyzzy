@@ -385,13 +385,13 @@
   (c:expand-c-vaargs '((c:int 123)
                        (c:double 1.23)
                        (c:string 0)))
-  => ((:int32 123) (:double 1.23) (:int32 0)))
+  => ((:int32 123) (:double 1.23) (#+win64 :int64 #-win64 :int32 0)))  ; string はポインタ
 
 (deftest vaargs-macro ()
   (c:c-vaargs (c:int 123)
             (c:double 1.23)
             (c:string 0))
-  => ((:int32 123) (:double 1.23) (:int32 0)))
+  => ((:int32 123) (:double 1.23) (#+win64 :int64 #-win64 :int32 0)))  ; string はポインタ
 
 (c:define-c-struct INVALID_VAARGS
   (c:int a))
@@ -670,14 +670,14 @@
   => 4
   => 8
   => 2
+  => #+win64 8 #-win64 4  ; size_t
+  => 4
+  => #+win64 8 #-win64 4  ; ptrdiff_t
   => 4
   => 4
-  => 4
-  => 4
-  => 4
-  => 4
-  => 4
-  => 4)
+  => #+win64 8 #-win64 4  ; void*
+  => #+win64 8 #-win64 4  ; char*
+  => #+win64 8 #-win64 4) ; string
 
 
 (c:define-c-struct c-size-of-test

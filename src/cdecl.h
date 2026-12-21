@@ -35,7 +35,7 @@ typedef u_char u_int8_t;
 typedef u_short u_int16_t;
 typedef u_long u_int32_t;
 
-typedef u_long pointer_t;
+typedef uintptr_t pointer_t;
 
 typedef u_int16_t Char;
 # define CHAR_LIMIT 0x10000

@@ -80,7 +80,8 @@
 	   (and (null (cddr type))
 		(c-typespec-p (car type))
 		(eq (cadr type) '*)
-		(get ':uint32 'c-type-specifier)))))
+		;; ポインタは 64bit 版では 8 バイト
+		(get #+win64 ':uint64 #-win64 ':uint32 'c-type-specifier)))))
 
   (defun expand-c-type (type)
     (let ((x (c-typespec-p type)))
@@ -123,13 +124,13 @@
 (*define-c-type :double double)
 
 (*define-c-type u_short wchar_t)
-(*define-c-type u_int size_t)
+(*define-c-type #+win64 u_int64 #-win64 u_int size_t)
 (*define-c-type long time_t)
-(*define-c-type int ptrdiff_t)
+(*define-c-type #+win64 int64 #-win64 int ptrdiff_t)
 (*define-c-type long clock_t)
 (*define-c-type long off_t)
 
-(*define-c-type long void*)
+(*define-c-type #+win64 int64 #-win64 long void*)
 (*define-c-type void* char*)
 (*define-c-type char* string)
 
@@ -270,7 +271,7 @@
 			 (when (endp slot)
 			   (error "不正なスロットの形式です"))
 			 (when (eq (car slot) '*)
-			   (setq type (expand-c-type ':int32))
+			   (setq type (expand-c-type #+win64 ':int64 #-win64 ':int32))
 			   (pop slot)
 			   (when (endp slot)
 			     (error "不正なスロットの形式です")))

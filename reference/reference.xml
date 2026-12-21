@@ -34207,6 +34207,7 @@ FEATURE が *features* の要素であればそれ以降のリストを返しま
   :x64
   :ia64
   :wow64
+  :win64
 
 使用例：
   (+ 2 #+xyzzy 3 #+foo 4)
@@ -34229,6 +34230,10 @@ FEATURE が *features* の要素であればそれ以降のリストを返しま
   :x64
   :ia64
   :wow64
+
+  以下の値は 64bit 版の xyzzy でだけ設定されます。
+  :win64  (64bit 版の xyzzy であること。:x64 はマシンの種類なので、
+           32bit 版の xyzzy でも x64 版の Windows では設定されます)
 </description>
 <seealso>featurep</seealso>
 <link></link>

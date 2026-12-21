@@ -519,5 +519,5 @@ Fsi_plugin_arg ()
       (FARPROC)xpiSetPanePos,
       0,
     };
-  return make_fixnum (long (procs));
+  return make_pointer_integer (procs);
 }

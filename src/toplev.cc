@@ -20,7 +20,7 @@ mouse_wheel g_wheel;
 static u_int __stdcall
 quit_thread_entry (void *p)
 {
-  DWORD parent = (DWORD)p;
+  DWORD parent = DWORD (pointer_t (p));
 
 #define HK_BREAK 1
 #define HK_QUIT 2
@@ -130,7 +130,7 @@ quit_thread_entry (void *p)
 int
 start_quit_thread ()
 {
-  u_long h = _beginthreadex (0, 0, quit_thread_entry, (void *)GetCurrentThreadId (),
+  uintptr_t h = _beginthreadex (0, 0, quit_thread_entry, (void *)pointer_t (GetCurrentThreadId ()),
                              0, &app.quit_thread_id);
   if (h == -1)
     return 0;
@@ -1143,13 +1143,13 @@ frame_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 static inline void
 set_window (HWND hwnd, Window *wp)
 {
-  SetWindowLong (hwnd, 0, LONG (wp));
+  SetWindowLongPtr (hwnd, 0, LONG_PTR (wp));
 }
 
 static inline Window *
 get_window (HWND hwnd)
 {
-  return (Window *)GetWindowLong (hwnd, 0);
+  return (Window *)GetWindowLongPtr (hwnd, 0);
 }
 
 static int

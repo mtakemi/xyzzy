@@ -497,8 +497,66 @@ funcall_builtin (lisp f, lisp arglist)
   MARK_FUNCALL (f);
 #endif
   return lfunction_proc_0 (xfunction_fn (f))();
+#elif defined (_M_X64)
+  // x64 では引数をレジスタで渡すので、x86 のように alloca した領域を
+  // そのまま引数にすることはできない。引数を配列に集めて、引数の数に
+  // 応じた型の関数ポインタで呼び出す。
+  enum {MAX_BUILTIN_ARGS = 12};
+  int nargs = xfunction_nargs (f) + xfunction_nopts (f) + (need_rest_p (f) ? 1 : 0);
+  assert (nargs <= MAX_BUILTIN_ARGS);
+  lisp a[MAX_BUILTIN_ARGS];
+  int n = 0;
+  for (int i = xfunction_nargs (f); i > 0; i--)
+    {
+      if (!consp (arglist))
+        FEtoo_few_arguments ();
+      a[n++] = xcar (arglist);
+      arglist = xcdr (arglist);
+    }
+
+  for (int i = xfunction_nopts (f); i > 0; i--)
+    {
+      if (!consp (arglist))
+        {
+          for (; i > 0; i--)
+            a[n++] = 0;
+          break;
+        }
+      a[n++] = xcar (arglist);
+      arglist = xcdr (arglist);
+    }
+
+  if (need_rest_p (f))
+    a[n++] = consp (arglist) ? arglist : Qnil;
+  else if (consp (arglist))
+    FEtoo_many_arguments ();
+
+#ifdef DEBUG_GC
+  MARK_FUNCALL (f);
+#endif
+  void *fn = reinterpret_cast <void *> (xfunction_fn (f));
+  typedef lisp L;
+  switch (nargs)
+    {
+    case 0: return reinterpret_cast <L (*)()> (fn) ();
+    case 1: return reinterpret_cast <L (*)(L)> (fn) (a[0]);
+    case 2: return reinterpret_cast <L (*)(L, L)> (fn) (a[0], a[1]);
+    case 3: return reinterpret_cast <L (*)(L, L, L)> (fn) (a[0], a[1], a[2]);
+    case 4: return reinterpret_cast <L (*)(L, L, L, L)> (fn) (a[0], a[1], a[2], a[3]);
+    case 5: return reinterpret_cast <L (*)(L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4]);
+    case 6: return reinterpret_cast <L (*)(L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5]);
+    case 7: return reinterpret_cast <L (*)(L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6]);
+    case 8: return reinterpret_cast <L (*)(L, L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    case 9: return reinterpret_cast <L (*)(L, L, L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8]);
+    case 10: return reinterpret_cast <L (*)(L, L, L, L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
+    case 11: return reinterpret_cast <L (*)(L, L, L, L, L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10]);
+    case 12: return reinterpret_cast <L (*)(L, L, L, L, L, L, L, L, L, L, L, L)> (fn) (a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11]);
+    default:
+      assert (0);
+      return Qnil;
+    }
 #else
-# error "Not tested"
+# error "not supported"
 #endif
 }
 

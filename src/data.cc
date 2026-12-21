@@ -685,8 +685,14 @@ gc_mark_in_stack ()
   jmp_buf regs;
   setjmp (regs);
 
+  // regs に退避したレジスタの内容も含めて、スタックを保守的に走査する。
+  // x64 では regs が tem より下位のアドレスに置かれることがあり、また
+  // int の変数はポインタの境界に揃っているとは限らないので、両方の
+  // 低い方から始めて、ポインタの境界に揃える。
   int tem = 0;
-  lisp *beg = (lisp *)&tem, *end = (lisp *)app.initial_stack;
+  char *lo = (char *)&tem < (char *)regs ? (char *)&tem : (char *)regs;
+  lisp *beg = (lisp *)(pointer_t (lo) & ~pointer_t (sizeof (lisp) - 1));
+  lisp *end = (lisp *)app.initial_stack;
   for (; beg < end; beg++)
     {
       lisp p = *beg;
