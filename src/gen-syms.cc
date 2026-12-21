@@ -1014,6 +1014,7 @@ static symbols sys[] =
 
   /* lread.cc */
   SI_DEFUN3 (*load-library, 1, 0, FFneed_rest),
+  SI_DEFUN3 (*open-lisp-source, 1, 0, 0),
   SI_DEFUN3 (*set-readtable-case, 2, 0, 0),
 
   SI_DEFUN2X ("\"-reader", double_quote_reader, 2, 0, 0),

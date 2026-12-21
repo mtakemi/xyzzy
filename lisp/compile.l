@@ -185,8 +185,11 @@
       count)))
 
 (defun compile-file (filename)
-  (with-open-file (is filename :direction :input :if-does-not-exist :error)
-    (compile-file-1 filename is)))
+  ;; UTF-8 のソース (1 行目に Encoding: utf-8) も読めるように、load と同じ方法で開く
+  (let ((is (si:*open-lisp-source filename)))
+    (unwind-protect
+	(compile-file-1 filename is)
+      (close is))))
 
 (defun mc-compile-file (filename &optional encoding)
   (unless (file-exist-p filename)
