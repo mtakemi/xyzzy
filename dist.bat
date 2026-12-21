@@ -1,7 +1,7 @@
 @echo off
 rem
-rem _dist/ に xyzzy のソースをチェックアウトしてクリーンビルドを行い、
-rem xyzzy-(VERSION).zip と xyzzy-src-(VERSION).zip を作成する。
+rem Checks out the xyzzy source into _dist/, makes a clean build and creates
+rem xyzzy-(VERSION).zip and xyzzy-src-(VERSION).zip.
 rem
 
 setlocal

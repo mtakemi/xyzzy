@@ -1,9 +1,9 @@
 @echo off
 setlocal
 
-REM src/zlib を更新します (x86 / x64 の Release / Debug の zlib.lib と zlib.h, zconf.h)。
-REM curl.exe と tar.exe (Windows 10 以降に標準で入っている) を使います。
-REM ダウンロードしたファイルは SHA-256 を確認してから使います。
+REM Updates src/zlib (zlib.lib for x86 / x64 Release / Debug, zlib.h and zconf.h).
+REM Uses curl.exe and tar.exe (included in Windows 10 and later).
+REM The downloaded file is used only after its SHA-256 is verified.
 
 set ZLIBVER=1.3.1
 set ZLIBSHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23

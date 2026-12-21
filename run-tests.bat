@@ -5,17 +5,17 @@ cd /d %~dp0
 rem Usage: run-tests.bat [-batch] [TESTS...]
 rem
 rem Example:
-rem  すべてのテストを実行
+rem  Run all tests
 rem  run-tests.bat
 rem
-rem  lisp-tests.l だけを実行
+rem  Run lisp-tests.l only
 rem  run-tests.bat unittest/lisp-tests.l
 rem
-rem  lisp-tests.l と editor-tests.l だけを実行
+rem  Run lisp-tests.l and editor-tests.l only
 rem  run-tests.bat unittest/lisp-tests.l unittest/editor-tests.l
 rem
-rem  -batch: テスト終了後に xyzzy を終了し、結果を標準出力に表示する (CI 用)
-rem          終了コード 0: すべて成功, 1: 失敗あり, 2: テスト実行中のエラー
+rem  -batch: Exit xyzzy after the tests and print the results to stdout (for CI).
+rem          Exit code 0: all passed, 1: some failed, 2: error while running tests
 rem  run-tests.bat -batch
 rem  run-tests.bat -batch unittest/lisp-tests.l
 

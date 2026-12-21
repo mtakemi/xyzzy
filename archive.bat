@@ -1,7 +1,7 @@
 @echo off
 rem
-rem _dist/ に xyzzy のバイナリを集めて xyzzy.zip を作成する。
-rem 事前に build.bat と bytecompile.bat を実行してビルドしておくこと。
+rem Collects the xyzzy binaries into _dist/ and creates xyzzy.zip.
+rem Run build.bat and bytecompile.bat beforehand.
 rem
 
 setlocal

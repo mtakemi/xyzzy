@@ -9,11 +9,11 @@ if exist .git goto gen_git_version
 goto gen_release_version
 
 :gen_git_version
-rem git describe の書式
-rem   (tag)-(tag 以降のコミット回数)-g(hash)
+rem Format of git describe:
+rem   (tag)-(number of commits since the tag)-g(hash)
 rem
-rem git describe に --long を指定しないとコミット回数が 0 の場合に
-rem タグしか表示されない
+rem Without --long, git describe prints only the tag when the number of
+rem commits is 0.
 
 set GIT_DESCRIBE=git describe --tags --dirty
 for /F "usebackq" %%i in (`%GIT_DESCRIBE% --long 2^> nul`) do (
