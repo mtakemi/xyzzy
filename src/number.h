@@ -9,7 +9,7 @@ class llong_int: public lisp_object
 public:
   long value;
 #ifdef _WIN64
-  // ldata ‚Ì‹ó‚«ƒŠƒXƒg‚Ìƒ|ƒCƒ“ƒ^ (8 ƒoƒCƒg) ‚ª“ü‚é‘å‚«‚³‚É‚·‚é
+  // ldata ã®ç©ºããƒªã‚¹ãƒˆã®ãƒã‚¤ãƒ³ã‚¿ (8 ãƒã‚¤ãƒˆ) ãŒå…¥ã‚‹å¤§ãã•ã«ã™ã‚‹
   long pad_for_free_list;
 #endif
 };
@@ -185,7 +185,7 @@ class lsingle_float: public lisp_object
 public:
   float value;
 #ifdef _WIN64
-  // ldata ‚Ì‹ó‚«ƒŠƒXƒg‚Ìƒ|ƒCƒ“ƒ^ (8 ƒoƒCƒg) ‚ª“ü‚é‘å‚«‚³‚É‚·‚é
+  // ldata ã®ç©ºããƒªã‚¹ãƒˆã®ãƒã‚¤ãƒ³ã‚¿ (8 ãƒã‚¤ãƒˆ) ãŒå…¥ã‚‹å¤§ãã•ã«ã™ã‚‹
   float pad_for_free_list;
 #endif
 };
@@ -347,8 +347,8 @@ fract_to_double_float (const lfraction *x)
   return coerce_to_double_float (x->num) / coerce_to_double_float (x->den);
 }
 
-// ƒ|ƒCƒ“ƒ^‚Ì’l‚Æ Lisp ‚Ì®”‚ğ‘ŠŒİ‚É•ÏŠ·‚·‚éBx86 ‚Å‚Í]—ˆ‚Ç‚¨‚è 32bit ‚Ì
-// fixnum / unsigned long ‚Æ‚µ‚Äˆµ‚¢Ax64 ‚Å‚Í 64bit ‚Ì®”‚Æ‚µ‚Äˆµ‚¤B
+// ãƒã‚¤ãƒ³ã‚¿ã®å€¤ã¨ Lisp ã®æ•´æ•°ã‚’ç›¸äº’ã«å¤‰æ›ã™ã‚‹ã€‚x86 ã§ã¯å¾“æ¥ã©ãŠã‚Š 32bit ã®
+// fixnum / unsigned long ã¨ã—ã¦æ‰±ã„ã€x64 ã§ã¯ 64bit ã®æ•´æ•°ã¨ã—ã¦æ‰±ã†ã€‚
 inline lisp
 make_pointer_integer (const void *p)
 {

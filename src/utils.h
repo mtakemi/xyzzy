@@ -11,7 +11,7 @@ char *xstrdup (const char *);
 void *xmemdup (const void *, size_t);
 char *stpcpy (char *, const char *);
 char *stpncpy (char *, const char *, int);
-long bit_length (u_long); // x を表すのに必要なビット数 (integer-length)
+long bit_length (u_long); // x 繧定｡ｨ縺吶�ｮ縺ｫ蠢�隕√↑繝薙ャ繝域焚 (integer-length)
 
 # define NF_BAD 0
 # define NF_INTEGER 1

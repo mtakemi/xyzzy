@@ -5,7 +5,7 @@
 #include "sockinet.h"
 #include "sockimpl.h"
 
-// inet_ntoa ‚Ì‘ã‚í‚èB•Ô‚·•¶š—ñ‚ÍŸ‚ÌŒÄ‚Ño‚µ‚Ü‚Å—LŒøB
+// inet_ntoa ã®ä»£ã‚ã‚Šã€‚è¿”ã™æ–‡å­—åˆ—ã¯æ¬¡ã®å‘¼ã³å‡ºã—ã¾ã§æœ‰åŠ¹ã€‚
 const char *
 sockinet::ntoa (in_addr in)
 {
@@ -80,7 +80,7 @@ sockinet::saddr::set_addr (u_long addr)
 void
 sockinet::saddr::set_addr (const char *hostname)
 {
-  // ”’l‚ÌƒAƒhƒŒƒX (inet_addr ‚Ì‘ã‚í‚è)
+  // æ•°å€¤ã®ã‚¢ãƒ‰ãƒ¬ã‚¹ (inet_addr ã®ä»£ã‚ã‚Š)
   addrinfo hints;
   memset (&hints, 0, sizeof hints);
   hints.ai_family = AF_INET;
@@ -93,7 +93,7 @@ sockinet::saddr::set_addr (const char *hostname)
       return;
     }
 
-  // ƒzƒXƒg–¼ (gethostbyname ‚Ì‘ã‚í‚è)
+  // ãƒ›ã‚¹ãƒˆå (gethostbyname ã®ä»£ã‚ã‚Š)
   int e = netdb::host (hostname, &sin_addr);
   if (e)
     throw sock_error ("gethostbyname", e);

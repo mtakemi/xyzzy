@@ -65,7 +65,7 @@ InitPrivateControls ()
   if (PrivateControlsInitialized)
     return;
 
-  // Windows NT 4.0/95 以降か。サポート対象の Windows 10 以降では常に真。
+  // Windows NT 4.0/95 莉･髯阪°縲ゅし繝昴�ｼ繝亥ｯｾ雎｡縺ｮ Windows 10 莉･髯阪〒縺ｯ蟶ｸ縺ｫ逵溘�
   Win4p = 1;
 
   InitCommonControls ();

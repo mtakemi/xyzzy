@@ -13,8 +13,8 @@
 void
 ForceSetForegroundWindow (HWND hwnd)
 {
-  // Windows 98/2000 �ȍ~ (�T�|�[�g�Ώۂ� Windows 10 �ȍ~�ł͏�ɐ^) ��
-  // �t�H�A�O���E���h���b�N�̉������@���قȂ�B
+  // Windows 98/2000 以降 (サポート対象の Windows 10 以降では常に真) は
+  // フォアグラウンドロックの解除方法が異なる。
   DWORD timeout;
   if (SystemParametersInfo (SPI_GETFOREGROUNDLOCKTIMEOUT, 0, &timeout, 0))
     {

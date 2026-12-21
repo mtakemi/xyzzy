@@ -4,21 +4,21 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 
-// –¼‘O‰ğŒˆ (getaddrinfo / getnameinfo) ‚ğƒ[ƒJ[ƒXƒŒƒbƒh‚Ås‚¤B
-// ‘Ò‚Á‚Ä‚¢‚éŠÔ‚à xyzzy ‚ÌƒCƒxƒ“ƒg‚ğˆ—‚µAC-g ‚Å’†’f‚Å‚«‚éB
-// ˆµ‚¤‚Ì‚Í IPv4 ‚ÌƒAƒhƒŒƒX‚¾‚¯B
+// åå‰è§£æ±º (getaddrinfo / getnameinfo) ã‚’ãƒ¯ãƒ¼ã‚«ãƒ¼ã‚¹ãƒ¬ãƒƒãƒ‰ã§è¡Œã†ã€‚
+// å¾…ã£ã¦ã„ã‚‹é–“ã‚‚ xyzzy ã®ã‚¤ãƒ™ãƒ³ãƒˆã‚’å‡¦ç†ã—ã€C-g ã§ä¸­æ–­ã§ãã‚‹ã€‚
+// æ‰±ã†ã®ã¯ IPv4 ã®ã‚¢ãƒ‰ãƒ¬ã‚¹ã ã‘ã€‚
 class resolver
 {
-  int r_timeout;  // ƒ~ƒŠ•bB0 ˆÈ‰º‚È‚ç–³ŠúŒÀ
+  int r_timeout;  // ãƒŸãƒªç§’ã€‚0 ä»¥ä¸‹ãªã‚‰ç„¡æœŸé™
 
 public:
   resolver (int timeout = 60000) : r_timeout (timeout) {}
 
-  // ˆÈ‰º‚Í‚¢‚¸‚ê‚à Winsock ‚ÌƒGƒ‰[ƒR[ƒh‚ğ•Ô‚· (¬Œ÷‚È‚ç 0)B
+  // ä»¥ä¸‹ã¯ã„ãšã‚Œã‚‚ Winsock ã®ã‚¨ãƒ©ãƒ¼ã‚³ãƒ¼ãƒ‰ã‚’è¿”ã™ (æˆåŠŸãªã‚‰ 0)ã€‚
 
-  // HOSTNAME ‚Ì IPv4 ƒAƒhƒŒƒX‚ğ ADDR ‚É“ü‚ê‚éB
+  // HOSTNAME ã® IPv4 ã‚¢ãƒ‰ãƒ¬ã‚¹ã‚’ ADDR ã«å…¥ã‚Œã‚‹ã€‚
   int lookup_host (const char *hostname, in_addr *addr);
-  // ADDR ‚ÌƒzƒXƒg–¼‚ğ BUF ‚É“ü‚ê‚é (‹tˆø‚«)B
+  // ADDR ã®ãƒ›ã‚¹ãƒˆåã‚’ BUF ã«å…¥ã‚Œã‚‹ (é€†å¼•ã)ã€‚
   int lookup_name (const in_addr &addr, char *buf, int size);
 };
 

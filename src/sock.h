@@ -54,7 +54,7 @@ public:
       virtual int length () const = 0;
     };
 
-  // –¼‘O‰ğŒˆB‚¢‚¸‚ê‚à Winsock ‚ÌƒGƒ‰[ƒR[ƒh‚ğ•Ô‚· (¬Œ÷‚È‚ç 0)B
+  // åå‰è§£æ±ºã€‚ã„ãšã‚Œã‚‚ Winsock ã®ã‚¨ãƒ©ãƒ¼ã‚³ãƒ¼ãƒ‰ã‚’è¿”ã™ (æˆåŠŸãªã‚‰ 0)ã€‚
   class netdb
     {
     public:
@@ -134,7 +134,7 @@ public:
 
   int readablep (const timeval &) const;
   int writablep (const timeval &) const;
-  // –³ŠúŒÀ‚É‘Ò‚Â (‘Ò‚Á‚Ä‚¢‚éŠÔ‚àƒCƒxƒ“ƒg‚ğˆ—‚·‚é)
+  // ç„¡æœŸé™ã«å¾…ã¤ (å¾…ã£ã¦ã„ã‚‹é–“ã‚‚ã‚¤ãƒ™ãƒ³ãƒˆã‚’å‡¦ç†ã™ã‚‹)
   int readablep () const;
   int writablep () const;
   int readablep (int sec, int usec = 0) const

@@ -685,10 +685,10 @@ gc_mark_in_stack ()
   jmp_buf regs;
   setjmp (regs);
 
-  // regs �ɑޔ��������W�X�^�̓��e���܂߂āA�X�^�b�N��ێ�I�ɑ�������B
-  // x64 �ł� regs �� tem ��艺�ʂ̃A�h���X�ɒu����邱�Ƃ�����A�܂�
-  // int �̕ϐ��̓|�C���^�̋��E�ɑ����Ă���Ƃ͌���Ȃ��̂ŁA������
-  // �Ⴂ������n�߂āA�|�C���^�̋��E�ɑ�����B
+  // regs に退避したレジスタの内容も含めて、スタックを保守的に走査する。
+  // x64 では regs が tem より下位のアドレスに置かれることがあり、また
+  // int の変数はポインタの境界に揃っているとは限らないので、両方の
+  // 低い方から始めて、ポインタの境界に揃える。
   int tem = 0;
   char *lo = (char *)&tem < (char *)regs ? (char *)&tem : (char *)regs;
   lisp *beg = (lisp *)(pointer_t (lo) & ~pointer_t (sizeof (lisp) - 1));
@@ -727,7 +727,7 @@ gc_mark_object ()
   gc_mark (cl_vars);
   gc_mark (sys_vars);
   gc_mark (kwd_vars);
-  lisp olist = xsymbol_value (Vdll_module_list); // module�͂��Ƃł��
+  lisp olist = xsymbol_value (Vdll_module_list); // moduleはあとでやる
   xsymbol_value (Vdll_module_list) = Qnil;
   gc_mark (unint_vars);
   xsymbol_value (Vdll_module_list) = olist;

@@ -184,14 +184,14 @@ sock::shutdown (int how, int no_throw)
 }
 
 /*
-  ƒ\ƒPƒbƒg‚ª“Ç‚İ‘‚«‚Å‚«‚é‚æ‚¤‚É‚È‚é‚Ü‚Å‘Ò‚ÂBTIMEOUT ‚ª 0 ‚È‚ç–³ŠúŒÀ‚É‘Ò‚ÂB
-  –ß‚è’l‚Í 1 (€”õ‚Å‚«‚½) ‚© 0 (ƒ^ƒCƒ€ƒAƒEƒg)Bselect ‚ª¸”s‚µ‚½‚ç -1 ‚ğ•Ô‚µA
-  ƒGƒ‰[ƒR[ƒh‚Í WSAGetLastError ‚Åæ‚ê‚éB
+  ã‚½ã‚±ãƒƒãƒˆãŒèª­ã¿æ›¸ãã§ãã‚‹ã‚ˆã†ã«ãªã‚‹ã¾ã§å¾…ã¤ã€‚TIMEOUT ãŒ 0 ãªã‚‰ç„¡æœŸé™ã«å¾…ã¤ã€‚
+  æˆ»ã‚Šå€¤ã¯ 1 (æº–å‚™ã§ããŸ) ã‹ 0 (ã‚¿ã‚¤ãƒ ã‚¢ã‚¦ãƒˆ)ã€‚select ãŒå¤±æ•—ã—ãŸã‚‰ -1 ã‚’è¿”ã—ã€
+  ã‚¨ãƒ©ãƒ¼ã‚³ãƒ¼ãƒ‰ã¯ WSAGetLastError ã§å–ã‚Œã‚‹ã€‚
 
-  Winsock 1.1 ‚ÌƒuƒƒbƒLƒ“ƒOƒtƒbƒN (WSASetBlockingHook) ‚Í Winsock 2 ‚É‚Í
-  ‚È‚¢‚Ì‚ÅA‚»‚Ì‘ã‚í‚è‚É‘Ò‚Á‚Ä‚¢‚éŠÔ‚à xyzzy ‚ÌƒCƒxƒ“ƒg‚ğˆ—‚µAC-g ‚Å
-  ’†’f‚Å‚«‚é‚æ‚¤‚É‚·‚é (’†’f‚³‚ê‚½‚ç OPE ‚Ì WSAEINTR ‚Ì sock_error ‚ğ“Š‚°‚é)B
-  ŠÔ‚ª 0 ‚Ì‘Ò‚¿‚Å‚ÍƒCƒxƒ“ƒg‚ğˆ—‚µ‚È‚¢B
+  Winsock 1.1 ã®ãƒ–ãƒ­ãƒƒã‚­ãƒ³ã‚°ãƒ•ãƒƒã‚¯ (WSASetBlockingHook) ã¯ Winsock 2 ã«ã¯
+  ãªã„ã®ã§ã€ãã®ä»£ã‚ã‚Šã«å¾…ã£ã¦ã„ã‚‹é–“ã‚‚ xyzzy ã®ã‚¤ãƒ™ãƒ³ãƒˆã‚’å‡¦ç†ã—ã€C-g ã§
+  ä¸­æ–­ã§ãã‚‹ã‚ˆã†ã«ã™ã‚‹ (ä¸­æ–­ã•ã‚ŒãŸã‚‰ OPE ã® WSAEINTR ã® sock_error ã‚’æŠ•ã’ã‚‹)ã€‚
+  æ™‚é–“ãŒ 0 ã®å¾…ã¡ã§ã¯ã‚¤ãƒ™ãƒ³ãƒˆã‚’å‡¦ç†ã—ãªã„ã€‚
  */
 int
 sock::wait_ready (wait_type type, const timeval *timeout, const char *ope) const
@@ -384,7 +384,7 @@ sock::bind (const saddr &addr) const
     throw sock_error ("bind");
 }
 
-// Ú‘±‚Íƒmƒ“ƒuƒƒbƒLƒ“ƒO‚Ån‚ß‚ÄAŠ®—¹‚·‚é‚Ü‚ÅƒCƒxƒ“ƒg‚ğˆ—‚µ‚È‚ª‚ç‘Ò‚ÂB
+// æ¥ç¶šã¯ãƒãƒ³ãƒ–ãƒ­ãƒƒã‚­ãƒ³ã‚°ã§å§‹ã‚ã¦ã€å®Œäº†ã™ã‚‹ã¾ã§ã‚¤ãƒ™ãƒ³ãƒˆã‚’å‡¦ç†ã—ãªãŒã‚‰å¾…ã¤ã€‚
 void
 sock::connect (const saddr &addr) const
 {
@@ -566,9 +566,9 @@ sock::netdb::name (const in_addr &addr, char *buf, int size)
   return s_resolver.lookup_name (addr, buf, size);
 }
 
-// ƒT[ƒrƒX–¼‚©‚çƒ|[ƒg”Ô† (ƒlƒbƒgƒ[ƒNƒoƒCƒgƒI[ƒ_[) ‚ğ“¾‚é
-// (getservbyname ‚Ì‘ã‚í‚è)Bƒ[ƒJƒ‹‚Ì services ƒtƒ@ƒCƒ‹‚ğˆø‚­‚¾‚¯‚È‚Ì‚Å
-// ‚»‚Ìê‚Å getaddrinfo ‚ğŒÄ‚ÔB
+// ã‚µãƒ¼ãƒ“ã‚¹åã‹ã‚‰ãƒãƒ¼ãƒˆç•ªå· (ãƒãƒƒãƒˆãƒ¯ãƒ¼ã‚¯ãƒã‚¤ãƒˆã‚ªãƒ¼ãƒ€ãƒ¼) ã‚’å¾—ã‚‹
+// (getservbyname ã®ä»£ã‚ã‚Š)ã€‚ãƒ­ãƒ¼ã‚«ãƒ«ã® services ãƒ•ã‚¡ã‚¤ãƒ«ã‚’å¼•ãã ã‘ãªã®ã§
+// ãã®å ´ã§ getaddrinfo ã‚’å‘¼ã¶ã€‚
 int
 sock::netdb::serv (const char *service, const char *proto, u_short *port)
 {
@@ -588,7 +588,7 @@ sock::netdb::serv (const char *service, const char *proto, u_short *port)
   addrinfo *res = 0;
   int e = WS_CALL (getaddrinfo)(0, service, &hints, &res);
   if (e)
-    // getservbyname ‚Æ“¯‚¶ƒGƒ‰[ƒR[ƒh‚É‚·‚é
+    // getservbyname ã¨åŒã˜ã‚¨ãƒ©ãƒ¼ã‚³ãƒ¼ãƒ‰ã«ã™ã‚‹
     return e == WSATYPE_NOT_FOUND ? WSANO_DATA : e;
   *port = reinterpret_cast <sockaddr_in *> (res->ai_addr)->sin_port;
   WS_CALL (freeaddrinfo)(res);

@@ -498,9 +498,9 @@ funcall_builtin (lisp f, lisp arglist)
 #endif
   return lfunction_proc_0 (xfunction_fn (f))();
 #elif defined (_M_X64)
-  // x64 �ł͈��������W�X�^�œn���̂ŁAx86 �̂悤�� alloca �����̈��
-  // ���̂܂܈����ɂ��邱�Ƃ͂ł��Ȃ��B������z��ɏW�߂āA�����̐���
-  // �������^�̊֐��|�C���^�ŌĂяo���B
+  // x64 では引数をレジスタで渡すので、x86 のように alloca した領域を
+  // そのまま引数にすることはできない。引数を配列に集めて、引数の数に
+  // 応じた型の関数ポインタで呼び出す。
   enum {MAX_BUILTIN_ARGS = 12};
   int nargs = xfunction_nargs (f) + xfunction_nopts (f) + (need_rest_p (f) ? 1 : 0);
   assert (nargs <= MAX_BUILTIN_ARGS);

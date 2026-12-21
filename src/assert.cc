@@ -13,8 +13,8 @@ assert_failed (const char *file, int line)
   wsprintf (msg, "Assertion failed: %s: %d\n", file, line);
   OutputDebugString (msg);
 
-  // ŠÂ‹«•Ï” XYZZY_ASSERT_LOG ‚ªw‚·ƒtƒ@ƒCƒ‹‚É’Ç‹L‚µ‚ÄAƒ_ƒCƒAƒƒO‚ğ
-  // o‚³‚¸‚ÉI—¹‚·‚é (ƒeƒXƒg‚ğ©“®‚ÅÀs‚·‚é‚Æ‚«—p)B
+  // ç’°å¢ƒå¤‰æ•° XYZZY_ASSERT_LOG ãŒæŒ‡ã™ãƒ•ã‚¡ã‚¤ãƒ«ã«è¿½è¨˜ã—ã¦ã€ãƒ€ã‚¤ã‚¢ãƒ­ã‚°ã‚’
+  // å‡ºã•ãšã«çµ‚äº†ã™ã‚‹ (ãƒ†ã‚¹ãƒˆã‚’è‡ªå‹•ã§å®Ÿè¡Œã™ã‚‹ã¨ãç”¨)ã€‚
   char log[MAX_PATH];
   if (GetEnvironmentVariable ("XYZZY_ASSERT_LOG", log, sizeof log))
     {

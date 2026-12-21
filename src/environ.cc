@@ -770,8 +770,8 @@ init_environ ()
     }
 
 #ifdef _WIN64
-  // 64bit �ł� xyzzy (:x64 �̓}�V���̎�ނȂ̂ŁA32bit �łł� x64 ��
-  // Windows ��ł͕t��)
+  // 64bit 版の xyzzy (:x64 はマシンの種類なので、32bit 版でも x64 の
+  // Windows 上では付く)
   xsymbol_value (Vfeatures) = xcons (Kwin64, xsymbol_value (Vfeatures));
 #endif
 }

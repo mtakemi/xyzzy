@@ -5,9 +5,9 @@
 
 Sysdep sysdep;
 
-// GetVersionEx ‚Í”ñ„§‚ÅAƒ}ƒjƒtƒFƒXƒg‚Å‘Î‰ž OS ‚ðéŒ¾‚µ‚Ä‚¢‚È‚¢ƒAƒvƒŠ‚É‚Í
-// Windows 8.1 ˆÈ~‚Å‚à 6.2 (Windows 8) ‚ð•Ô‚·BRtlGetVersion ‚Íí‚ÉŽÀÛ‚Ì
-// ƒo[ƒWƒ‡ƒ“‚ð•Ô‚·‚Ì‚ÅA‚±‚¿‚ç‚ðŽg‚¤B
+// GetVersionEx ã¯éžæŽ¨å¥¨ã§ã€ãƒžãƒ‹ãƒ•ã‚§ã‚¹ãƒˆã§å¯¾å¿œ OS ã‚’å®£è¨€ã—ã¦ã„ãªã„ã‚¢ãƒ—ãƒªã«ã¯
+// Windows 8.1 ä»¥é™ã§ã‚‚ 6.2 (Windows 8) ã‚’è¿”ã™ã€‚RtlGetVersion ã¯å¸¸ã«å®Ÿéš›ã®
+// ãƒãƒ¼ã‚¸ãƒ§ãƒ³ã‚’è¿”ã™ã®ã§ã€ã“ã¡ã‚‰ã‚’ä½¿ã†ã€‚
 static void
 get_os_version (OSVERSIONINFO &ver)
 {
@@ -149,7 +149,7 @@ Sysdep::init_wintype ()
       else if (Win6p ())
         {
           wintype = WINTYPE_WINDOWS_NT6;
-          // Ý’èƒtƒ@ƒCƒ‹‚ÌƒpƒX (user-config-path) ‚ª•Ï‚í‚é‚½‚ß wxp ‚Ì‚Ü‚Ü‚Æ‚·‚é
+          // è¨­å®šãƒ•ã‚¡ã‚¤ãƒ«ã®ãƒ‘ã‚¹ (user-config-path) ãŒå¤‰ã‚ã‚‹ãŸã‚ wxp ã®ã¾ã¾ã¨ã™ã‚‹
           windows_short_name = "wxp";
           if (version () >= WIN7_VERSION)
               windows_name = "7";

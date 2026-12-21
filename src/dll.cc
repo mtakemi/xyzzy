@@ -349,8 +349,8 @@ extern "C" uint64_t xyzzy_x64_call (FARPROC proc, const uint64_t *args,
                                     size_t nargs, uint64_t *xmm0);
 extern "C" void xyzzy_x64_c_callable_entry ();
 
-// ������ 8 �o�C�g�̃X���b�g�̒l�ɂ���Bfloat �͉��� 4 �o�C�g�ɒu���B
-// �����ƃ|�C���^�͌Ăяo���ꂽ�����K�v�ȕ�������ǂށB
+// 引数を 8 バイトのスロットの値にする。float は下位 4 バイトに置く。
+// 整数とポインタは呼び出された側が必要な幅だけを読む。
 static uint64_t
 x64_arg_bits (u_char at, lisp a)
 {
@@ -468,8 +468,8 @@ funcall_dll (lisp fn, lisp arglist)
       throw;
     }
 #elif defined (_M_X64)
-  // x64 �ł͌Ăяo���K��� 1 ��� (stdcall/cdecl �̋�ʂ͂Ȃ�)�B������
-  // 1 �� 8 �o�C�g�̃X���b�g�ɋl�߂� x64call.asm �� xyzzy_x64_call �ɓn���B
+  // x64 では呼び出し規約は 1 種類 (stdcall/cdecl の区別はない)。引数は
+  // 1 つ 8 バイトのスロットに詰めて x64call.asm の xyzzy_x64_call に渡す。
   int nfixed = xdll_function_nargs (fn);
   int nvaargs = 0;
   lisp vaargs = Qnil;
@@ -770,18 +770,18 @@ init_c_callable (lisp cc)
 #elif defined (_M_X64)
 
 /*
-  x64 �� c-callable
+  x64 の c-callable
 
-  C ����Ă΂��ƁAc-callable �I�u�W�F�N�g�� insn �ɏ������񂾃X�^�u��
-  R10 �Ɏ������g������ x64call.asm �� xyzzy_x64_c_callable_entry ��
-  �W�����v����Bentry �̓��W�X�^�n���̈�����ޔ����Ă���
-  xyzzy_x64_c_callable_dispatch (cc, iargs, xargs) ���ĂԁB
+  C から呼ばれると、c-callable オブジェクトの insn に書き込んだスタブが
+  R10 に自分自身を入れて x64call.asm の xyzzy_x64_c_callable_entry に
+  ジャンプする。entry はレジスタ渡しの引数を退避してから
+  xyzzy_x64_c_callable_dispatch (cc, iargs, xargs) を呼ぶ。
 
-    iargs: �����E�|�C���^�̈��� (�Ăяo�����̃z�[���̈�ƃX�^�b�N��̈����B
-           i �Ԗڂ̈����� iargs[i])
-    xargs: XMM0�`XMM3 �̒l (�ŏ��� 4 �̕��������_�̈����p)
+    iargs: 整数・ポインタの引数 (呼び出し元のホーム領域とスタック上の引数。
+           i 番目の引数は iargs[i])
+    xargs: XMM0～XMM3 の値 (最初の 4 つの浮動小数点の引数用)
 
-  �߂�l�̓r�b�g��̂܂ܕԂ��Aentry �� RAX �� XMM0 �̗����ɓ����B
+  戻り値はビット列のまま返し、entry が RAX と XMM0 の両方に入れる。
  */
 
 extern "C" uint64_t

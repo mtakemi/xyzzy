@@ -227,7 +227,7 @@ UnzipInterface::patch_module (void *base) const
          thunk->u1.Function; thunk++)
       if (uintptr_t (thunk->u1.Function) == uintptr_t (beep))
         {
-          // IAT ‚ÌƒGƒ“ƒgƒŠ‚Íƒ|ƒCƒ“ƒ^‚Æ“¯‚¶• (x86: 4 ƒoƒCƒg, x64: 8 ƒoƒCƒg)
+          // IAT ã®ã‚¨ãƒ³ãƒˆãƒªã¯ãƒã‚¤ãƒ³ã‚¿ã¨åŒã˜å¹… (x86: 4 ãƒã‚¤ãƒˆ, x64: 8 ãƒã‚¤ãƒˆ)
           DWORD o;
           VirtualProtect (&thunk->u1.Function, sizeof thunk->u1.Function, PAGE_READWRITE, &o);
           thunk->u1.Function = uintptr_t (fake_MessageBeep);
