@@ -95,6 +95,9 @@
       <Optimization>MaxSpeed</Optimization>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <AdditionalIncludeDirectories>$(SolutionDir)src\privctrl;$(SolutionDir)src\gen;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <!-- DEBUG_GC は 0.2.2.235 のオリジナルの Makefile でも Release に定義されていた意図的な設定。
+           組み込み関数の呼び出し履歴を記録してクラッシュ時の xyzzy.BUG に出力し (output_funcall_mark)、
+           GC で解放したセルをゼロで埋める。障害解析のために Release でも外さない。 -->
       <PreprocessorDefinitions>_CRT_SECURE_NO_DEPRECATE;STRICT;WIN32;_WIN32;_MT;__XYZZY__;PRIVCTRL_NODLL;HAVE_DIMM_H;DEBUG_GC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
       <FunctionLevelLinking>true</FunctionLevelLinking>
