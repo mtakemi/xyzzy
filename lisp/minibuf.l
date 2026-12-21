@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -244,6 +244,14 @@
 	 t))
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
+	 ;; リモートのディレクトリ (/ssh:HOST:PATH/) は、ローカルのディレクトリで
+	 ;; ファイラを開く代わりに、補完の一覧を表示する (lisp/remote.l)
+	 (when (and (not (eq type :directory-name))
+		    (remote-directory-name-p contents))
+	   (completion-message
+	    (do-completion-internal (point-min) (point-max) type nil nil nil nil
+				    *minibuffer-popup-completion-list*))
+	   (return-from minibuffer-exit-check nil))
 	 (if (string-match "[/\\]\\.$" contents)
 	     (progn
 	       (delete-region (point-min) (point-max))

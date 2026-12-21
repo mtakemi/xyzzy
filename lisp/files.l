@@ -487,3 +487,17 @@
     (funcall 'remote-find-file-hook filename)))
 
 (add-hook '*before-find-file-hook* 'remote-find-file)
+
+(defun remote-completion-name-p (string)
+  "STRING が /ssh: で始まるリモートの名前 (ホスト名の途中も含む) なら t を返す。
+lisp/complete.l の do-completion-internal が、ファイル名の補完を 拡張に回すのに使う。"
+  (and (stringp string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\):[^:/]*\\(:\\|$\\)" string)
+       t))
+
+(defun remote-directory-name-p (string)
+  "STRING がリモートのディレクトリの名前 (パスが空か / で終わる) なら t を返す。
+lisp/minibuf.l の minibuffer-exit-check が使う。"
+  (and (stringp string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\):[^:/]+:\\(.*/\\)?$" string)
+       t))
