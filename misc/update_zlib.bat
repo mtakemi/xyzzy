@@ -1,35 +1,55 @@
 @echo off
 setlocal
-cd /d %~dp0
 
-REM src/zlib を更新します
-REM curl.exe, 7za.exe が必要です。
+REM src/zlib を更新します (x86 / x64 の Release / Debug の zlib.lib と zlib.h, zconf.h)。
+REM curl.exe と tar.exe (Windows 10 以降に標準で入っている) を使います。
+REM ダウンロードしたファイルは SHA-256 を確認してから使います。
 
-set ZLIBVER=zlib-1.2.8
-set ZLIBZIP=zlib128.zip
-set ZLIBDIST=%~dp0\..\src\zlib
+set ZLIBVER=1.3.1
+set ZLIBSHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+set ZLIBURL=https://zlib.net/fossils/zlib-%ZLIBVER%.tar.gz
+set MISCDIR=%~dp0
+set ZLIBDIST=%~dp0..\src\zlib
+set WORK=%TEMP%\xyzzy-zlib-%RANDOM%%RANDOM%
 
-curl http://zlib.net/%ZLIBZIP% -o %ZLIBZIP%
-7za x -y %ZLIBZIP%
+mkdir "%WORK%" || exit /b 1
+curl -fsSL -o "%WORK%\zlib.tar.gz" %ZLIBURL% || goto error
 
-cd %ZLIBVER%
+set HASH=
+for /f "skip=1 delims=" %%h in ('certutil -hashfile "%WORK%\zlib.tar.gz" SHA256') do if not defined HASH set "HASH=%%h"
+set "HASH=%HASH: =%"
+if /i not "%HASH%"=="%ZLIBSHA256%" goto hash_error
 
-call "%VS120COMNTOOLS%\vsvars32.bat"
+tar -xzf "%WORK%\zlib.tar.gz" -C "%WORK%" || goto error
 
-nmake -f win32/Makefile.msc LOC=-MT
-copy zlib.lib %ZLIBDIST%\Release
-copy zlib.pdb %ZLIBDIST%\Release
+call :build x86 -MT Release || goto error
+call :build x86 -MTd Debug || goto error
+call :build amd64 -MT x64\Release || goto error
+call :build amd64 -MTd x64\Debug || goto error
 
-nmake -f win32/Makefile.msc clean
+copy /y "%WORK%\zlib-%ZLIBVER%\zconf.h" "%ZLIBDIST%" >nul || goto error
+copy /y "%WORK%\zlib-%ZLIBVER%\zlib.h" "%ZLIBDIST%" >nul || goto error
 
-nmake -f win32/Makefile.msc LOC=-MTd
-copy zlib.lib %ZLIBDIST%\Debug
-copy zlib.pdb %ZLIBDIST%\Debug
+rd /s /q "%WORK%"
+echo zlib %ZLIBVER% updated.
+exit /b 0
 
-copy zconf.h %ZLIBDIST%
-copy zlib.h %ZLIBDIST%
+REM :build ARCH CRT-OPTION OUTPUT-DIR
+:build
+setlocal
+call "%MISCDIR%vsenv.bat" %1 || exit /b 1
+cd /d "%WORK%\zlib-%ZLIBVER%" || exit /b 1
+nmake /nologo -f win32\Makefile.msc clean >nul 2>&1
+nmake /nologo -f win32\Makefile.msc LOC=%2 zlib.lib || exit /b 1
+if not exist "%ZLIBDIST%\%3" mkdir "%ZLIBDIST%\%3"
+copy /y zlib.lib "%ZLIBDIST%\%3" >nul || exit /b 1
+copy /y zlib.pdb "%ZLIBDIST%\%3" >nul || exit /b 1
+echo built %3
+endlocal
+exit /b 0
 
-cd ..
-
-RD /S /Q %ZLIBVER%
-DEL /Q %ZLIBZIP%
+:hash_error
+echo SHA-256 mismatch: %HASH% (expected %ZLIBSHA256%) 1>&2
+:error
+echo zlib update failed. Work directory: %WORK% 1>&2
+exit /b 1
