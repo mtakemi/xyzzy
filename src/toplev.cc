@@ -921,6 +921,10 @@ toplevel_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
       wait_process_terminate (wparam, lparam);
       return 0;
 
+    case WM_PRIVATE_PROCESS_CONSOLE_OUTPUT:
+      read_process_console_output (wparam, lparam);
+      return 0;
+
     case WM_TIMER:
       switch (wparam)
         {

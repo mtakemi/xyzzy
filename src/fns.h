@@ -113,6 +113,7 @@ const char *standard_Char2name (Char);
 /* process.cc */
 void read_process_output (WPARAM, LPARAM);
 void wait_process_terminate (WPARAM, LPARAM);
+void read_process_console_output (WPARAM, LPARAM);
 int buffer_has_process (const Buffer *);
 int query_kill_subprocesses ();
 void process_gc_mark (void (*)(lisp));

@@ -17671,7 +17671,7 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
 <chapter>
 <title>make-process</title>
 <type>Function</type>
-<arguments>make-process COMMAND-LINE &amp;key :environ :output :exec-directory :incode :outcode :eol-code :show</arguments>
+<arguments>make-process COMMAND-LINE &amp;key :environ :output :exec-directory :incode :outcode :eol-code :show :pseudo-console</arguments>
 <package>editor</package>
 <description>
 プロセスを起動します。
@@ -17692,6 +17692,15 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
                     :maximize  最大化
                     :hide      非表示
                     上記以外   通常のウィンドウ
+  :pseudo-console : non-nil なら、プロセスのコンソールを疑似コンソール
+                    (ConPTY、Windows 10 1809 以降) にします。標準入出力は
+                    nil のときと同じくパイプのままです。標準入出力ではなく
+                    コンソールを読み書きするプログラム (ssh.exe のパスワード
+                    の入力など) とやり取りするときに使います。コンソールへの
+                    出力は set-process-console-filter で設定した関数に渡り、
+                    コンソールへの入力は process-send-console-string で送り
+                    ます。疑似コンソールを使えない Windows ではエラーになり
+                    ます。
 
 プロセスへの入力はprocess-send-stringを使用します。
 プロセスはバッファに関連付けられ、プロセスの出力がバッファにそのまま出力されます。
@@ -17712,8 +17721,11 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
 
 補足：
   :show パラメータの指定は xyzzy 0.2.2.236 から利用可能です。
+  :pseudo-console パラメータの指定は xyzzy 0.2.2.254 から利用可能です。
 </description>
 <seealso>*xyzzyenv-show-flag*</seealso>
+<seealso>set-process-console-filter</seealso>
+<seealso>process-send-console-string</seealso>
 <seealso>call-process</seealso>
 <seealso>execute-subprocess</seealso>
 <seealso>filter-region</seealso>
@@ -21412,6 +21424,23 @@ STREAMを省略されたときは、標準出力に出力します。prin1での
 </chapter>
 
 <chapter>
+<title>process-console-filter</title>
+<type>Function</type>
+<arguments>process-console-filter PROCESS</arguments>
+<package>editor</package>
+<description>
+set-process-console-filter で設定した関数を返します。設定していなければ nil を
+返します。
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>set-process-console-filter</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>process-eol-code</title>
 <type>Function</type>
 <arguments>process-eol-code PROCESS</arguments>
@@ -21478,6 +21507,36 @@ PROCESSに設定された出力用の文字エンコーディングを指定し�
 </description>
 <seealso>set-process-outcode</seealso>
 <link></link>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>process-send-console-string</title>
+<type>Function</type>
+<arguments>process-send-console-string PROCESS STRING</arguments>
+<package>editor</package>
+<description>
+make-process に :pseudo-console を指定して起動したプロセスの疑似コンソールに、
+STRING を UTF-8 で書き込みます。キーボードから入力したのと同じになります
+(標準入力ではありません)。行を確定するには "\r" (改行ではなく CR) を送ります。
+
+  PROCESS : 疑似コンソールにつないで起動したプロセスを指定します。
+  STRING  : 書き込む文字列を指定します。
+
+書き込んだら t を、疑似コンソールにつないでいないプロセスや終了したプロセス
+なら何もせずに nil を返します。
+
+使用例：
+  ;;; コンソールからパスワードを読む ssh.exe にパスワードを送る。
+  (process-send-console-string proc (concat password "\r"))
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>make-process</seealso>
+<seealso>set-process-console-filter</seealso>
+<seealso>process-send-string</seealso>
 <section>プロセス</section>
 <file>builtin.l</file>
 </chapter>
@@ -25109,6 +25168,42 @@ POINT が nil の場合は現在の位置を設定します。
 <seealso>*auto-update-per-device-directory*</seealso>
 <link></link>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-process-console-filter</title>
+<type>Function</type>
+<arguments>set-process-console-filter PROCESS FILTER</arguments>
+<package>editor</package>
+<description>
+make-process に :pseudo-console を指定して起動したプロセスが疑似コンソールに
+出力したものを受け取る関数を設定します。FILTER は、プロセスと出力された文字列
+を引数にして呼ばれます。文字列には、疑似コンソールが出力するエスケープ
+シーケンス (カーソルの移動や画面の消去など) と CR が含まれます。FILTER が nil
+なら出力を捨てます。
+
+  PROCESS : 疑似コンソールにつないで起動したプロセスを指定します。
+  FILTER  : 出力を受け取る関数を指定します。
+
+設定したら t を、疑似コンソールにつないでいないプロセスや終了したプロセス
+なら何もせずに nil を返します。プロセスの標準出力は、これまでどおり
+set-process-filter で設定した関数 (またはバッファ) に渡ります。
+
+使用例：
+  (set-process-console-filter
+   proc #'(lambda (proc string)
+            (when (string-match "password: *$" string)
+              (process-send-console-string proc (concat password "\r")))))
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>make-process</seealso>
+<seealso>process-console-filter</seealso>
+<seealso>process-send-console-string</seealso>
+<seealso>set-process-filter</seealso>
+<section>プロセス</section>
 <file>builtin.l</file>
 </chapter>
 

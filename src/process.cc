@@ -4,6 +4,7 @@
 #include "sockinet.h"
 #include "byte-stream.h"
 #include "mainframe.h"
+#include "safe_ptr.h"
 
 class EnvStrings
 {
@@ -307,6 +308,7 @@ protected:
   Buffer *p_bufp;
   lisp p_proc;
   lisp p_filter;
+  lisp p_console_filter;
   lisp p_sentinel;
   lisp p_last_incode;
   lisp p_marker;
@@ -344,6 +346,16 @@ public:
     {return xprocess_incode (p_proc) != p_last_incode;}
   eol_code eolcode () const {return xprocess_eol_code (p_proc);}
   lisp &filter () {return p_filter;}
+  /// <summary>疑似コンソールに出力された文字列を受け取る関数。</summary>
+  lisp &console_filter () {return p_console_filter;}
+  /// <summary>疑似コンソールにつないで起動したプロセスなら 0 以外を返す。</summary>
+  virtual int pseudo_console_p () const {return 0;}
+  /// <summary>疑似コンソールの入力にバイト列を書き込む。</summary>
+  /// <param name="s">書き込むバイト列 (UTF-8)。</param>
+  /// <param name="l">バイト数。</param>
+  virtual void send_console (const char *s, int l) const {}
+  /// <summary>読み込んだ疑似コンソールの出力を console_filter に渡す (メインスレッドで呼ぶ)。</summary>
+  virtual void insert_console_output () {}
   lisp &sentinel () {return p_sentinel;}
   lisp &marker () {return p_marker;}
   static lisp make_process_marker (Buffer *bp)
@@ -399,7 +411,8 @@ process_eol_code (lisp code)
 }
 
 Process::Process (Buffer *bp, lisp pl, lisp marker)
-     : p_bufp (bp), p_proc (pl), p_filter (Qnil), p_sentinel (Qnil),
+     : p_bufp (bp), p_proc (pl), p_filter (Qnil), p_console_filter (Qnil),
+       p_sentinel (Qnil),
        p_marker (marker), p_input_stream (0), p_in_send_string (0),
        p_pending (0)
 {
@@ -702,6 +715,102 @@ public:
 };
 
 
+namespace
+{
+  // 疑似コンソール (ConPTY、Windows 10 1809 以降) の API。
+  // _WIN32_WINNT を 0x0502 にしているので SDK のヘッダでは宣言されず、
+  // 古い Windows でも起動できるように実行時に kernel32.dll から探す。
+  typedef void *pseudo_console_t;
+  typedef HRESULT (WINAPI *CREATEPSEUDOCONSOLE)(COORD, HANDLE, HANDLE, DWORD,
+                                                pseudo_console_t *);
+  typedef void (WINAPI *CLOSEPSEUDOCONSOLE)(pseudo_console_t);
+  typedef BOOL (WINAPI *INITIALIZEPROCTHREADATTRIBUTELIST)(void *, DWORD, DWORD,
+                                                          SIZE_T *);
+  typedef BOOL (WINAPI *UPDATEPROCTHREADATTRIBUTE)(void *, DWORD, DWORD_PTR,
+                                                  void *, SIZE_T, void *,
+                                                  SIZE_T *);
+  typedef void (WINAPI *DELETEPROCTHREADATTRIBUTELIST)(void *);
+
+  const DWORD_PTR attribute_pseudoconsole = 0x00020016; // PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE
+  const DWORD extended_startupinfo_present = 0x00080000; // EXTENDED_STARTUPINFO_PRESENT
+
+  /// <summary>STARTUPINFOEX と同じ配置の構造体。</summary>
+  struct startupinfoex
+  {
+    STARTUPINFO StartupInfo;
+    void *lpAttributeList;
+  };
+
+  /// <summary>疑似コンソールの API の関数ポインタ。</summary>
+  struct conpty_api
+  {
+    CREATEPSEUDOCONSOLE create;
+    CLOSEPSEUDOCONSOLE close;
+    INITIALIZEPROCTHREADATTRIBUTELIST init_attr;
+    UPDATEPROCTHREADATTRIBUTE update_attr;
+    DELETEPROCTHREADATTRIBUTELIST delete_attr;
+
+    /// <summary>関数をすべて探せたら 0 以外を返す。</summary>
+    int load ()
+      {
+        HMODULE h = GetModuleHandle ("kernel32");
+        create = reinterpret_cast <CREATEPSEUDOCONSOLE>
+          (GetProcAddress (h, "CreatePseudoConsole"));
+        close = reinterpret_cast <CLOSEPSEUDOCONSOLE>
+          (GetProcAddress (h, "ClosePseudoConsole"));
+        init_attr = reinterpret_cast <INITIALIZEPROCTHREADATTRIBUTELIST>
+          (GetProcAddress (h, "InitializeProcThreadAttributeList"));
+        update_attr = reinterpret_cast <UPDATEPROCTHREADATTRIBUTE>
+          (GetProcAddress (h, "UpdateProcThreadAttribute"));
+        delete_attr = reinterpret_cast <DELETEPROCTHREADATTRIBUTELIST>
+          (GetProcAddress (h, "DeleteProcThreadAttributeList"));
+        return create && close && init_attr && update_attr && delete_attr;
+      }
+  };
+
+  conpty_api conpty;
+
+  /// <summary>UTF-8 のバイト列を xyzzy の文字列にする。</summary>
+  /// <param name="b">バイト列。</param>
+  /// <param name="l">バイト数。</param>
+  lisp
+  utf8_to_string (const char *b, int l)
+  {
+    lisp bytes = make_string (static_cast <size_t> (l));
+    protect_gc gcpro1 (bytes);
+    Char *c = xstring_contents (bytes);
+    for (int i = 0; i < l; i++)
+      *c++ = static_cast <u_char> (b[i]);
+    lisp keys = xcons (Ksignature, xcons (Qnil,
+                       xcons (Kwindows, xcons (Qt,
+                         xcons (Kcjk, xcons (Kjp, Qnil))))));
+    protect_gc gcpro2 (keys);
+    lisp encoding = Fmake_utf8_encoding (make_string ("utf8n"),
+                                         make_string ("Unicode (UTF-8N)"), keys);
+    protect_gc gcpro3 (encoding);
+    return Fconvert_encoding_to_internal (encoding, bytes, Qnil);
+  }
+
+  /// <summary>
+  /// UTF-8 のバイト列の末尾で、文字の途中で切れているバイトの数を返す。
+  /// </summary>
+  /// <param name="b">バイト列。</param>
+  /// <param name="l">バイト数。</param>
+  int
+  incomplete_utf8_tail (const char *b, int l)
+  {
+    for (int i = l - 1, n = 1; i >= 0 && n <= 4; i--, n++)
+      {
+        u_char c = static_cast <u_char> (b[i]);
+        if ((c & 0xc0) == 0x80)
+          continue;
+        int need = (c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1);
+        return n < need ? n : 0;
+      }
+    return 0;
+  }
+}
+
 class NormalProcess: public Process
 {
 protected:
@@ -713,6 +822,24 @@ protected:
   dyn_handle p_wait_thread;
   DWORD p_process_id;
   DWORD p_exit_code;
+
+  // 疑似コンソール (make-process の :pseudo-console)
+  pseudo_console_t p_hpc;
+  dyn_handle p_con_in;
+  dyn_handle p_con_out;
+  dyn_handle p_con_thread;
+  CRITICAL_SECTION p_con_cri;
+  char *p_con_buf;
+  int p_con_len;
+  int p_con_size;
+  int p_con_pending;
+
+  enum {CON_BUF_MAX = 1024 * 1024};
+
+  u_int read_console ();
+  static u_int __stdcall read_console (void *p)
+    {return ((NormalProcess *)p)->read_console ();}
+  void close_pseudo_console ();
 
   virtual u_int read_process ();
 
@@ -734,8 +861,24 @@ protected:
   static BOOL CALLBACK find_tty (HWND, LPARAM);
 
 public:
-  NormalProcess (Buffer *bp, lisp pl, lisp marker) : Process (bp, pl, marker) {}
-  virtual ~NormalProcess () {}
+  NormalProcess (Buffer *bp, lisp pl, lisp marker)
+       : Process (bp, pl, marker), p_hpc (0), p_con_buf (0), p_con_len (0),
+         p_con_size (0), p_con_pending (0)
+    {InitializeCriticalSection (&p_con_cri);}
+  virtual ~NormalProcess ()
+    {
+      close_pseudo_console ();
+      delete [] p_con_buf;
+      DeleteCriticalSection (&p_con_cri);
+    }
+  virtual int pseudo_console_p () const {return p_con_in.valid ();}
+  virtual void send_console (const char *s, int l) const
+    {
+      DWORD nwrite;
+      if (!WriteFile (p_con_in, s, l, &nwrite, 0))
+        file_error (GetLastError ());
+    }
+  virtual void insert_console_output ();
   virtual void wait_terminate ();
   virtual void signal ()
     {
@@ -755,9 +898,102 @@ public:
       if (!WriteFile (p_out, s, l, &nwrite, 0))
         file_error (GetLastError ());
     }
-  void create (lisp, lisp, const char *, int);
+  void create (lisp command, lisp execdir, const char *env, int show,
+               int pseudo_console);
   virtual int readin (u_char *, int);
 };
+
+/// <summary>
+/// 疑似コンソールの出力を読み続けるスレッド。読んだバイト列はバッファにためて、
+/// メインスレッドに WM_PRIVATE_PROCESS_CONSOLE_OUTPUT で知らせる。
+/// 読み続けないと、疑似コンソール (conhost) が書き込みで止まる。
+/// </summary>
+u_int
+NormalProcess::read_console ()
+{
+  char buf[4096];
+  DWORD nread;
+  while (ReadFile (p_con_out, buf, sizeof buf, &nread, 0) && nread)
+    {
+      EnterCriticalSection (&p_con_cri);
+      if (p_con_len + static_cast <int> (nread) <= CON_BUF_MAX)
+        {
+          if (p_con_len + static_cast <int> (nread) > p_con_size)
+            {
+              int size = max (p_con_size * 2, p_con_len + static_cast <int> (nread));
+              size = max (size, 4096);
+              char *b = new char [size];
+              if (p_con_len)
+                memcpy (b, p_con_buf, p_con_len);
+              delete [] p_con_buf;
+              p_con_buf = b;
+              p_con_size = size;
+            }
+          memcpy (p_con_buf + p_con_len, buf, nread);
+          p_con_len += nread;
+        }
+      int post = !p_con_pending;
+      p_con_pending = 1;
+      LeaveCriticalSection (&p_con_cri);
+      if (post)
+        PostMessage (app.toplev, WM_PRIVATE_PROCESS_CONSOLE_OUTPUT, 0, LPARAM (this));
+    }
+  return 0;
+}
+
+void
+NormalProcess::insert_console_output ()
+{
+  EnterCriticalSection (&p_con_cri);
+  p_con_pending = 0;
+  int l = p_con_len - incomplete_utf8_tail (p_con_buf, p_con_len);
+  safe_ptr <char> data (l > 0 ? new char [l] : 0);
+  if (l > 0)
+    {
+      memcpy (data, p_con_buf, l);
+      memmove (p_con_buf, p_con_buf + l, p_con_len - l);
+      p_con_len -= l;
+    }
+  LeaveCriticalSection (&p_con_cri);
+
+  if (l <= 0 || p_console_filter == Qnil)
+    return;
+  try
+    {
+      dynamic_bind d (Vinhibit_quit, Qt);
+      lisp s = utf8_to_string (data, l);
+      funcall_2 (p_console_filter, p_proc, s);
+    }
+  catch (nonlocal_jump &)
+    {
+    }
+}
+
+/// <summary>
+/// 疑似コンソールを閉じ、出力を読むスレッドの終わりを待つ。
+/// 閉じると conhost が終わり、出力のパイプが閉じられる。
+/// </summary>
+void
+NormalProcess::close_pseudo_console ()
+{
+  if (p_hpc)
+    {
+      conpty.close (p_hpc);
+      p_hpc = 0;
+    }
+  if (p_con_thread.valid ())
+    {
+      WaitForSingleObject (p_con_thread, INFINITE);
+      p_con_thread.close ();
+    }
+}
+
+void
+read_process_console_output (WPARAM, LPARAM lparam)
+{
+  if (good_process_p ((Process *)lparam))
+    ((Process *)lparam)->insert_console_output ();
+}
 
 int
 NormalProcess::readin (u_char *buf, int size)
@@ -816,6 +1052,7 @@ NormalProcess::wait_process ()
   p_process.close ();
 
   WaitForSingleObject (p_read_thread, INFINITE);
+  close_pseudo_console ();
 
   notify_term ();
   return 0;
@@ -863,11 +1100,44 @@ NormalProcess::signal_win95 ()
 }
 
 void
-NormalProcess::create (lisp command, lisp execdir, const char *env, int show)
+NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
+                       int pseudo_console)
 {
   char dir[PATH_MAX + 1];
   pathname2cstr (execdir, dir);
   map_sl_to_backsl (dir);
+
+  if (pseudo_console)
+    {
+      // 標準入出力は従来どおりパイプにしたまま、プロセスのコンソールだけを
+      // 疑似コンソールにする。ssh.exe のパスワードの入力のように、標準入出力
+      // ではなくコンソールを読み書きするプログラムとのやり取りに使う。
+      // 疑似コンソールを先に作り、conhost に継承可能なパイプが渡らないようにする。
+      if (!conpty.load ())
+        FEsimple_win32_error (ERROR_CALL_NOT_IMPLEMENTED);
+      SECURITY_ATTRIBUTES nsa;
+      nsa.nLength = sizeof nsa;
+      nsa.lpSecurityDescriptor = 0;
+      nsa.bInheritHandle = 0;
+      dyn_handle cin_r, cin_w, cout_r, cout_w;
+      if (!pipe (cin_r, cin_w, &nsa) || !pipe (cout_r, cout_w, &nsa))
+        file_error (GetLastError ());
+      COORD size = {200, 50};
+      HRESULT hr = conpty.create (size, cin_r, cout_w, 0, &p_hpc);
+      if (FAILED (hr))
+        {
+          p_hpc = 0;
+          FEsimple_win32_error (HRESULT_CODE (hr));
+        }
+      p_con_in.fix (cin_w.unfix ());
+      p_con_out.fix (cout_r.unfix ());
+
+      u_int thread_id;
+      HANDLE h = HANDLE (_beginthreadex (0, 0, read_console, this, 0, &thread_id));
+      if (!h)
+        FEsimple_error (Ecreate_thread_failed);
+      p_con_thread.fix (h);
+    }
 
   SECURITY_ATTRIBUTES sa;
   sa.nLength = sizeof sa;
@@ -915,8 +1185,9 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show)
   lisp lxshow = symbol_value (Vxyzzyenv_show_flag, selected_buffer ());
   int xshow = show_window_parameter (lxshow, SW_SHOWMINNOACTIVE);
 
-  STARTUPINFO si;
-  bzero (&si, sizeof si);
+  startupinfoex six;
+  bzero (&six, sizeof six);
+  STARTUPINFO &si = six.StartupInfo;
   si.cb = sizeof si;
   si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
   si.wShowWindow = xshow;
@@ -924,15 +1195,48 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show)
   si.hStdOutput = opipe_w;
   si.hStdError = opipe_w;
 
+  DWORD flags = (CREATE_NEW_PROCESS_GROUP
+                 | CREATE_DEFAULT_ERROR_MODE
+                 | NORMAL_PRIORITY_CLASS);
+  int error = 0;
+  char *attr_buf = 0;
+  void *attr_list = 0;
+  if (p_hpc)
+    {
+      // 疑似コンソールは STARTUPINFOEX の属性で子プロセスに渡す
+      SIZE_T attr_size = 0;
+      conpty.init_attr (0, 1, 0, &attr_size);
+      attr_buf = new char [attr_size];
+      if (!conpty.init_attr (attr_buf, 1, 0, &attr_size))
+        error = GetLastError ();
+      else
+        {
+          attr_list = attr_buf;
+          if (!conpty.update_attr (attr_list, 0, attribute_pseudoconsole, p_hpc,
+                                   sizeof p_hpc, 0, 0))
+            error = GetLastError ();
+          else
+            {
+              si.cb = sizeof six;
+              six.lpAttributeList = attr_list;
+              flags |= extended_startupinfo_present;
+            }
+        }
+    }
+
   WINFS::SetCurrentDirectory (dir);
 
   PROCESS_INFORMATION pi;
-  int result = CreateProcess (0, cmdline, 0, 0, 1,
-                              (CREATE_NEW_PROCESS_GROUP
-                               | CREATE_DEFAULT_ERROR_MODE
-                               | NORMAL_PRIORITY_CLASS),
+  int result = 0;
+  if (!error)
+    {
+      result = CreateProcess (0, cmdline, 0, 0, 1, flags,
                               (void *)env, dir, &si, &pi);
-  int error = GetLastError ();
+      error = GetLastError ();
+    }
+  if (attr_list)
+    conpty.delete_attr (attr_list);
+  delete [] attr_buf;
 
   w2s (dir, xsymbol_value (Qdefault_dir));
   WINFS::SetCurrentDirectory (dir);
@@ -1015,7 +1319,8 @@ Fmake_process (lisp command, lisp keys)
   NormalProcess *pr = new NormalProcess (bp, process, Process::make_process_marker (bp));
   try
     {
-      pr->create (command, execdir, env.str (), show);
+      pr->create (command, execdir, env.str (), show,
+                  find_keyword (Kpseudo_console, keys) != Qnil);
     }
   catch (nonlocal_jump &)
     {
@@ -1205,6 +1510,7 @@ process_gc_mark (void (*fn)(lisp))
       if (pr)
         {
           (*fn)(pr->filter ());
+          (*fn)(pr->console_filter ());
           (*fn)(pr->sentinel ());
           (*fn)(pr->marker ());
         }
@@ -1402,6 +1708,66 @@ Fprocess_marker (lisp process)
   if (!pr)
     return Qnil;
   return pr->marker ();
+}
+
+/// <summary>
+/// make-process の :pseudo-console で起動したプロセスの疑似コンソールの入力に
+/// STRING を UTF-8 で書き込む (キーボードから入力したのと同じになる)。
+/// </summary>
+lisp
+Fprocess_send_console_string (lisp process, lisp string)
+{
+  check_process (process);
+  check_string (string);
+  Process *pr = xprocess_data (process);
+  if (!pr || !pr->pseudo_console_p ())
+    return Qnil;
+  lisp keys = xcons (Ksignature, xcons (Qnil, Qnil));
+  protect_gc gcpro1 (keys);
+  lisp encoding = Fmake_utf8_encoding (make_string ("utf8n"),
+                                       make_string ("Unicode (UTF-8N)"), keys);
+  protect_gc gcpro2 (encoding);
+  lisp bytes = Fconvert_encoding_from_internal (encoding, string, Qnil);
+  protect_gc gcpro3 (bytes);
+  // 変換の結果は 2 バイトが 1 文字にまとめられていることがある
+  int l = xstring_length (bytes);
+  safe_ptr <char> buf = new char [l * 2 + 1];
+  char *b = buf;
+  const Char *s = xstring_contents (bytes);
+  for (int i = 0; i < l; i++)
+    {
+      Char c = s[i];
+      if (c > 0xff)
+        *b++ = static_cast <char> (c >> 8);
+      *b++ = static_cast <char> (c);
+    }
+  pr->send_console (buf, static_cast <int> (b - buf));
+  return Qt;
+}
+
+/// <summary>
+/// 疑似コンソールに出力された文字列を受け取る関数 FILTER を設定する。
+/// FILTER はプロセスと文字列を引数にして呼ばれる。nil なら出力を捨てる。
+/// </summary>
+lisp
+Fset_process_console_filter (lisp process, lisp filter)
+{
+  check_process (process);
+  Process *pr = xprocess_data (process);
+  if (!pr || !pr->pseudo_console_p ())
+    return Qnil;
+  pr->console_filter () = filter;
+  return Qt;
+}
+
+lisp
+Fprocess_console_filter (lisp process)
+{
+  check_process (process);
+  Process *pr = xprocess_data (process);
+  if (!pr)
+    return Qnil;
+  return pr->console_filter ();
 }
 
 static void
