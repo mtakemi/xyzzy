@@ -85,7 +85,7 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
         * <http://msdn.microsoft.com/ja-jp/library/ms177227.aspx>
   * push または Pull Request する前に以下を確認
     * `build.bat` と `build.bat Debug` が警告なしでビルドできること
-    * `run-tests-all.bat` がパスすること
+    * `run-tests.bat -batch` がパスすること (終了コード 0)
   * .gitconfig に以下を設定しておく
 
     ```ini
@@ -102,7 +102,9 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
 
 ## リリース
 
-  * 毎月、肉の日リリース
+  * リリースは不定期
+    * 以前は毎月 29 日（肉の日）に定期リリースしていたが、0.2.2.253 (2014-04-29) 以降は止まっている
+  * リリース手順は `dist.bat VERSION`（タグ作成、クリーンビルド、zip 作成。64bit 版を作る。32bit 版は `dist.bat VERSION Win32`）
   * バージョン番号は 0.2.2.x の x 部分をリリースのたびにインクリメント
     * 修正の大小にかかわらず常に 1 づつ増やしていく
     * 0.2.2.65535 まで使える
@@ -112,7 +114,18 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
 
 ## サポート OS
 
-  * Windows XP SP3 以降をサポート
+  * Windows 10 以降をサポート
+  * 64bit 版 (x64) が標準
+    * 32bit 版 (x86) は 64bit 版への移行期間のために残している (非推奨。将来廃止する予定)
+    * 32bit 版でしか動かない資産は、64bit 版の DLL などに置き換えて 64bit 版へ移行してほしい
+    * 64bit 版では、32bit の DLL と 32bit 版しかない COM コンポーネント (ScriptControl など) は使えない
+      * 書庫操作 DLL は、64bit 版がある 7-zip64.dll、tar64.dll、unrar64j.dll (RarLab の unrar64.dll も必要)、UnLha64x.dll を使う。UNZIP32.DLL / ZIP32J.DLL の 64bit 版はないので、zip は 7-zip64.dll で扱う。
+        UNLHA32.DLL など、64bit 版がない DLL の形式は 64bit 版では扱えない
+      * 電八連携 (den8util.dll) は 64bit 版では使えない
+      * ペインを作るプラグインは、64bit 版用には etc/libxpi64.lib をリンクする (32bit 版用は etc/libxpi.lib)
+    * `c:define-dll-entry` などで Win32 API を呼んでいる Lisp コードは、ハンドルやポインタを
+      `c:int` / `c:long` で受け渡していると 64bit 版では正しく動かない。
+      ポインタ型 (`(c:void *)` など) か `c:size_t` を使えば、どちらでも動く
 
 
 ----
@@ -121,10 +134,14 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
 
 ### 環境
 
-  * Visual Studio Express 2013 for Windows Desktop
-    * <http://www.microsoft.com/ja-jp/download/details.aspx?id=40787>
-  * msysGit
-    * <http://code.google.com/p/msysgit/>
+  * Visual Studio 2026 (Community 版または Build Tools for Visual Studio 2026)
+    * <https://visualstudio.microsoft.com/ja/downloads/>
+    * 「C++ によるデスクトップ開発」ワークロード (v145 ツールセット、Windows 10/11 SDK) が必要
+    * build.bat は vswhere.exe で Visual Studio を自動検出する
+    * Visual Studio 2022 (v143) でビルドする場合は `build.bat Release Build normal x64 "/p:PlatformToolset=v143"` のように指定する
+      (`=` を含むオプションは `"` で囲む)
+  * Git for Windows
+    * <https://gitforwindows.org/>
   * 7zip
     * <http://www.7-zip.org/>
     * リリース作業時のみ
@@ -134,10 +151,17 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
 
  1. build.bat
     * デバッグ版は build.bat Debug
+    * 64bit 版 (x64) がビルドされる (成果物は x64\Release\)
+    * 32bit 版 (非推奨) は build.bat Release Build normal Win32 (成果物は Release\)
+    * Release 版はビルドしたほうの xyzzy.exe などがリポジトリ直下にコピーされる。
+      32bit 版と 64bit 版を切り替えたら、必ず bytecompile.bat もやり直す
  2. bytecompile.bat
+    * lisp\*.lc をすべて削除してから作り直す
  3. ぽけーと待つ
  4. できあがり
  5. run-tests.bat でユニットテストを実行
+    * `run-tests.bat -batch` だと結果をコンソールに表示して終了する
+      (終了コード 0: すべて成功, 1: 失敗あり, 2: テスト実行中のエラー)
 
 ----
 

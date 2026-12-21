@@ -10,13 +10,27 @@
   - `M-x run-tests-from-file` - 指定したファイルから読み込んだテストを実行
   - `M-x run-tests` - 前回実行したテストをもっかい実行
 
-すると "\*Test Results\*" というバッファに色々出てきます。最期の行に "ALL passed" とか "0 failed" とか表示されていればオッケーです。
+すると "\*Test Results\*" というバッファに色々出てきます。最後のほうに "Total N tests: All passed" と表示されていればオッケーです。失敗があると "Total N tests: M passed, K failed" となり、失敗したテストの詳細がその上に出ます。
 
-全てのテストを実行するのであれば unittest/run-all.l を `eval-buffer` や `load-file` やコマンドラインの "-l" オプションで読み込むのがカンタンです。
+全てのテストを実行するのであれば、リポジトリ直下の `run-tests.bat` を使うのがカンタンです。
+
+    run-tests.bat                              # すべての *-tests.l を実行
+    run-tests.bat unittest/lisp-tests.l        # 指定したファイルだけ実行
+    run-tests.bat -batch                       # 結果をコンソールに表示して終了 (CI 用)
+
+`-batch` の終了コードは 0: すべて成功、1: 失敗あり、2: テスト実行中のエラーです。
+
+テストファイルは名前を `*-tests.l` にしないと `run-tests.bat` の全件実行で読み込まれません。
 
 注意事項
 --------
-（後で書く）
+- `run-tests.bat` は環境変数 `XYZZYINIFILE` と `XYZZYCONFIGPATH` を空にして起動するので、`.xyzzy` などのユーザ設定は読み込まれません。
+- lisp/ 配下を変更した場合は、先に `bytecompile.bat` を実行してください。ダンプイメージ `xyzzy.wxp` が古いままだと、変更前のコードでテストが走ります。
+- 全件実行では `*error-on-overwriting-test*` が t になります。ファイルをまたいで同じ名前の `deftest` があると、テストの読み込み時にエラーになります（`-batch` なら終了コード 2）。
+- `-batch` でも、テスト中に `message-box` などのダイアログが出たり、ユーザの入力待ちになったりすると、xyzzy は終了せずに止まります。CI ではタイムアウトを設定してください。
+- `-batch` では、終了時の「変更されたバッファがあります」「プロセスが動いています」といった確認は出ません（バッファの変更フラグを消し、子プロセスを止めてから終了します）。
+- `:break` を含むテストは、タイマーで続きを実行します（`*auto-continue-after-break*`）。タイマー経由だと通常の実行とわずかに挙動が違うことがあるので、結果がおかしい場合は自動続行を無効にして `M-x continue-run-tests` で続けてください。
+- 他のテストに影響が出る処理（xyzzy が落ちる・固まる可能性があるもの、グローバルな状態を壊すもの）は、`eval-in-another-xyzzy` で別プロセスの xyzzy で実行してください。
 
 
 テストの書き方
