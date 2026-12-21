@@ -8,6 +8,7 @@
 (in-package "editor")
 
 (export '(*minibuffer-maximum-history-count* *enable-recursive-minibuffers*
+	  *minibuffer-default-directory-function*
 	  *minibuffer-enable-add-to-menu* add-history
 	  *minibuffer-file-name-history*
 	  *minibuffer-directory-name-history*
@@ -39,6 +40,12 @@
 (defvar *minibuffer-popup-completion-list* nil)
 
 (defvar *enable-recursive-minibuffers* nil)
+
+;; ファイル名を読むミニバッファに入れる既定のディレクトリを決める関数。
+;; バッファと補完の種類 (:file-name-list など) を引数にして呼ばれ、文字列を
+;; 返したらそれを、nil を返したらバッファの default-directory を入れる
+;; (insert-default-directory が non-nil で、:default の指定がないとき)。
+(defvar *minibuffer-default-directory-function* nil)
 
 (defvar *minibuffer-enable-add-to-menu* t)
 

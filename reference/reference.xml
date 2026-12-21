@@ -1713,6 +1713,33 @@ xyzzyの終了時に実行されます。
 </chapter>
 
 <chapter>
+<title>*minibuffer-default-directory-function*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+ファイル名を読むミニバッファ (interactive の "f" "F" "l" "D" や read-file-name
+など) に入れる既定のディレクトリを決める関数を指定します。関数はバッファと
+補完の種類 (:file-name、:exist-file-name、:file-name-list、:directory-name) を
+引数にして呼ばれ、文字列を返したらそれを、nil を返したらこれまでどおり
+バッファの default-directory を入れます。insert-default-directory が nil の
+ときと、:default を指定したときは呼ばれません。既定値は nil です。
+
+リモートのファイルを扱う拡張は、/ssh:HOST:PATH で開いたバッファで find-file などを使ったとき
+に、作業用コピーのディレクトリではなく /ssh:HOST:DIR/ を入れるのに使います
+(ほかの関数が設定されていないときだけ設定します)。
+
+補足：
+  xyzzy 0.2.2.254 から利用可能です。
+</description>
+<seealso>insert-default-directory</seealso>
+<seealso>*enter-minibuffer-hook*</seealso>
+<link></link>
+<section>ミニバッファ</section>
+<file>minibuf.l</file>
+</chapter>
+
+<chapter>
 <title>*minibuffer-directory-name-history*</title>
 <type>Variable</type>
 <arguments></arguments>

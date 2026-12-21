@@ -2088,6 +2088,7 @@ static symbols ed[] =
   DEFUN3 (set-window, 1, 0, 0),
   DEFCMD3 (enlarge-window, 0, 2, 0, "p"),
   MAKE_SYMBOL2 (insert-default-directory),
+  DEFVAR2 (*minibuffer-default-directory-function*),
   DEFUN3 (screen-width, 0, 0, 0),
   DEFUN3 (screen-height, 0, 0, 0),
   DEFUN3 (window-width, 0, 1, 0),

@@ -284,11 +284,21 @@ read_filename (const Char *prompt, long prompt_length, lisp type,
                lisp title, lisp defalt, lisp history)
 {
   Buffer *bp = selected_buffer ();
-  return read_minibuffer (prompt, prompt_length,
-                          (defalt != Qnil
-                           ? defalt
-                           : (symbol_value (Vinsert_default_directory, bp) != Qnil
-                              ? bp->ldirectory : Qnil)),
+  if (defalt == Qnil && symbol_value (Vinsert_default_directory, bp) != Qnil)
+    {
+      defalt = bp->ldirectory;
+      // *minibuffer-default-directory-function* が関数なら、バッファと補完の
+      // 種類を渡して呼び、文字列を返したらそれを既定のディレクトリにする
+      // (lisp/remote.l がリモートのファイルのバッファで /ssh:HOST:DIR/ を返す)
+      lisp fn = symbol_value (Vminibuffer_default_directory_function, bp);
+      if (fn != Qnil && fn != Qunbound)
+        {
+          lisp dir = funcall_2 (fn, bp->lbp, type);
+          if (stringp (dir))
+            defalt = dir;
+        }
+    }
+  return read_minibuffer (prompt, prompt_length, defalt,
                           type, Qnil,
                           (history != Qnil
                            ? history
