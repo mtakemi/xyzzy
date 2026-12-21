@@ -816,6 +816,10 @@ Returns list of failures."
       (unless (eq r :continue-run-tests)
         (return r)))))
 
+(defvar *run-tests-finish-hook* nil
+  "全テストの実行が終わったときに呼ばれるフック。
+引数は結果バッファ、成功したテスト数、失敗したテスト数。")
+
 (defun continue-run-tests-1 ()
   (assert-in-session)
   (cond ((ssn-current-test)
@@ -832,19 +836,20 @@ Returns list of failures."
                 (fail (ssn-fail-count))
                 (total (+ pass fail))
                 (all-passed-p (zerop fail))
-                (out (ssn-report-output)))
+                (out (ssn-report-output))
+                (buffer (buffer-stream-buffer out)))
            (format out "~&----------------------------------------------------------------------~%")
            (format out "Total ~D tests: ~:[~D~;~*All~] passed~@[~*, ~A failed~]~%"
                    total all-passed-p pass (not all-passed-p) fail)
            (format out "Total ~,1F seconds~%" (elapsed-seconds))
-           (let ((buffer (buffer-stream-buffer (ssn-report-output))))
-             (pop-to-buffer buffer)
-             (goto-char (point-max))
-             (unless (interactive-p)
-               (refresh-screen))))
-         (while (stop-timer 'continue-run-tests))
-         (null (setf *current-session* nil))
-         :finish)))
+           (pop-to-buffer buffer)
+           (goto-char (point-max))
+           (unless (interactive-p)
+             (refresh-screen))
+           (while (stop-timer 'continue-run-tests))
+           (setf *current-session* nil)
+           (run-hook-with-args '*run-tests-finish-hook* buffer pass fail)
+           :finish))))
 
 (defparameter *run-tests-continue/rerun/cancel-message*
   "前回のテスト実行が途中で中断されたまま終わっていません。どうする？
