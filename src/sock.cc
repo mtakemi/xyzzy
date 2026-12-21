@@ -1,64 +1,12 @@
 #include "stdafx.h"
 #ifdef __XYZZY__
 #include "ed.h"
-#undef CONCAT
-#undef _CONCAT
-#undef __CONCAT
-#undef TOSTR
-#undef _TOSTR
 #endif
 #include "sock.h"
 #include "resolver.h"
 #include "sockimpl.h"
 
 resolver sock::s_resolver;
-
-#define WSOCKDEF(TYPE, NAME, ARGS, RESULT) TYPE (WINAPI *WINSOCK::NAME) ARGS;
-  WINSOCK_FUNCTIONS
-#undef WSOCKDEF
-
-#define __CONCAT(X, Y) X ## Y
-#define _CONCAT(X, Y) __CONCAT (X, Y)
-#define CONCAT(X, Y) _CONCAT (X, Y)
-#define _TOSTR(X) #X
-#define TOSTR(X) _TOSTR (X)
-
-#define WSOCKDEF(TYPE, NAME, ARGS, RESULT) \
-  static TYPE WINAPI CONCAT (dummy_, NAME) ARGS {return RESULT;}
-  WINSOCK_FUNCTIONS
-#undef WSOCKDEF
-
-static FARPROC
-get_wsock_fn (HINSTANCE h, const char *name, FARPROC dummy)
-{
-  if (!h)
-    return dummy;
-  FARPROC fn = GetProcAddress (h, name);
-  return fn ? fn : dummy;
-}
-
-static void
-init_winsock_functions ()
-{
-  HINSTANCE h = LoadLibrary ("WSOCK32.DLL");
-#define WSOCKDEF(TYPE, NAME, ARGS, RESULT) \
-  WINSOCK::NAME = \
-    (TYPE (WINAPI *) ARGS)get_wsock_fn (h, TOSTR (NAME), \
-                                        FARPROC (CONCAT (dummy_, NAME)));
-  WINSOCK_FUNCTIONS
-#undef WSOCKDEF
-}
-
-#ifdef __XYZZY__
-static int WINAPI
-blocking_hook ()
-{
-  Fdo_events ();
-  if (QUITP)
-    WS_CALL (WSACancelBlockingCall)();
-  return 0;
-}
-#endif
 
 sock_error::sock_error (const char *ope)
      : e_error (WS_CALL (WSAGetLastError)()), e_ope (ope)
@@ -133,19 +81,9 @@ sock::errmsg (int e)
 int
 sock::init_winsock (HINSTANCE hinst)
 {
-  init_winsock_functions ();
-
   WSADATA data;
-  int e = WS_CALL (WSAStartup)(MAKEWORD (1, 1), &data);
+  int e = WS_CALL (WSAStartup)(MAKEWORD (2, 2), &data);
   if (e)
-    return 0;
-
-#ifdef __XYZZY__
-  WS_CALL (WSASetBlockingHook)(blocking_hook);
-#endif
-
-  if (!s_resolver.initialize (hinst)
-      || !s_resolver.create (hinst))
     return 0;
   return 1;
 }
@@ -245,20 +183,72 @@ sock::shutdown (int how, int no_throw)
     }
 }
 
-void
-sock::cancel ()
+/*
+  ソケットが読み書きできるようになるまで待つ。TIMEOUT が 0 なら無期限に待つ。
+  戻り値は 1 (準備できた) か 0 (タイムアウト)。select が失敗したら -1 を返し、
+  エラーコードは WSAGetLastError で取れる。
+
+  Winsock 1.1 のブロッキングフック (WSASetBlockingHook) は Winsock 2 には
+  ないので、その代わりに待っている間も xyzzy のイベントを処理し、C-g で
+  中断できるようにする (中断されたら OPE の WSAEINTR の sock_error を投げる)。
+  時間が 0 の待ちではイベントを処理しない。
+ */
+int
+sock::wait_ready (wait_type type, const timeval *timeout, const char *ope) const
 {
-  WS_CALL (WSACancelBlockingCall)();
+  const DWORD slice = 50;
+  DWORD limit = INFINITE;
+  if (timeout)
+    limit = DWORD (timeout->tv_sec) * 1000 + timeout->tv_usec / 1000;
+  DWORD start = GetTickCount ();
+  while (1)
+    {
+      DWORD elapsed = GetTickCount () - start;
+      DWORD wait = slice;
+      if (limit != INFINITE)
+        wait = elapsed >= limit ? 0 : min (slice, limit - elapsed);
+
+      fd_set rfds, wfds, efds;
+      FD_ZERO (&rfds);
+      FD_ZERO (&wfds);
+      FD_ZERO (&efds);
+      switch (type)
+        {
+        case wait_read:
+          FD_SET (s_so, &rfds);
+          break;
+
+        case wait_write:
+          FD_SET (s_so, &wfds);
+          break;
+
+        case wait_connect:
+          FD_SET (s_so, &wfds);
+          FD_SET (s_so, &efds);
+          break;
+        }
+      timeval tv;
+      tv.tv_sec = wait / 1000;
+      tv.tv_usec = (wait % 1000) * 1000;
+      int n = WS_CALL (select)(0, &rfds, &wfds, &efds, &tv);
+      if (n < 0)
+        return -1;
+      if (n > 0)
+        return 1;
+      if (limit != INFINITE && elapsed >= limit)
+        return 0;
+#ifdef __XYZZY__
+      Fdo_events ();
+      if (QUITP)
+        throw sock_error (ope, WSAEINTR);
+#endif
+    }
 }
 
 int
 sock::readablep (const timeval &tv) const
 {
-  fd_set fds;
-  FD_ZERO (&fds);
-  FD_SET (s_so, &fds);
-
-  int n = WS_CALL (select)(1, &fds, 0, 0, &tv);
+  int n = wait_ready (wait_read, &tv, "select");
   if (n < 0)
     {
       int e = WS_CALL (WSAGetLastError)();
@@ -272,11 +262,30 @@ sock::readablep (const timeval &tv) const
 int
 sock::writablep (const timeval &tv) const
 {
-  fd_set fds;
-  FD_ZERO (&fds);
-  FD_SET (s_so, &fds);
+  int n = wait_ready (wait_write, &tv, "select");
+  if (n < 0)
+    throw sock_error ("select");
+  return n;
+}
 
-  int n = WS_CALL (select)(1, 0, &fds, 0, &tv);
+int
+sock::readablep () const
+{
+  int n = wait_ready (wait_read, 0, "select");
+  if (n < 0)
+    {
+      int e = WS_CALL (WSAGetLastError)();
+      if (!s_eof_error_p && e == WSAECONNRESET)
+        return 1;
+      throw sock_error ("select", e);
+    }
+  return n;
+}
+
+int
+sock::writablep () const
+{
+  int n = wait_ready (wait_write, 0, "select");
   if (n < 0)
     throw sock_error ("select");
   return n;
@@ -287,7 +296,7 @@ sock::send (const void *buf, int len, int flags) const
 {
   for (const char *b = (const char *)buf, *be = b + len; b < be;)
     {
-      if (s_wtimeo.tv_sec >= 0 && !writablep (s_wtimeo))
+      if (s_wtimeo.tv_sec >= 0 ? !writablep (s_wtimeo) : !writablep ())
         throw sock_error ("sock::send", WSAETIMEDOUT);
       int n = WS_CALL (send)(s_so, b, min (be - b, 65535), flags);
       if (n <= 0)
@@ -301,7 +310,7 @@ sock::sendto (const saddr &to, const void *buf, int len, int flags) const
 {
   for (const char *b = (const char *)buf, *be = b + len; b < be;)
     {
-      if (s_wtimeo.tv_sec >= 0 && !writablep (s_wtimeo))
+      if (s_wtimeo.tv_sec >= 0 ? !writablep (s_wtimeo) : !writablep ())
         throw sock_error ("sock::sendto", WSAETIMEDOUT);
       int n = WS_CALL (sendto)(s_so, b, min (be - b, 65535), flags,
                                to.addr (), to.length ());
@@ -314,7 +323,7 @@ sock::sendto (const saddr &to, const void *buf, int len, int flags) const
 int
 sock::recv (void *buf, int len, int flags) const
 {
-  if (s_rtimeo.tv_sec >= 0 && !readablep (s_rtimeo))
+  if (s_rtimeo.tv_sec >= 0 ? !readablep (s_rtimeo) : !readablep ())
     throw sock_error ("sock::recv", WSAETIMEDOUT);
   int n = WS_CALL (recv)(s_so, (char *)buf, min (len, 65535), flags);
   if (n <= 0)
@@ -330,7 +339,7 @@ sock::recv (void *buf, int len, int flags) const
 int
 sock::recvfrom (saddr &from, void *buf, int len, int flags) const
 {
-  if (s_rtimeo.tv_sec >= 0 && !readablep (s_rtimeo))
+  if (s_rtimeo.tv_sec >= 0 ? !readablep (s_rtimeo) : !readablep ())
     throw sock_error ("sock::recvfrom", WSAETIMEDOUT);
   int l = from.length ();
   int n = WS_CALL (recvfrom)(s_so, (char *)buf, min (len, 65535), flags,
@@ -350,6 +359,7 @@ sock::listen (int backlog) const
 SOCKET
 sock::accept (saddr &addr) const
 {
+  readablep ();
   int l = addr.length ();
   SOCKET so = WS_CALL (accept)(s_so, addr.addr (), &l);
   if (so == INVALID_SOCKET)
@@ -360,6 +370,7 @@ sock::accept (saddr &addr) const
 SOCKET
 sock::accept () const
 {
+  readablep ();
   SOCKET so = WS_CALL (accept)(s_so, 0, 0);
   if (so == INVALID_SOCKET)
     throw sock_error ("accept");
@@ -373,11 +384,44 @@ sock::bind (const saddr &addr) const
     throw sock_error ("bind");
 }
 
+// 接続はノンブロッキングで始めて、完了するまでイベントを処理しながら待つ。
 void
 sock::connect (const saddr &addr) const
 {
+  u_long nonblocking = 1;
+  ioctl (FIONBIO, &nonblocking);
+
+  int e = 0;
   if (WS_CALL (connect)(s_so, addr.addr (), addr.length ()) < 0)
-    throw sock_error ("connect");
+    {
+      e = WS_CALL (WSAGetLastError)();
+      if (e == WSAEWOULDBLOCK)
+        {
+          try
+            {
+              if (wait_ready (wait_connect, 0, "connect") < 0)
+                e = WS_CALL (WSAGetLastError)();
+              else
+                {
+                  int err = 0;
+                  int l = sizeof err;
+                  e = (WS_CALL (getsockopt)(s_so, SOL_SOCKET, SO_ERROR, (char *)&err, &l) < 0
+                       ? WS_CALL (WSAGetLastError)() : err);
+                }
+            }
+          catch (sock_error &)
+            {
+              nonblocking = 0;
+              WS_CALL (ioctlsocket)(s_so, FIONBIO, &nonblocking);
+              throw;
+            }
+        }
+    }
+
+  nonblocking = 0;
+  ioctl (FIONBIO, &nonblocking);
+  if (e)
+    throw sock_error ("connect", e);
 }
 
 void
@@ -510,20 +554,43 @@ sock::sungetc (int c)
     }
 }
 
-hostent *
-sock::netdb::host (const char *hostname)
+int
+sock::netdb::host (const char *hostname, in_addr *addr)
 {
-  return s_resolver.lookup_host (hostname);
+  return s_resolver.lookup_host (hostname, addr);
 }
 
-hostent *
-sock::netdb::host (const void *addr, int addrlen, int type)
+int
+sock::netdb::name (const in_addr &addr, char *buf, int size)
 {
-  return s_resolver.lookup_host (addr, addrlen, type);
+  return s_resolver.lookup_name (addr, buf, size);
 }
 
-servent *
-sock::netdb::serv (const char *service, const char *proto)
+// サービス名からポート番号 (ネットワークバイトオーダー) を得る
+// (getservbyname の代わり)。ローカルの services ファイルを引くだけなので
+// その場で getaddrinfo を呼ぶ。
+int
+sock::netdb::serv (const char *service, const char *proto, u_short *port)
 {
-  return s_resolver.lookup_serv (service, proto);
+  addrinfo hints;
+  memset (&hints, 0, sizeof hints);
+  hints.ai_family = AF_INET;
+  if (proto && !_stricmp (proto, "udp"))
+    {
+      hints.ai_socktype = SOCK_DGRAM;
+      hints.ai_protocol = IPPROTO_UDP;
+    }
+  else
+    {
+      hints.ai_socktype = SOCK_STREAM;
+      hints.ai_protocol = IPPROTO_TCP;
+    }
+  addrinfo *res = 0;
+  int e = WS_CALL (getaddrinfo)(0, service, &hints, &res);
+  if (e)
+    // getservbyname と同じエラーコードにする
+    return e == WSATYPE_NOT_FOUND ? WSANO_DATA : e;
+  *port = reinterpret_cast <sockaddr_in *> (res->ai_addr)->sin_port;
+  WS_CALL (freeaddrinfo)(res);
+  return 0;
 }

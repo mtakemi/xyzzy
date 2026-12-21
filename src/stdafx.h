@@ -7,6 +7,9 @@
 
 #include "targetver.h"
 
+// winsock2.h は windows.h より先にインクルードする (windows.h が winsock.h を読むため)
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 
 #include <commctrl.h>
@@ -47,5 +50,4 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <winreg.h>
-#include <winsock.h>
 #include <wtypes.h>
