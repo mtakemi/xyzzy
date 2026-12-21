@@ -3,6 +3,7 @@
 #include "lex.h"
 #include "symtable.h"
 #include "mainframe.h"
+#include "memchk.h"
 
 lisp Qnil;
 lisp Qunbound;
@@ -696,7 +697,7 @@ gc_mark_in_stack ()
         continue;
 
       ldata_rep *r = (ldata_rep *)(pointer_t (p) & ~LDATA_PAGE_MASK);
-      if (IsBadWritePtr (r, LDATA_PAGE_SIZE))
+      if (!writable_memory_p (r, LDATA_PAGE_SIZE))
         continue;
 
       int index = bit_index (p);

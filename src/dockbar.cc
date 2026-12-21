@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "dockbar.h"
+#include "memchk.h"
 #include "mman.h"
 
 const char dock_bar::b_dock_bar_prop[] = "dock_bar::prop";
@@ -504,7 +505,7 @@ tab_bar::modify_spin ()
   HWND *buf = (HWND *)GetWindowLong (b_hwnd, 0);
 
   int offset;
-  if (IsBadWritePtr (buf, sizeof *buf * 10)
+  if (!writable_memory_p (buf, sizeof *buf * 10)
       || (buf[offset = 9] != hwnd_spin
           && buf[offset = 6] != hwnd_spin)
       || buf[6] == buf[9])

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "listen.h"
+#include "safe_ptr.h"
 
 void
 lwait_object::cleanup ()
@@ -113,14 +114,30 @@ Fstop_xyzzy_server ()
   return Qnil;
 }
 
+// Returns the length of the NUL-terminated S-expression written by xyzzycli,
+// or -1 if PARAM is malformed.  VIEW_SIZE is the size of the mapped view;
+// PARAM->size and the terminating NUL must both lie within it.
 static int
-eval_xyzzysrv_param (xyzzysrv_param *param)
+xyzzysrv_data_length (const xyzzysrv_param *param, size_t view_size)
+{
+  if (view_size < sizeof *param)
+    return -1;
+  int size = param->size;
+  if (size < static_cast <int> (sizeof *param)
+      || static_cast <size_t> (size) > view_size)
+    return -1;
+  size_t max_len = size - offsetof (xyzzysrv_param, data);
+  const char *nul = static_cast <const char *> (memchr (param->data, 0, max_len));
+  return nul ? static_cast <int> (nul - param->data) : -1;
+}
+
+static int
+eval_xyzzysrv_param (xyzzysrv_param *param, int data_length)
 {
   int r = 0;
   param->pid = 0;
   param->hevent = 0;
   param->hwnd = 0;
-  if (!IsBadReadPtr (param, param->size))
     {
       r = -1;
       lisp stream = Qnil;
@@ -129,7 +146,12 @@ eval_xyzzysrv_param (xyzzysrv_param *param)
       try
         {
           save_cursor_depth cursor_depth;
-          stream = Fmake_string_input_stream (make_string (param->data), 0, 0);
+          // Copy out of the shared memory so that the client cannot change
+          // the data (e.g. remove the NUL) while it is being read.
+          safe_ptr <char> data (new char [data_length + 1]);
+          memcpy (data, param->data, data_length);
+          data[data_length] = 0;
+          stream = Fmake_string_input_stream (make_string (data), 0, 0);
           lisp obj = Feval (Fread (stream, Qnil, Qnil, Qnil));
           if (wait_object_p (obj)
               && xwait_object_hevent (obj)
@@ -170,10 +192,16 @@ read_listen_server (WPARAM wparam, LPARAM lparam)
 
   r = 0;
   void *v = MapViewOfFile (hmap, FILE_MAP_WRITE, 0, 0, 0);
-  if (v && !IsBadReadPtr (v, sizeof (xyzzysrv_param)))
+  if (v)
     {
       xyzzysrv_param *param = (xyzzysrv_param *)v;
-      r = eval_xyzzysrv_param (param);
+      MEMORY_BASIC_INFORMATION mbi;
+      if (VirtualQuery (v, &mbi, sizeof mbi))
+        {
+          int len = xyzzysrv_data_length (param, mbi.RegionSize);
+          if (len >= 0)
+            r = eval_xyzzysrv_param (param, len);
+        }
       UnmapViewOfFile (v);
     }
   CloseHandle (hmap);

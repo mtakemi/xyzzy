@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "except.h"
+#include "memchk.h"
 #include "signal.h"
 #include "version.h"
 
@@ -271,7 +272,7 @@ x86_print_registers (FILE *fp, const CONTEXT &c)
       fprintf (fp, "%08x:", eip);
       for (int i = 0; i < 16; i++, eip++)
         {
-          if (IsBadReadPtr ((void *)eip, 1))
+          if (!readable_memory_p ((void *)eip, 1))
             fprintf (fp, " ??");
           else
             fprintf (fp, " %02x", *(u_char *)eip);
@@ -308,12 +309,64 @@ x86_stack_dump (FILE *fp, const CONTEXT &c)
     }
 }
 
-#endif /* _M_IX86 */
+#elif defined (_M_X64)
+static void
+x64_print_registers (FILE *fp, const CONTEXT &c)
+{
+  fprintf (fp, "Registers:\n");
+  fprintf (fp, "RAX: %016llx  RBX: %016llx  RCX: %016llx  RDX: %016llx\n",
+           c.Rax, c.Rbx, c.Rcx, c.Rdx);
+  fprintf (fp, "RSI: %016llx  RDI: %016llx  RSP: %016llx  RBP: %016llx\n",
+           c.Rsi, c.Rdi, c.Rsp, c.Rbp);
+  fprintf (fp, "R8:  %016llx  R9:  %016llx  R10: %016llx  R11: %016llx\n",
+           c.R8, c.R9, c.R10, c.R11);
+  fprintf (fp, "R12: %016llx  R13: %016llx  R14: %016llx  R15: %016llx\n",
+           c.R12, c.R13, c.R14, c.R15);
+  fprintf (fp, "RIP: %016llx  EFL: %08x\n", c.Rip, c.EFlags);
+  fprintf (fp, "CS: %04x  DS: %04x  ES: %04x  SS: %04x  FS: %04x  GS: %04x\n\n",
+           c.SegCs, c.SegDs, c.SegEs, c.SegSs, c.SegFs, c.SegGs);
+
+  DWORD64 rip = c.Rip - 16;
+  for (int j = 0; j < 2; j++)
+    {
+      fprintf (fp, "%016llx:", rip);
+      for (int i = 0; i < 16; i++, rip++)
+        {
+          if (!readable_memory_p ((void *)rip, 1))
+            fprintf (fp, " ??");
+          else
+            fprintf (fp, " %02x", *(u_char *)rip);
+        }
+      putc ('\n', fp);
+    }
+  putc ('\n', fp);
+}
+
+// x64 has no frame pointer chain to follow: dump the stack from RSP.
+static void
+x64_stack_dump (FILE *fp, const CONTEXT &c)
+{
+  fprintf (fp, "Stack dump:\n");
+  DWORD64 rsp = c.Rsp;
+  for (int i = 0; i < 64; i++, rsp += sizeof (DWORD64) * 4)
+    {
+      DWORD64 buf[4];
+      SIZE_T nread;
+      if (!ReadProcessMemory (GetCurrentProcess (), (void *)rsp,
+                              buf, sizeof buf, &nread)
+          || nread != sizeof buf)
+        break;
+      fprintf (fp, "%016llx: %016llx %016llx %016llx %016llx\n",
+               rsp, buf[0], buf[1], buf[2], buf[3]);
+    }
+  fprintf (fp, "\n");
+}
+#endif /* _M_X64 */
 
 static int
 bad_object_p (FILE *fp, lisp object)
 {
-  if (!IsBadReadPtr (object, sizeof object))
+  if (readable_memory_p (object, sizeof object))
     return 0;
   fprintf (fp, "(???)\n");
   return 1;
@@ -353,7 +406,7 @@ print_object (FILE *fp, lisp object, int f)
                 {
                   const Char *p = xstring_contents (object);
                   const Char *const pe = p + xstring_length (object);
-                  if (IsBadStringPtr ((char *)p, sizeof *p * xstring_length (object)))
+                  if (!readable_memory_p (p, sizeof *p * xstring_length (object)))
                     fprintf (fp, "(Invalid String)");
                   else
                     for (; p < pe; p++)

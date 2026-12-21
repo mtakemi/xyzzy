@@ -350,6 +350,7 @@
     <ClInclude Include="..\src\mainframe.h" />
     <ClInclude Include="..\src\md5.h" />
     <ClInclude Include="..\src\message.h" />
+    <ClInclude Include="..\src\memchk.h" />
     <ClInclude Include="..\src\mman.h" />
     <ClInclude Include="..\src\monitor.h" />
     <ClInclude Include="..\src\mouse.h" />

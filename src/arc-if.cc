@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "arc-if.h"
 #include "vfs.h"
+#include "memchk.h"
 
 const char *ArchiverInterface::ai_names[] =
 {
@@ -200,12 +201,12 @@ UnzipInterface::patch_module (void *base) const
 #endif
 
   IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
-  if (IsBadReadPtr (dos, sizeof *dos)
+  if (!readable_memory_p (dos, sizeof *dos)
       || dos->e_magic != IMAGE_DOS_SIGNATURE)
     return 0;
 
   IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)P (dos, dos->e_lfanew);
-  if (IsBadReadPtr (nt, sizeof *nt)
+  if (!readable_memory_p (nt, sizeof *nt)
       || nt->Signature != IMAGE_NT_SIGNATURE)
     return 0;
 
