@@ -10,7 +10,8 @@ cd /d %~dp0
 if "%1"=="" goto usage
 
 set VERSION=%1
-if "%~2"=="" (set PLATFORM=Win32) else (set PLATFORM=%~2)
+if "%~2"=="" (set PLATFORM=x64) else (set PLATFORM=%~2)
+if /i "%PLATFORM%"=="Win32" (set ARCHSUFFIX=-x86) else (set ARCHSUFFIX=)
 
 set TAG=v%VERSION%
 set APPNAME=xyzzy
@@ -20,7 +21,7 @@ set GIT_REPO=%BASEDIR%
 set DISTROOT=%BASEDIR%\_dist
 set DISTDIR=%BASEDIR%\_dist\%APPNAME%
 set SRCDIR=%BASEDIR%\_dist\%APPNAME%-src-%VERSION%
-set DIST_ARCHIVE=%DISTROOT%\%APPNAME%-%VERSION%.zip
+set DIST_ARCHIVE=%DISTROOT%\%APPNAME%-%VERSION%%ARCHSUFFIX%.zip
 set SRC_ARCHIVE=%DISTROOT%\%APPNAME%-src-%VERSION%.zip
 
 call git tag %TAG% -a -m "%APPNAME% %VERSION% released!" || exit /b 1
@@ -59,5 +60,6 @@ cd %DISTROOT%
 goto :eof
 
 :usage
-echo Usage: %0 VERSION [Win32^|x64]
+echo Usage: %0 VERSION [x64^|Win32]
+echo   x64 (default) or Win32 (32bit, deprecated; archive is xyzzy-VERSION-x86.zip)
 goto :eof
