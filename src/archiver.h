@@ -34,6 +34,7 @@ protected:
   static void sepbacksl (char *path) {sepmap (path, '/', '\\');}
 public:
   virtual int check_archive (const char *) const;
+  int available_p () const;
   virtual int reliable_checker_p () const {return 1;}
   virtual int extract (HWND, const char *, const char *, const char *) const
     {return ERROR_NOT_SUPPORT;}
@@ -184,6 +185,9 @@ class SevenZip: public ArchiverP
 {
   SevenZipInterface seven_zip;
   static const char *const suffixes[];
+protected:
+  SevenZip (const char *const *suffixes_)
+       : ArchiverP (seven_zip, suffixes_, suffixes_, suffixes_) {}
 public:
   SevenZip () : ArchiverP (seven_zip, suffixes, suffixes, suffixes) {}
   virtual int extract (HWND, const char *, const char *, const char *) const;
@@ -191,6 +195,25 @@ public:
   virtual int remove (HWND, const char *, const char *) const;
   virtual void puts_create (FILE *, char *, const char *) const;
 };
+
+#ifdef _WIN64
+/// <summary>
+/// Handles .zip with 7-zip64.dll in the x64 build, which has no 64-bit
+/// UNZIP32.DLL / ZIP32J.DLL.
+/// </summary>
+/// <remarks>
+/// Archiver tries Unzip / Zip first for .zip; this is used only when
+/// they are not available (see Archiver::get_creator).
+/// </remarks>
+class SevenZipZip: public SevenZip
+{
+  static const char *const zip_suffixes[];
+public:
+  SevenZipZip () : SevenZip (zip_suffixes) {}
+  virtual int create (HWND, const char *, const char *) const;
+  virtual int remove (HWND, const char *, const char *) const;
+};
+#endif
 
 class Archiver
 {
@@ -207,7 +230,12 @@ protected:
   Yz1 a_yz1;
   UnGCA a_ungca;
   SevenZip a_seven_zip;
+#ifdef _WIN64
+  SevenZipZip a_seven_zip_zip;
+  enum {NARCS = 13};
+#else
   enum {NARCS = 12};
+#endif
   ArchiverP *arcs[NARCS];
 
   static int check_file_size (const char *);

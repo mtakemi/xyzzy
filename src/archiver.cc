@@ -321,6 +321,23 @@ ArchiverP::extract (HWND hwnd, const char *path, const char *destdir,
   return extract (hwnd, b0);
 }
 
+/// <summary>
+/// Returns nonzero if the DLL of this archiver can be loaded.
+/// </summary>
+int
+ArchiverP::available_p () const
+{
+  try
+    {
+      ArchiverInterface::lock lk (ar_interface);
+      return ar_interface.get_version () != 0;
+    }
+  catch (Win32Exception &)
+    {
+      return 0;
+    }
+}
+
 int
 ArchiverP::check_archive (const char *path) const
 {
@@ -754,6 +771,22 @@ SevenZip::puts_create (FILE *fp, char *name, const char *path) const
   putc ('"', fp);
 }
 
+#ifdef _WIN64
+const char *const SevenZipZip::zip_suffixes[] = {".zip", 0};
+
+int
+SevenZipZip::create (HWND hwnd, const char *path, const char *respfile) const
+{
+  return ArchiverP::create (hwnd, path, respfile, "@", "a -tzip -hide");
+}
+
+int
+SevenZipZip::remove (HWND hwnd, const char *path, const char *respfile) const
+{
+  return ArchiverP::remove (hwnd, path, respfile, "@", "d -tzip -hide");
+}
+#endif
+
 Archiver::Archiver ()
      : a_zip (a_unzip)
 {
@@ -769,16 +802,34 @@ Archiver::Archiver ()
   arcs[9] = &a_yz1;
   arcs[10] = &a_ungca;
   arcs[11] = &a_seven_zip;
+#ifdef _WIN64
+  arcs[12] = &a_seven_zip_zip;
+#endif
 }
 
 const ArchiverP *
 Archiver::get_creator (const char *path) const
 {
   int l = strlen (path);
+#ifdef _WIN64
+  // There may be more than one creator for a suffix (Zip and SevenZipZip
+  // for .zip); use the first one whose DLL is available.
+  const ArchiverP *first = 0;
+  for (int i = 0; i < NARCS; i++)
+    if (arcs[i]->match_csuffix (path, l))
+      {
+        if (arcs[i]->available_p ())
+          return arcs[i];
+        if (!first)
+          first = arcs[i];
+      }
+  return first;
+#else
   for (int i = 0; i < NARCS; i++)
     if (arcs[i]->match_csuffix (path, l))
       return arcs[i];
   return 0;
+#endif
 }
 
 int
