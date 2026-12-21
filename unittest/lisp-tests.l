@@ -99,6 +99,22 @@
               (pathname-type (si:dump-image-path)))
       => "wxp"
       => "wxp"))
+  ;; Windows 10 ˆÈ~ (RtlGetVersion ‚ÅŽÀÛ‚Ìƒo[ƒWƒ‡ƒ“‚ðŽæ“¾‚·‚é)
+  (when (>= (car os-version) 10)
+    (deftest os-features-10-test ()
+      "Windows 10 ˆÈ~‚Å‚à *features* ‚Í Windows 8 ‚Æ“¯‚¶"
+      (mapcar #'(lambda (k) (not (null (featurep k)))) os-features)
+      => (t t t t t))
+    (deftest os-platform-10-test ()
+      "(os-platform) ‚ÍŒÝŠ·«‚Ì‚½‚ß windows-8 ‚Ì‚Ü‚Ü"
+      (os-platform)
+      => windows-8)
+    (deftest user-config-path-and-dump-image-path-10-test ()
+      "(user-config-path) ‚Æ (si:dump-image-path) ‚Í wxp ‚Ì‚Ü‚Ü"
+      (values (pathname-name (user-config-path))
+              (pathname-type (si:dump-image-path)))
+      => "wxp"
+      => "wxp"))
   )
 
 

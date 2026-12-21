@@ -65,10 +65,8 @@ InitPrivateControls ()
   if (PrivateControlsInitialized)
     return;
 
-  OSVERSIONINFO o;
-  o.dwOSVersionInfoSize = sizeof o;
-  GetVersionEx (&o);
-  Win4p = o.dwMajorVersion >= 4;
+  // Windows NT 4.0/95 以降か。サポート対象の Windows 10 以降では常に真。
+  Win4p = 1;
 
   InitCommonControls ();
 

@@ -13,13 +13,10 @@
 void
 ForceSetForegroundWindow (HWND hwnd)
 {
-  OSVERSIONINFO os;
-  os.dwOSVersionInfoSize = sizeof os;
-  GetVersionEx (&os);
-
+  // Windows 98/2000 以降 (サポート対象の Windows 10 以降では常に真) は
+  // フォアグラウンドロックの解除方法が異なる。
   DWORD timeout;
-  if (PACK_VERSION (os.dwMajorVersion, os.dwMinorVersion) >= PACK_VERSION (4, 10)
-      && SystemParametersInfo (SPI_GETFOREGROUNDLOCKTIMEOUT, 0, &timeout, 0))
+  if (SystemParametersInfo (SPI_GETFOREGROUNDLOCKTIMEOUT, 0, &timeout, 0))
     {
       SystemParametersInfo (SPI_SETFOREGROUNDLOCKTIMEOUT, 0, 0, 0);
       SetForegroundWindow (hwnd);
