@@ -1,16 +1,16 @@
-;;; -*- mode: lisp; package: user -*-
+;;; -*- mode: lisp; package: user; Encoding: utf-8 -*-
 ;;;
-;;; •¶ŽšƒGƒ“ƒR[ƒfƒBƒ“ƒO‚Ì•ÏŠ· (convert-encoding-from-internal /
-;;; convert-encoding-to-internal) ‚Æ‘SŠpE”¼Šp•ÏŠ·‚ÌƒeƒXƒgB
-;;; •¶ŽšƒR[ƒh‚Ì”»•Ê (detect-char-encoding) ‚âƒtƒ@ƒCƒ‹‚ðŠJ‚­‚Æ‚«‚Ì”»•Ê‚Í
-;;; editor-tests.l / system-tests.l ‚É‚ ‚éB
+;;; æ–‡å­—ã‚¨ãƒ³ã‚³ãƒ¼ãƒ‡ã‚£ãƒ³ã‚°ã®å¤‰æ› (convert-encoding-from-internal /
+;;; convert-encoding-to-internal) ã¨å…¨è§’ãƒ»åŠè§’å¤‰æ›ã®ãƒ†ã‚¹ãƒˆã€‚
+;;; æ–‡å­—ã‚³ãƒ¼ãƒ‰ã®åˆ¤åˆ¥ (detect-char-encoding) ã‚„ãƒ•ã‚¡ã‚¤ãƒ«ã‚’é–‹ãã¨ãã®åˆ¤åˆ¥ã¯
+;;; editor-tests.l / system-tests.l ã«ã‚ã‚‹ã€‚
 ;;;
-;;; convert-encoding-from-internal ‚ª•Ô‚·•¶Žš—ñ‚ÍA2 ƒoƒCƒg‚ª 1 •¶Žš‚É
-;;; ‚Ü‚Æ‚ß‚ç‚ê‚Ä‚¢‚é‚±‚Æ‚ª‚ ‚é‚Ì‚ÅAencoding-tests--bytes ‚ÅƒoƒCƒg—ñ‚É
-;;; “WŠJ‚µ‚Ä‚©‚ç”äŠr‚·‚éB
+;;; convert-encoding-from-internal ãŒè¿”ã™æ–‡å­—åˆ—ã¯ã€2 ãƒã‚¤ãƒˆãŒ 1 æ–‡å­—ã«
+;;; ã¾ã¨ã‚ã‚‰ã‚Œã¦ã„ã‚‹ã“ã¨ãŒã‚ã‚‹ã®ã§ã€encoding-tests--bytes ã§ãƒã‚¤ãƒˆåˆ—ã«
+;;; å±•é–‹ã—ã¦ã‹ã‚‰æ¯”è¼ƒã™ã‚‹ã€‚
 
 (defun encoding-tests--bytes (string)
-  "STRING ‚ðƒoƒCƒg’l‚ÌƒŠƒXƒg‚É“WŠJ‚·‚éB"
+  "STRING ã‚’ãƒã‚¤ãƒˆå€¤ã®ãƒªã‚¹ãƒˆã«å±•é–‹ã™ã‚‹ã€‚"
   (let ((r nil))
     (dotimes (i (length string) (nreverse r))
       (let ((c (char-code (char string i))))
@@ -21,7 +21,7 @@
           (push c r))))))
 
 (defun encoding-tests--string (bytes)
-  "ƒoƒCƒg’l‚ÌƒŠƒXƒg BYTES ‚ðAconvert-encoding-to-internal ‚É“n‚¹‚é•¶Žš—ñ‚É‚·‚éB"
+  "ãƒã‚¤ãƒˆå€¤ã®ãƒªã‚¹ãƒˆ BYTES ã‚’ã€convert-encoding-to-internal ã«æ¸¡ã›ã‚‹æ–‡å­—åˆ—ã«ã™ã‚‹ã€‚"
   (map 'string #'code-char bytes))
 
 (defun encoding-tests--encode (encoding string)
@@ -31,51 +31,51 @@
   (convert-encoding-to-internal encoding (encoding-tests--string bytes)))
 
 
-;;; “à•”ƒR[ƒh -> ŠeƒGƒ“ƒR[ƒfƒBƒ“ƒO
+;;; å†…éƒ¨ã‚³ãƒ¼ãƒ‰ -> å„ã‚¨ãƒ³ã‚³ãƒ¼ãƒ‡ã‚£ãƒ³ã‚°
 
 (deftest encoding-encode-sjis ()
-  (encoding-tests--encode *encoding-sjis* "‚ a•\")
+  (encoding-tests--encode *encoding-sjis* "ã‚aè¡¨")
   => (#x82 #xa0 #x61 #x95 #x5c))
 
 (deftest encoding-encode-euc-jp ()
-  "”¼ŠpƒJƒi‚Í SS2 (0x8e) •t‚«‚Ì 2 ƒoƒCƒg‚É‚È‚é"
-  (encoding-tests--encode *encoding-euc-jp* "‚ a±")
+  "åŠè§’ã‚«ãƒŠã¯ SS2 (0x8e) ä»˜ãã® 2 ãƒã‚¤ãƒˆã«ãªã‚‹"
+  (encoding-tests--encode *encoding-euc-jp* "ã‚aï½±")
   => (#xa4 #xa2 #x61 #x8e #xb1))
 
 (deftest encoding-encode-jis ()
-  "ISO-2022-JP ‚Í ESC $ B ‚Å JIS X 0208 ‚ÉAESC ( B ‚Å ASCII ‚É–ß‚é"
-  (encoding-tests--encode *encoding-jis* "‚ a")
+  "ISO-2022-JP ã¯ ESC $ B ã§ JIS X 0208 ã«ã€ESC ( B ã§ ASCII ã«æˆ»ã‚‹"
+  (encoding-tests--encode *encoding-jis* "ã‚a")
   => (#x1b #x24 #x42 #x24 #x22 #x1b #x28 #x42 #x61))
 
 (deftest encoding-encode-utf8n ()
-  "utf8n ‚Í BOM ‚ð•t‚¯‚È‚¢"
-  (encoding-tests--encode *encoding-utf8n* "‚ a±")
+  "utf8n ã¯ BOM ã‚’ä»˜ã‘ãªã„"
+  (encoding-tests--encode *encoding-utf8n* "ã‚aï½±")
   => (#xe3 #x81 #x82 #x61 #xef #xbd #xb1))
 
 (deftest encoding-encode-utf8-bom ()
-  "utf8 ‚Íæ“ª‚É BOM (EF BB BF) ‚ð•t‚¯‚é"
-  (encoding-tests--encode *encoding-utf8* "‚ a")
+  "utf8 ã¯å…ˆé ­ã« BOM (EF BB BF) ã‚’ä»˜ã‘ã‚‹"
+  (encoding-tests--encode *encoding-utf8* "ã‚a")
   => (#xef #xbb #xbf #xe3 #x81 #x82 #x61))
 
 (deftest encoding-encode-utf16 ()
-  (values (encoding-tests--encode *encoding-utf16le* "‚ a")
-          (encoding-tests--encode *encoding-utf16be* "‚ a")
-          (encoding-tests--encode *encoding-utf16le-bom* "‚ a")
-          (encoding-tests--encode *encoding-utf16be-bom* "‚ a"))
+  (values (encoding-tests--encode *encoding-utf16le* "ã‚a")
+          (encoding-tests--encode *encoding-utf16be* "ã‚a")
+          (encoding-tests--encode *encoding-utf16le-bom* "ã‚a")
+          (encoding-tests--encode *encoding-utf16be-bom* "ã‚a"))
   => (#x42 #x30 #x61 #x00)
   => (#x30 #x42 #x00 #x61)
   => (#xff #xfe #x42 #x30 #x61 #x00)
   => (#xfe #xff #x30 #x42 #x00 #x61))
 
 (deftest encoding-encode-utf16-surrogate-pair ()
-  "BMP ŠO‚Ì•¶Žš‚ÍƒTƒƒQ[ƒgƒyƒA‚É‚È‚é"
+  "BMP å¤–ã®æ–‡å­—ã¯ã‚µãƒ­ã‚²ãƒ¼ãƒˆãƒšã‚¢ã«ãªã‚‹"
   (encoding-tests--encode *encoding-utf16le* (string (unicode-char #x1f600)))
   => (#x3d #xd8 #x00 #xde))
 
 (deftest encoding-encode-nec-special-char ()
-  "NEC “ÁŽê•¶Žš (ŠÛ”Žš) ‚Í SJIS ‚Å‚Í 87 40AUTF-8 ‚Å‚Í U+2460"
-  (values (encoding-tests--encode *encoding-sjis* "‡@")
-          (encoding-tests--encode *encoding-utf8n* "‡@"))
+  "NEC ç‰¹æ®Šæ–‡å­— (ä¸¸æ•°å­—) ã¯ SJIS ã§ã¯ 87 40ã€UTF-8 ã§ã¯ U+2460"
+  (values (encoding-tests--encode *encoding-sjis* "â‘ ")
+          (encoding-tests--encode *encoding-utf8n* "â‘ "))
   => (#x87 #x40)
   => (#xe2 #x91 #xa0))
 
@@ -86,33 +86,33 @@
   => (#x80))
 
 (deftest encoding-encode-does-not-convert-eol ()
-  "‰üsƒR[ƒh‚Í‚»‚Ì‚Ü‚Ü (LF ‚Ì‚Ü‚Ü) •ÏŠ·‚³‚ê‚é"
+  "æ”¹è¡Œã‚³ãƒ¼ãƒ‰ã¯ãã®ã¾ã¾ (LF ã®ã¾ã¾) å¤‰æ›ã•ã‚Œã‚‹"
   (encoding-tests--encode *encoding-utf8n* (format nil "a~%b"))
   => (#x61 #x0a #x62))
 
 
-;;; ŠeƒGƒ“ƒR[ƒfƒBƒ“ƒO -> “à•”ƒR[ƒh
+;;; å„ã‚¨ãƒ³ã‚³ãƒ¼ãƒ‡ã‚£ãƒ³ã‚° -> å†…éƒ¨ã‚³ãƒ¼ãƒ‰
 
 (deftest encoding-decode-sjis-5c ()
-  "2 ƒoƒCƒg–Ú‚ª 0x5c (ƒoƒbƒNƒXƒ‰ƒbƒVƒ…) ‚Ì SJIS •¶Žš‚ð³‚µ‚­“Ç‚ß‚é"
+  "2 ãƒã‚¤ãƒˆç›®ãŒ 0x5c (ãƒãƒƒã‚¯ã‚¹ãƒ©ãƒƒã‚·ãƒ¥) ã® SJIS æ–‡å­—ã‚’æ­£ã—ãèª­ã‚ã‚‹"
   (encoding-tests--decode *encoding-sjis* '(#x95 #x5c))
-  => "•\")
+  => "è¡¨")
 
 (deftest encoding-decode-euc-jp ()
   (encoding-tests--decode *encoding-euc-jp* '(#xa4 #xa2 #x8e #xb1))
-  => "‚ ±")
+  => "ã‚ï½±")
 
 (deftest encoding-decode-jis ()
   (encoding-tests--decode *encoding-jis* '(#x1b #x24 #x42 #x24 #x22 #x1b #x28 #x42 #x61))
-  => "‚ a")
+  => "ã‚a")
 
 (deftest encoding-decode-utf8-strips-bom ()
-  "utf8 ‚Íæ“ª‚Ì BOM ‚ðŽæ‚èœ‚­"
+  "utf8 ã¯å…ˆé ­ã® BOM ã‚’å–ã‚Šé™¤ã"
   (encoding-tests--decode *encoding-utf8* '(#xef #xbb #xbf #x61))
   => "a")
 
 (deftest encoding-decode-utf8-non-bmp ()
-  "BMP ŠO‚Ì•¶Žš‚ÍƒTƒƒQ[ƒgƒyƒA‚Ì 2 •¶Žš‚É‚È‚é"
+  "BMP å¤–ã®æ–‡å­—ã¯ã‚µãƒ­ã‚²ãƒ¼ãƒˆãƒšã‚¢ã® 2 æ–‡å­—ã«ãªã‚‹"
   (map 'list #'char-unicode
        (encoding-tests--decode *encoding-utf8n* '(#xf0 #x9f #x98 #x80)))
   => (#xd83d #xde00))
@@ -124,26 +124,26 @@
 (deftest encoding-decode-utf16 ()
   (values (encoding-tests--decode *encoding-utf16le* '(#x42 #x30 #x61 #x00))
           (encoding-tests--decode *encoding-utf16be* '(#x30 #x42 #x00 #x61)))
-  => "‚ a"
-  => "‚ a")
+  => "ã‚a"
+  => "ã‚a")
 
 (deftest encoding-decode-utf16-detects-byte-order-from-bom ()
-  "utf16 ‚Í BOM ‚©‚çƒoƒCƒgƒI[ƒ_[‚ð”»’f‚·‚é"
+  "utf16 ã¯ BOM ã‹ã‚‰ãƒã‚¤ãƒˆã‚ªãƒ¼ãƒ€ãƒ¼ã‚’åˆ¤æ–­ã™ã‚‹"
   (values (encoding-tests--decode *encoding-utf16* '(#xfe #xff #x30 #x42))
           (encoding-tests--decode *encoding-utf16* '(#xff #xfe #x42 #x30)))
-  => "‚ "
-  => "‚ ")
+  => "ã‚"
+  => "ã‚")
 
 (deftest encoding-decode-latin1 ()
   (char-unicode (char (encoding-tests--decode *encoding-iso-8859-1* '(#xe9)) 0))
   => #xe9)
 
 
-;;; ‰•œ•ÏŠ·
+;;; å¾€å¾©å¤‰æ›
 
 (deftest encoding-round-trip ()
-  "“ú–{Œê‚ðŠÜ‚Þ•¶Žš—ñ‚ÍA‚Ç‚ÌƒGƒ“ƒR[ƒfƒBƒ“ƒO‚Å‚à‰•œ‚ÅŒ³‚É–ß‚é"
-  (let ((s "“ú–{Œê‚ÌƒeƒLƒXƒg abc ±²³ ‡@"))
+  "æ—¥æœ¬èªžã‚’å«ã‚€æ–‡å­—åˆ—ã¯ã€ã©ã®ã‚¨ãƒ³ã‚³ãƒ¼ãƒ‡ã‚£ãƒ³ã‚°ã§ã‚‚å¾€å¾©ã§å…ƒã«æˆ»ã‚‹"
+  (let ((s "æ—¥æœ¬èªžã®ãƒ†ã‚­ã‚¹ãƒˆ abc ï½±ï½²ï½³ â‘ "))
     (mapcar #'(lambda (encoding)
                 (string= s (convert-encoding-to-internal
                             encoding
@@ -155,7 +155,7 @@
   => (t t t t t t t t t))
 
 
-;;; ƒGƒ“ƒR[ƒfƒBƒ“ƒO‚Ìî•ñ
+;;; ã‚¨ãƒ³ã‚³ãƒ¼ãƒ‡ã‚£ãƒ³ã‚°ã®æƒ…å ±
 
 (deftest encoding-info ()
   (values (char-encoding-name *encoding-sjis*)
@@ -178,20 +178,20 @@
   => nil)
 
 
-;;; ‘SŠpE”¼Šp•ÏŠ·
+;;; å…¨è§’ãƒ»åŠè§’å¤‰æ›
 
 (deftest encoding-map-to-half-width-string ()
-  "ƒL[ƒ[ƒh‚ÅŽw’è‚µ‚½Ží—Þ‚¾‚¯‚ð•ÏŠ·‚·‚é"
-  (values (map-to-half-width-string "‚`‚a‚b‚P‚Q‚R")
-          (map-to-half-width-string "‚`‚a‚b‚P‚Q‚R" :ascii t)
-          (map-to-half-width-string "ƒAƒCƒE" :katakana t))
-  => "‚`‚a‚b‚P‚Q‚R"
+  "ã‚­ãƒ¼ãƒ¯ãƒ¼ãƒ‰ã§æŒ‡å®šã—ãŸç¨®é¡žã ã‘ã‚’å¤‰æ›ã™ã‚‹"
+  (values (map-to-half-width-string "ï¼¡ï¼¢ï¼£ï¼‘ï¼’ï¼“")
+          (map-to-half-width-string "ï¼¡ï¼¢ï¼£ï¼‘ï¼’ï¼“" :ascii t)
+          (map-to-half-width-string "ã‚¢ã‚¤ã‚¦" :katakana t))
+  => "ï¼¡ï¼¢ï¼£ï¼‘ï¼’ï¼“"
   => "ABC123"
-  => "±²³")
+  => "ï½±ï½²ï½³")
 
 (deftest encoding-map-to-full-width-string ()
-  "”¼ŠpƒJƒi‚Ì‘÷“_‚Í’¼‘O‚Ì•¶Žš‚Æ‡¬‚³‚ê‚é"
+  "åŠè§’ã‚«ãƒŠã®æ¿ç‚¹ã¯ç›´å‰ã®æ–‡å­—ã¨åˆæˆã•ã‚Œã‚‹"
   (values (map-to-full-width-string "ABC123" :ascii t)
-          (map-to-full-width-string "±²³¶Þ" :katakana t))
-  => "‚`‚a‚b‚P‚Q‚R"
-  => "ƒAƒCƒEƒK")
+          (map-to-full-width-string "ï½±ï½²ï½³ï½¶ï¾ž" :katakana t))
+  => "ï¼¡ï¼¢ï¼£ï¼‘ï¼’ï¼“"
+  => "ã‚¢ã‚¤ã‚¦ã‚¬")

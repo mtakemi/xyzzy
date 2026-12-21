@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -81,11 +81,11 @@
 (setq *drag-and-drop-auto-activate* t)
 
 (defvar *file-dialog-filter*
-  '(("ƒeƒLƒXƒgƒtƒ@ƒCƒ‹(*.txt;*.doc;*.log)" . "*.txt;*.doc;*.log")
+  '(("ãƒ†ã‚­ã‚¹ãƒˆãƒ•ã‚¡ã‚¤ãƒ«(*.txt;*.doc;*.log)" . "*.txt;*.doc;*.log")
     ("C/C++(*.c;*.cpp;*.cxx;*.h)" . "*.c;*.cpp;*.cxx;*.cc;*.h;*.hxx")
     ("Lisp(*.l;*.lisp)" . "*.l;*.lisp")
     ("HTML(*.htm;*.html)" . "*.htm;*.html")
-    ("‚·‚×‚Ä‚Ìƒtƒ@ƒCƒ‹(*.*)" . "*.*")))
+    ("ã™ã¹ã¦ã®ãƒ•ã‚¡ã‚¤ãƒ«(*.*)" . "*.*")))
 
 (defvar *file-dialog-filter-index* 5)
 
@@ -102,9 +102,9 @@
 
 (defvar *kinsoku-mode* 15)
 (defvar *kinsoku-bol-chars*
-  "!),.:;?]}¡£¤¥ŞßABCDEFGHIJKLRSTUXfhjlnprtvxz„â")
+  "!),.:;?]}ï½¡ï½£ï½¤ï½¥ï¾ï¾Ÿã€ã€‚ï¼Œï¼ãƒ»ï¼šï¼›ï¼Ÿï¼ã‚›ã‚œÂ´ãƒ½ãƒ¾ã‚ã‚ã€…â€™â€ï¼‰ã€•ï¼½ï½ã€‰ã€‹ã€ã€ã€‘ï¼â‰«")
 (defvar *kinsoku-eol-chars*
-  "([{¢Megikmoqsuwyƒá")
+  "([{ï½¢ï½€â€˜â€œï¼ˆã€”ï¼»ï½›ã€ˆã€Šã€Œã€ã€ï¼œâ‰ª")
 (defvar *kinsoku-extend-limit* 3)
 (defvar *kinsoku-shorten-limit* 10)
 (defvar *fill-kinsoku-mode* 15)
@@ -150,8 +150,8 @@
   '(:7-zip :bga32 :cab32 :ish32 :tar32 :unarj32 :ungca32
     :unlha32 :unrar32 :unzip32 :yz1 :zip32j))
 
-;; 64bit ”Å‚Ì xyzzy ‚Í 32bit ‚Ì DLL ‚ğ“Ç‚İ‚ß‚È‚¢‚Ì‚ÅA64bit ”Å‚ª‚ ‚é DLL ‚Í
-;; ‚»‚Ì–¼‘O‚É‚·‚é (src/arc-if.h ‚Ì ARCHIVER_DLL_NAME ‚Æ‡‚í‚¹‚é)
+;; 64bit ç‰ˆã® xyzzy ã¯ 32bit ã® DLL ã‚’èª­ã¿è¾¼ã‚ãªã„ã®ã§ã€64bit ç‰ˆãŒã‚ã‚‹ DLL ã¯
+;; ãã®åå‰ã«ã™ã‚‹ (src/arc-if.h ã® ARCHIVER_DLL_NAME ã¨åˆã‚ã›ã‚‹)
 (mapc #'(lambda (x)
 	  (setf (get (car x) 'archiver-dll-file-name) (cdr x)))
       '((:ish32 . "ISH32.DLL")

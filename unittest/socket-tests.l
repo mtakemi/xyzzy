@@ -1,11 +1,11 @@
-;;; -*- mode: lisp; package: user -*-
+;;; -*- mode: lisp; package: user; Encoding: utf-8 -*-
 ;;;
-;;; ƒ\ƒPƒbƒg (connect, make-listen-socket, accept-connection ‚È‚Ç) ‚ÌƒeƒXƒgB
-;;; 127.0.0.1 ‚Ì‹ó‚¢‚Ä‚¢‚éƒ|[ƒg‚Å‘Ò‚¿ó‚¯‚ÄA“¯‚¶ xyzzy ‚©‚çÚ‘±‚·‚éB
-;;; ŠO•”‚Ìƒlƒbƒgƒ[ƒN‚É‚ÍÚ‘±‚µ‚È‚¢B
+;;; ã‚½ã‚±ãƒƒãƒˆ (connect, make-listen-socket, accept-connection ãªã©) ã®ãƒ†ã‚¹ãƒˆã€‚
+;;; 127.0.0.1 ã®ç©ºã„ã¦ã„ã‚‹ãƒãƒ¼ãƒˆã§å¾…ã¡å—ã‘ã¦ã€åŒã˜ xyzzy ã‹ã‚‰æ¥ç¶šã™ã‚‹ã€‚
+;;; å¤–éƒ¨ã®ãƒãƒƒãƒˆãƒ¯ãƒ¼ã‚¯ã«ã¯æ¥ç¶šã—ãªã„ã€‚
 
 (defun socket-tests--pair (&optional (host "127.0.0.1"))
-  "‘Ò‚¿ó‚¯ƒ\ƒPƒbƒgAƒNƒ‰ƒCƒAƒ“ƒgAƒT[ƒo[‘¤‚ÌÚ‘±Aƒ|[ƒg”Ô†‚ğ•Ô‚·B"
+  "å¾…ã¡å—ã‘ã‚½ã‚±ãƒƒãƒˆã€ã‚¯ãƒ©ã‚¤ã‚¢ãƒ³ãƒˆã€ã‚µãƒ¼ãƒãƒ¼å´ã®æ¥ç¶šã€ãƒãƒ¼ãƒˆç•ªå·ã‚’è¿”ã™ã€‚"
   (let* ((server (make-listen-socket "127.0.0.1" 0))
          (port (socket-stream-local-port server))
          (client (connect host port))
@@ -21,7 +21,7 @@
        (close ,server))))
 
 (deftest socket-roundtrip ()
-  "‘o•ûŒü‚Éƒf[ƒ^‚ğ‘—óM‚Å‚«‚é"
+  "åŒæ–¹å‘ã«ãƒ‡ãƒ¼ã‚¿ã‚’é€å—ä¿¡ã§ãã‚‹"
   (socket-tests--with-pair (server client conn port)
     (format client "hello~%")
     (finish-output client)
@@ -33,7 +33,7 @@
   => "world")
 
 (deftest socket-connect-by-hostname ()
-  "ƒzƒXƒg–¼‚ÅÚ‘±‚Å‚«AƒAƒhƒŒƒX‚Æƒ|[ƒg‚ğæ“¾‚Å‚«‚é"
+  "ãƒ›ã‚¹ãƒˆåã§æ¥ç¶šã§ãã€ã‚¢ãƒ‰ãƒ¬ã‚¹ã¨ãƒãƒ¼ãƒˆã‚’å–å¾—ã§ãã‚‹"
   (socket-tests--with-pair (server client conn port "localhost")
     (values (socket-stream-peer-address client)
             (= (socket-stream-peer-port client) port)
@@ -45,7 +45,7 @@
   => t)
 
 (deftest socket-peer-name ()
-  "ƒAƒhƒŒƒX‚©‚çƒzƒXƒg–¼‚ğ‹tˆø‚«‚Å‚«‚é"
+  "ã‚¢ãƒ‰ãƒ¬ã‚¹ã‹ã‚‰ãƒ›ã‚¹ãƒˆåã‚’é€†å¼•ãã§ãã‚‹"
   (socket-tests--with-pair (server client conn port)
     (stringp (socket-stream-peer-name client)))
   => t)
@@ -61,13 +61,13 @@
   => "getservbyname: Valid name, no data record of requested type")
 
 (deftest socket-service-name ()
-  "ƒT[ƒrƒX–¼‚ğƒ|[ƒg”Ô†‚É•ÏŠ·‚Å‚«‚é (echo = 7)B7 ”Ô‚Å‰½‚à‘Ò‚¿ó‚¯‚Ä‚¢‚È‚¯‚ê‚ÎÚ‘±‚Í‹‘”Û‚³‚ê‚é"
+  "ã‚µãƒ¼ãƒ“ã‚¹åã‚’ãƒãƒ¼ãƒˆç•ªå·ã«å¤‰æ›ã§ãã‚‹ (echo = 7)ã€‚7 ç•ªã§ä½•ã‚‚å¾…ã¡å—ã‘ã¦ã„ãªã‘ã‚Œã°æ¥ç¶šã¯æ‹’å¦ã•ã‚Œã‚‹"
   (member (handler-case
               (progn
                 (close (connect "127.0.0.1" "echo"))
                 :connected)
             (socket-error (c)
-              ;; getservbyname ‚Å¸”s‚µ‚½‚Ì‚Å‚Í‚È‚­Aconnect ‚Å‹‘”Û‚³‚ê‚½
+              ;; getservbyname ã§å¤±æ•—ã—ãŸã®ã§ã¯ãªãã€connect ã§æ‹’å¦ã•ã‚ŒãŸ
               (and (string-match "^connect: " (si:*condition-string c)) :refused)))
           '(:connected :refused))
   => non-nil)
@@ -80,7 +80,7 @@
   !! socket-error)
 
 (deftest socket-recv-timeout ()
-  "ƒ^ƒCƒ€ƒAƒEƒg‚ğİ’è‚·‚é‚ÆóM‘Ò‚¿‚ªƒGƒ‰[‚É‚È‚éB‘Ò‚Á‚Ä‚¢‚éŠÔ‚àƒ^ƒCƒ}[‚È‚Ç‚ÌƒCƒxƒ“ƒg‚ªˆ—‚³‚ê‚é"
+  "ã‚¿ã‚¤ãƒ ã‚¢ã‚¦ãƒˆã‚’è¨­å®šã™ã‚‹ã¨å—ä¿¡å¾…ã¡ãŒã‚¨ãƒ©ãƒ¼ã«ãªã‚‹ã€‚å¾…ã£ã¦ã„ã‚‹é–“ã‚‚ã‚¿ã‚¤ãƒãƒ¼ãªã©ã®ã‚¤ãƒ™ãƒ³ãƒˆãŒå‡¦ç†ã•ã‚Œã‚‹"
   (socket-tests--with-pair (server client conn port)
     (let ((fired nil))
       (socket-stream-set-timeout conn 1)
@@ -92,7 +92,7 @@
   => t)
 
 (deftest socket-read-wakes-up-on-data ()
-  "ƒ^ƒCƒ€ƒAƒEƒg‚È‚µ‚ÌóM‘Ò‚¿‚ÌŠÔ‚àƒCƒxƒ“ƒg‚ªˆ—‚³‚êA“Í‚¢‚½ƒf[ƒ^‚ğ“Ç‚ß‚é"
+  "ã‚¿ã‚¤ãƒ ã‚¢ã‚¦ãƒˆãªã—ã®å—ä¿¡å¾…ã¡ã®é–“ã‚‚ã‚¤ãƒ™ãƒ³ãƒˆãŒå‡¦ç†ã•ã‚Œã€å±Šã„ãŸãƒ‡ãƒ¼ã‚¿ã‚’èª­ã‚ã‚‹"
   (socket-tests--with-pair (server client conn port)
     (start-timer 0.3 #'(lambda ()
                          (princ "z" client)

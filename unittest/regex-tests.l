@@ -1,8 +1,8 @@
-;;; -*- mode: lisp; package: user -*-
+;;; -*- mode: lisp; package: user; Encoding: utf-8 -*-
 ;;;
-;;; ³‹K•\Œ» (string-match, scan-buffer, substitute-string ‚È‚Ç) ‚ÌƒeƒXƒgB
+;;; æ­£è¦è¡¨ç¾ (string-match, scan-buffer, substitute-string ãªã©) ã®ãƒ†ã‚¹ãƒˆã€‚
 
-;;; string-match ‚Æˆê’vˆÊ’u
+;;; string-match ã¨ä¸€è‡´ä½ç½®
 
 (deftest regex-string-match-position ()
   (progn
@@ -17,7 +17,7 @@
   => nil)
 
 (deftest regex-string-match-start ()
-  "‘æ 3 ˆø”‚ÅŒŸõ‚ğn‚ß‚éˆÊ’u‚ğw’è‚Å‚«‚é"
+  "ç¬¬ 3 å¼•æ•°ã§æ¤œç´¢ã‚’å§‹ã‚ã‚‹ä½ç½®ã‚’æŒ‡å®šã§ãã‚‹"
   (values (string-match "b" "abcb" 2)
           (string-match "a" "abc" 1))
   => 3
@@ -33,7 +33,7 @@
   => 2)
 
 (deftest regex-unmatched-group ()
-  "ˆê’v‚µ‚È‚©‚Á‚½ƒOƒ‹[ƒv‚ÌˆÊ’u‚Í nil"
+  "ä¸€è‡´ã—ãªã‹ã£ãŸã‚°ãƒ«ãƒ¼ãƒ—ã®ä½ç½®ã¯ nil"
   (progn
     (string-match "\\(a\\)\\|\\(b\\)" "b")
     (values (match-beginning 1) (match-beginning 2)))
@@ -41,7 +41,7 @@
   => 0)
 
 (deftest regex-shy-group ()
-  "\\(?: \\) ‚Í”Ô†‚ğ•t‚¯‚È‚¢ƒOƒ‹[ƒv"
+  "\\(?: \\) ã¯ç•ªå·ã‚’ä»˜ã‘ãªã„ã‚°ãƒ«ãƒ¼ãƒ—"
   (progn
     (string-match "\\(?:ab\\)+\\(c\\)" "ababc")
     (values (match-string 0) (match-string 1)))
@@ -71,7 +71,7 @@
   => nil)
 
 (deftest regex-case-sensitivity ()
-  "string-match ‚Í‘å•¶š¬•¶š‚ğ‹æ•Ê‚µAstring-matchp ‚Í‹æ•Ê‚µ‚È‚¢"
+  "string-match ã¯å¤§æ–‡å­—å°æ–‡å­—ã‚’åŒºåˆ¥ã—ã€string-matchp ã¯åŒºåˆ¥ã—ãªã„"
   (values (string-match "ABC" "xabc")
           (string-matchp "ABC" "xabc"))
   => nil
@@ -114,13 +114,13 @@
   => 0)
 
 (deftest regex-japanese ()
-  "‘SŠp•¶š‚à 1 •¶š‚Æ‚µ‚Äˆµ‚í‚ê‚é"
-  (values (progn (string-match "“ú–{+" "‚±‚ê‚Í“ú–{–{Œê")
+  "å…¨è§’æ–‡å­—ã‚‚ 1 æ–‡å­—ã¨ã—ã¦æ‰±ã‚ã‚Œã‚‹"
+  (values (progn (string-match "æ—¥æœ¬+" "ã“ã‚Œã¯æ—¥æœ¬æœ¬èª")
                  (list (match-beginning 0) (match-string 0)))
-          (progn (string-match "[‚Ÿ-‚ñ]+" "Š¿š‚Ğ‚ç‚ª‚ÈƒJƒ^ƒJƒi")
+          (progn (string-match "[ã-ã‚“]+" "æ¼¢å­—ã²ã‚‰ãŒãªã‚«ã‚¿ã‚«ãƒŠ")
                  (match-string 0)))
-  => (3 "“ú–{–{")
-  => "‚Ğ‚ç‚ª‚È")
+  => (3 "æ—¥æœ¬æœ¬")
+  => "ã²ã‚‰ãŒãª")
 
 (deftest regex-unbalanced-paren-error ()
   (string-match "\\(" "a(b")
@@ -146,7 +146,7 @@
 ;;; substitute-string / string-looking-at
 
 (deftest regex-substitute-string ()
-  "’uŠ·Œã‚Ì•¶š—ñ‚Æ’uŠ·‚µ‚½‰ñ”‚ğ•Ô‚·"
+  "ç½®æ›å¾Œã®æ–‡å­—åˆ—ã¨ç½®æ›ã—ãŸå›æ•°ã‚’è¿”ã™"
   (substitute-string "hello world" "o" "0")
   => "hell0 w0rld"
   => 2)
@@ -170,7 +170,7 @@
   => 1)
 
 
-;;; ƒoƒbƒtƒ@‚Å‚ÌŒŸõ‚Æ’uŠ·
+;;; ãƒãƒƒãƒ•ã‚¡ã§ã®æ¤œç´¢ã¨ç½®æ›
 
 (deftest regex-scan-buffer-forward ()
   (with-temp-buffer
@@ -182,7 +182,7 @@
   => "bar")
 
 (deftest regex-scan-buffer-tail ()
-  ":tail t ‚È‚çˆê’v‚µ‚½•¶š—ñ‚ÌŒã‚ë‚ÉˆÚ“®‚·‚é"
+  ":tail t ãªã‚‰ä¸€è‡´ã—ãŸæ–‡å­—åˆ—ã®å¾Œã‚ã«ç§»å‹•ã™ã‚‹"
   (with-temp-buffer
     (insert "foo bar baz")
     (goto-char (point-min))
@@ -200,7 +200,7 @@
   => "baz")
 
 (deftest regex-scan-buffer-not-found ()
-  "Œ©‚Â‚©‚ç‚È‚¯‚ê‚Î nil ‚ğ•Ô‚µAƒ|ƒCƒ“ƒg‚Í“®‚©‚È‚¢"
+  "è¦‹ã¤ã‹ã‚‰ãªã‘ã‚Œã° nil ã‚’è¿”ã—ã€ãƒã‚¤ãƒ³ãƒˆã¯å‹•ã‹ãªã„"
   (with-temp-buffer
     (insert "foo bar baz")
     (goto-char (point-min))
@@ -217,7 +217,7 @@
   => 4)
 
 (deftest regex-scan-buffer-loop ()
-  "ˆê’v‚µ‚½‚à‚Ì‚ğ‚·‚×‚ÄW‚ß‚é"
+  "ä¸€è‡´ã—ãŸã‚‚ã®ã‚’ã™ã¹ã¦é›†ã‚ã‚‹"
   (with-temp-buffer
     (insert "a1 b22 c333")
     (goto-char (point-min))

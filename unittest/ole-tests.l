@@ -1,10 +1,11 @@
+;;; -*- Encoding: utf-8 -*-
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "ole"))
 
-;; ScriptControl (msscript.ocx) ‚É‚Í 32bit ”Å‚µ‚©‚È‚¢
+;; ScriptControl (msscript.ocx) ã«ã¯ 32bit ç‰ˆã—ã‹ãªã„
 #-win64
 (deftest ole-method-null-and-empty ()
-  "ole-method‚ÅNull’l‚ÆEmpty’l‚ğ“n‚·"
+  "ole-methodã§Nullå€¤ã¨Emptyå€¤ã‚’æ¸¡ã™"
   (unwind-protect
       (let ((sc (ole-create-object "ScriptControl")))
         (ole-putprop sc 'Language "JScript")
