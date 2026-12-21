@@ -151,12 +151,7 @@ dock_bar::erase_non_client () const
   HDC hdc = GetWindowDC (b_hwnd);
   draw_borders (hdc, wr);
   ExcludeClipRect (hdc, cr.left, cr.top, cr.right, cr.bottom);
-#if 0
-  IntersectClipRect (hdc, wr.left, wr.top, wr.right, wr.bottom);
-  sendmsg (WM_ERASEBKGND, WPARAM (hdc), 0);
-#else
   fill_rect (hdc, wr, sysdep.btn_face);
-#endif
   adjust_gripper (hdc, wr, cr);
   draw_gripper (hdc, wr);
   ReleaseDC (b_hwnd, hdc);

@@ -29,13 +29,8 @@ enum logope_code
 
 struct bignum_rep
 {
-#if 0
-  u_short br_space;
-  u_short br_len;
-#else
   int br_space;
   int br_len;
-#endif
   enum {NEGATIVE = 0, POSITIVE = 1};
   char br_sign;
   char br_allocated;

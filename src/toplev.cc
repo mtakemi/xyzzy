@@ -758,10 +758,6 @@ toplevel_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
       break;
 
     case WM_SYSKEYDOWN:
-#if 0
-      if (xsymbol_value (Venable_meta_key) != Qnil
-          || wparam == VK_F10)
-#endif
         {
           app.active_frame.fnkey->set_vkey (wparam);
           if (int (wparam) == app.last_vkeycode)

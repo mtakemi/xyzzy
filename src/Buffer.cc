@@ -1221,10 +1221,6 @@ Buffer::query_kill_xyzzy ()
     return 0;
   if (!call_hooks (Vdelete_buffer_hook))
     return 0;
-#if 0
-  if (!count_modified_buffers ())
-    return 1;
-#endif
   try
     {
       lisp hook = xsymbol_value (Vquery_kill_xyzzy_hook);

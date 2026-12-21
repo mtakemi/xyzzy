@@ -247,13 +247,8 @@ make_idl (HWND hwnd, lisp ldir, void *param,
       lvi.stateMask = LVIS_FOCUSED;
       if (ListView_GetItem (hwnd, &lvi))
         {
-#if 0
-          MultiByteToWideChar (CP_ACP, 0, ((filer_data *)lvi.lParam)->name,
-                               -1, w, sz);
-#else
           const filer_data *f = (const filer_data *)lvi.lParam;
           MultiByteToWideChar (CP_ACP, 0, *f->name ? f->name : "..", -1, w, sz);
-#endif
           ole_error (sf->ParseDisplayName (hwnd, 0, w, &eaten,
                                            &idls[nstored], 0));
           if (lvi.state & LVIS_FOCUSED)
@@ -275,31 +270,11 @@ drag_file_name (HWND hwnd, IShellFolder *sf,
   safe_com <IDataObject> data_obj;
   ole_error (sf->GetUIObjectOf (hwnd, nidls, (const ITEMIDLIST **)idls,
                                 IID_IDataObject, 0, (void **)&data_obj));
-#if 0
-  POINT point, pcl;
-  GetCursorPos (&point);
-  pcl = point;
-  ScreenToClient (hwnd, &pcl);
-  HIMAGELIST hil = ListView_CreateDragImage (hwnd, item, &pcl);
-  if (hil)
-    {
-      ImageList_BeginDrag (hil, 0, 8, 8);
-      ImageList_DragEnter (GetDesktopWindow (), point.x, point.y);
-    }
-#endif
   filer_drop_source drop_src;
   DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
   HRESULT hr = DoDragDrop (data_obj, &drop_src, effect, &effect);
   ole_error (hr);
 
-#if 0
-  if (hil)
-    {
-      ImageList_DragLeave (GetDesktopWindow ());
-      ImageList_EndDrag ();
-      ImageList_Destroy (hil);
-    }
-#endif
   return (hr == DRAGDROP_S_DROP
           && effect != DROPEFFECT_COPY     // ??? ‚È‚ñ‚ÅNT4‚¾‚ÆDROPEFFECT_MOVE‚ª
           && effect != DROPEFFECT_LINK);   // •Ô‚Á‚Ä‚±‚È‚¢?

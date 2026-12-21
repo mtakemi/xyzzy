@@ -101,13 +101,7 @@ se_handler (u_int code, EXCEPTION_POINTERS *ep)
   if (code == EXCEPTION_IN_PAGE_ERROR)
     throw Win32Exception (code, ep);
 #else
-# if 0
-  for (int i = 0; i < numberof (Win32Exception::known_excep); i++)
-    if (code == Win32Exception::known_excep[i].code)
-      throw Win32Exception (code, ep);
-# else
   throw Win32Exception (code, ep);
-# endif
 #endif
 }
 

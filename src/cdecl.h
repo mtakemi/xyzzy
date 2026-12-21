@@ -2,8 +2,6 @@
 #ifndef _cdecl_h_
 # define _cdecl_h_
 
-# pragma warning (disable: 4201)
-
 # include <stdio.h>
 # include <stdint.h>
 # include <limits.h>
@@ -15,12 +13,6 @@
 # include <string.h>
 # include <mbstring.h>
 # include <malloc.h>
-
-# pragma warning (default: 4201)
-
-# pragma warning (disable: 4510)
-# pragma warning (disable: 4514)
-# pragma warning (disable: 4610)
 
 # define alloca _alloca
 # define memicmp _memicmp

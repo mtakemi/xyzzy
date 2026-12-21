@@ -178,11 +178,7 @@ XMessageBox::init_dialog ()
     y = tr.bottom;
   else
     {
-#if 0
-      int d = ((ir.bottom + ir.top) - (tr.bottom - tr.top)) / 2 - tr.top;
-#else
       int d = (ir.bottom + ir.top - tr.bottom - tr.top) / 2;
-#endif
       tr.top += d;
       tr.bottom += d;
       y = ir.bottom;

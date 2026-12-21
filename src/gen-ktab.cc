@@ -4,20 +4,6 @@ typedef unsigned char u_char;
 typedef unsigned short u_short;
 typedef unsigned int u_int;
 
-#if 0
-static const u_char h_20_7e[] = (" !\"#$%&'()*+,-./"
-                                 "0123456789:;<=>?"
-                                 "@ABCDEFGHIJKLMNO"
-                                 "PQRSTUVWXYZ[\\]^_"
-                                 "`abcdefghijklmno"
-                                 "pqrstuvwxyz{|}~");
-
-//                                0123456789abcdef
-static const u_char h_a1_df[] = ( "¡¢£¤¥¦§¨©ª«¬­®¯"   // A
-                                 "°±²³´µ¶·¸¹º»¼½¾¿"   // B
-                                 "ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏ"   // C
-                                 "ĞÑÒÓÔÕÖ×ØÙÚÛÜİŞß"); // D
-#endif
 
 static const u_char f_20_7e[] = ("@Ih”“•fij–{C|D^"
                                  "‚O‚P‚Q‚R‚S‚T‚U‚V‚W‚XFGƒ„H"

@@ -636,9 +636,6 @@ eval (lisp arg, lex_env &lex)
             {
               trace.set (stack_trace::macro, real_name, arglist);
               f = call_special_form (f, arglist, lex);
-#if 0
-              trace.drop ();
-#endif
               return eval (f, lex);
             }
           trace.set (stack_trace::special_form, real_name, arglist);

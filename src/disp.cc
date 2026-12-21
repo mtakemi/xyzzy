@@ -2696,11 +2696,7 @@ Window::redraw_window (Point &p, long vlinenum, int all, int hide) const
           if (w_bufp->b_fold_columns == Buffer::FOLD_NONE)
             w_bufp->go_eol (p);
           else
-#if 0
-            w_bufp->folded_forward_column (p, w_bufp->b_fold_columns, 0, 0, 0);
-#else
             w_bufp->folded_go_eol (p);
-#endif
           if (!w_bufp->next_char (p))
             {
               for (y++, g++; y < w_ch_max.cy; y++, g++)
@@ -3404,13 +3400,6 @@ Window::paint_mode_line (HDC hdc)
     {
       ofg = SetTextColor (hdc, modeline_colors[MLCI_FOREGROUND]);
       obg = SetBkColor (hdc, modeline_colors[MLCI_BACKGROUND]);
-#if 0
-      HBRUSH hbr = CreateSolidBrush (sysdep.btn_text);
-      HGDIOBJ obr = SelectObject (hdc, hbr);
-      PatBlt (hdc, 0, 0, w_ml_size.cx, w_ml_size.cy, PATCOPY);
-      SelectObject (hdc, obr);
-      DeleteObject (hbr);
-#endif
     }
   else
     {
@@ -3840,21 +3829,12 @@ Window::winsize_changed (int w, int h)
   if (w_clsize.cx < 0)
     w_clsize.cx = 0;
   w_clsize.cy = h;
-#if 0
-  if (w_clsize.cx < ow)
-    {
-      HDC hdc = GetDC (w_hwnd);
-      paint_background (hdc, w_clsize.cx, 0, RIGHT_PADDING, h);
-      ReleaseDC (w_hwnd, hdc);
-    }
-#else
   RECT r;
   r.left = w_clsize.cx < ow ? w_clsize.cx : ow;
   r.top = 0;
   r.right = r.left + RIGHT_PADDING;
   r.bottom = h;
   InvalidateRect (w_hwnd, &r, 1);
-#endif
   w_disp_flags |= WDF_WINSIZE_CHANGED;
 }
 

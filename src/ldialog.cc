@@ -1801,12 +1801,6 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
     case WM_MEASUREITEM:
       return PropPage::measure_item (dlg, (MEASUREITEMSTRUCT *)lparam);
 
-#if 0
-    case WM_ACTIVATEAPP:
-      PostThreadMessage (app.quit_thread_id, WM_PRIVATE_ACTIVATEAPP,
-                         wparam, lparam);
-      return 0;
-#endif
     default:
       return 0;
     }

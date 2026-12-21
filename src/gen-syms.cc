@@ -1870,14 +1870,6 @@ static symbols ed[] =
   DEFUN3 (find-text-attribute-point, 1, 0, 0),
   DEFUN3 (delete-text-attribute-point, 1, 0, 0),
   MAKE_SYMBOL2 (*clipboard-char-encoding*),
-#if 0
-  MAKE_SYMBOL2 (*pre-insert-hook*),
-  MAKE_SYMBOL2 (*post-insert-hook*),
-  MAKE_SYMBOL2 (*pre-delete-hook*),
-  MAKE_SYMBOL2 (*post-delete-hook*),
-  MAKE_SYMBOL2 (*pre-modify-hook*),
-  MAKE_SYMBOL2 (*post-modify-hook*),
-#endif
   /* data.cc */
   DEFUN3 (dump-xyzzy, 0, 1, 0),
   DEFUN3 (xyzzy-dumped-p, 0, 0, 0),

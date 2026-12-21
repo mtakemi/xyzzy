@@ -2142,16 +2142,11 @@ void
 create_std_streams ()
 {
   xsymbol_value (Vterminal_io) = create_std_stream (st_file_io, stdin, stdout);
-#if 0
-  xsymbol_value (Vstandard_input) = create_std_stream (st_file_input, stdin, 0);
-  xsymbol_value (Vstandard_output) = create_std_stream (st_file_output, 0, stdout);
-#else
   xsymbol_value (Qkeyboard) = make_keyboard_stream ();
   xsymbol_value (Vstandard_input) = xsymbol_value (Qkeyboard);
   xsymbol_value (Vstatus_window) = make_status_stream ();
   xsymbol_value (Vstandard_output) = xsymbol_value (Vstatus_window);
   xsymbol_value (Vdebug_output) = make_debug_output_stream ();
-#endif
   xsymbol_value (Verror_output) = create_std_stream (st_file_output, 0, stderr);
   xsymbol_value (Vquery_io) = xsymbol_value (Vterminal_io);
   xsymbol_value (Vdebug_io) = xsymbol_value (Vterminal_io);

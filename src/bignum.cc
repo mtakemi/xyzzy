@@ -129,10 +129,6 @@ br_new (int len)
   int size = (len + (BR_PADSIZE - 1)) & ~(BR_PADSIZE - 1);
   if (!size)
     size = BR_PADSIZE;
-#if 0
-  if (size >= BR_MAX)
-    FEbignum_overflow ();
-#endif
   bignum_rep *r = (bignum_rep *)new char[sizeof (bignum_rep)
                                          + (size - 1) * sizeof (u_short)];
   bignum_allocated_bytes += min (BIGNUM_ALLOCATE_MAX, len);
