@@ -16,20 +16,24 @@ static const msgdef msg[] =
 #include "msgdef.h"
 };
 
+/// <summary>
+/// Prints P as the contents of a C string literal.  Control characters and
+/// non-ASCII bytes (Shift_JIS) are written as octal escapes, so that the
+/// generated source is ASCII and the compiler keeps the bytes as they are.
+/// </summary>
 static void
 print_quote (const char *p)
 {
-  while (*p)
+  for (; *p; p++)
     {
-      if ((*p & 0xff) < ' ')
-        printf ("\\%03o", *p++);
+      int c = *p & 0xff;
+      if (c < ' ' || c >= 0x80)
+        printf ("\\%03o", c);
       else
         {
-          if (*p == '\\' || *p == '"')
+          if (c == '\\' || c == '"')
             putchar ('\\');
-          putchar (*p);
-          if (SJISP (*p++ & 0xff))
-            putchar (*p++);
+          putchar (c);
         }
     }
 }
