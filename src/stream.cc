@@ -1572,8 +1572,14 @@ listen_stream (lisp stream)
         case st_file_input:
           {
 #ifdef _MSC_VER
-            if (xfile_stream_input (stream)->_cnt > 0)
-              return 1;
+            {
+              // UCRT FILE is opaque: query the buffered byte count via the CRT.
+              int *count;
+              if (!_get_stream_buffer_pointers (xfile_stream_input (stream),
+                                                0, 0, &count)
+                  && *count > 0)
+                return 1;
+            }
 #else
 # error "Not Supported"
 #endif

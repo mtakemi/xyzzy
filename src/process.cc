@@ -87,14 +87,14 @@ EnvStrings::setup (lisp lenv)
         }
     }
 
-  for (char **e = environ; *e; e++, n++)
+  for (char **e = _environ; *e; e++, n++)
     ;
 
   l = (l + sizeof (char **) - 1) / sizeof (char **) * sizeof (char **);
   e_buf = (char *)xmalloc (l + sizeof (char **) * n);
   char **nb = (char **)(e_buf + l);
   char **ne = nb;
-  for (char **e = environ; *e; e++, ne++)
+  for (char **e = _environ; *e; e++, ne++)
     *ne = *e;
 
   char *b = e_buf;
@@ -893,7 +893,8 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show)
     file_error (GetLastError ());
 
   char *cmdline = (char *)alloca (128 + xstring_length (command) * 2 + 1);
-  sprintf (cmdline, "xyzzyenv -s%u %u ", show, HANDLE (event));
+  sprintf (cmdline, "xyzzyenv -s%u %u ", show,
+           static_cast <unsigned> (reinterpret_cast <UINT_PTR> (HANDLE (event))));
   w2s (cmdline + strlen (cmdline), command);
 
   u_int thread_id;

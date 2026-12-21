@@ -6,6 +6,13 @@
 
 #define MAX_LISP_CALL_STACK_DEPTH 64
 
+// クラッシュログに出すアドレスの書式 (引数は pointer_t)
+#ifdef _WIN64
+# define ADDR_FMT "%016llx"
+#else
+# define ADDR_FMT "%08x"
+#endif
+
 struct lisp_call_stack
 {
   int type;
@@ -231,7 +238,7 @@ print_modules (FILE *fp, DWORD addr, MEMORY_BASIC_INFORMATION *bi)
   char *p = path + lstrlen (path);
   if (get_section_name (bi->AllocationBase, bi->BaseAddress, p + 1, path + sizeof path - p - 1))
     *p = '!';
-  fprintf (fp, "%08x - %08x: %s\n", addr, addr + bi->RegionSize, path);
+  fprintf (fp, ADDR_FMT " - " ADDR_FMT ": %s\n", addr, pointer_t (addr + bi->RegionSize), path);
 }
 
 static void
@@ -433,7 +440,8 @@ cleanup_exception ()
                sysdep.os_ver.szCSDVersion);
 
       fprintf (fp, "%08x: %s\n", Win32Exception::code, desc);
-      fprintf (fp, "at %08x", Win32Exception::r.ExceptionAddress);
+      fprintf (fp, "at " ADDR_FMT,
+               pointer_t (Win32Exception::r.ExceptionAddress));
       if (*module)
         fprintf (fp, " (%s)", module);
       fprintf (fp, "\n\n");
@@ -444,8 +452,8 @@ cleanup_exception ()
 #else
 # error "yet"
 #endif
-      fprintf (fp, "Initial stack: %08x  GC: %d\n\n",
-               app.initial_stack, app.in_gc);
+      fprintf (fp, "Initial stack: " ADDR_FMT "  GC: %d\n\n",
+               pointer_t (app.initial_stack), app.in_gc);
 
       print_module_allocation (fp);
       lisp_stack_trace (fp);
@@ -457,8 +465,8 @@ cleanup_exception ()
     }
 
   char msg[1024], *p = msg;
-  p += sprintf (p, "致命的な例外(%s)が発生しました。\nat %08x",
-                desc, Win32Exception::r.ExceptionAddress);
+  p += sprintf (p, "致命的な例外(%s)が発生しました。\nat " ADDR_FMT,
+                desc, pointer_t (Win32Exception::r.ExceptionAddress));
   if (*module)
     p += sprintf (p, " (%s)", module);
   *p++ = '\n';
