@@ -477,3 +477,13 @@
 (define-key ctl-x-map #\C-w 'write-file)
 (define-key ctl-x-4-map #\f 'find-file-other-window)
 
+
+;; /ssh:[USER@]HOST[#PORT]:PATH という名前のファイルを開くときだけ、
+;; lisp/remote.l を読み込んで ssh でリモートのファイルを開く。
+(defun remote-find-file (filename)
+  (when (and (stringp filename)
+	     (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\):[^:/]+:" filename))
+    (require "remote")
+    (funcall 'remote-find-file-hook filename)))
+
+(add-hook '*before-find-file-hook* 'remote-find-file)
