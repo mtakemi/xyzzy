@@ -7,10 +7,24 @@
 #define DECLARE_CONF(NAME, VALUE) char NAME[] = VALUE;
 #include "conf.h"
 
+// WritePrivateProfileString は 1 項目ごとにファイルを書き直す。起動するたびに数十の
+// 項目を保存するので、遅いディスク (USB など) では起動に何秒もかかる。
+// 値が同じなら書かない。
+static void
+write_profile (const char *section, const char *name, const char *str)
+{
+  char old[1024];
+  int l = GetPrivateProfileString (section, name, "\x01", old, sizeof old,
+                                   app.ini_file_path);
+  if (l < int (sizeof old) - 1 && !strcmp (old, str))
+    return;
+  WritePrivateProfileString (section, name, str, app.ini_file_path);
+}
+
 void
 write_conf (const char *section, const char *name, const char *str)
 {
-  WritePrivateProfileString (section, name, str, app.ini_file_path);
+  write_profile (section, name, str);
 }
 
 void
@@ -18,7 +32,7 @@ write_conf (const char *section, const char *name, long value, int hex)
 {
   char buf[32];
   sprintf (buf, hex ? "#%lx" : "%ld", value);
-  WritePrivateProfileString (section, name, buf, app.ini_file_path);
+  write_profile (section, name, buf);
 }
 
 void
@@ -27,7 +41,7 @@ write_conf (const char *section, const char *name, const int *value, int n, int 
   char *buf = (char *)alloca (16 * n), *b = buf;
   for (int i = 0; i < n; i++)
     b += sprintf (b, hex ? ",#%x" : ",%d", *value++);
-  WritePrivateProfileString (section, name, buf + 1, app.ini_file_path);
+  write_profile (section, name, buf + 1);
 }
 
 void
@@ -35,7 +49,7 @@ write_conf (const char *section, const char *name, const RECT &r)
 {
   char buf[128];
   sprintf (buf, "(%d,%d)-(%d,%d)", r.left, r.top, r.right, r.bottom);
-  WritePrivateProfileString (section, name, buf, app.ini_file_path);
+  write_profile (section, name, buf);
 }
 
 void
@@ -43,7 +57,7 @@ write_conf (const char *section, const char *name, const LOGFONT &lf)
 {
   char buf[128];
   sprintf (buf, "%d,\"%s\",%d", lf.lfHeight, lf.lfFaceName, lf.lfCharSet);
-  WritePrivateProfileString (section, name, buf, app.ini_file_path);
+  write_profile (section, name, buf);
 }
 
 void
@@ -51,7 +65,7 @@ write_conf (const char *section, const char *name, const PRLOGFONT &lf)
 {
   char buf[128];
   sprintf (buf, "%d,\"%s\",%d,%d,%d", lf.point, lf.face, lf.charset, lf.bold, lf.italic);
-  WritePrivateProfileString (section, name, buf, app.ini_file_path);
+  write_profile (section, name, buf);
 }
 
 void
@@ -64,7 +78,7 @@ write_conf (const char *section, const char *name, const WINDOWPLACEMENT &w)
            w.rcNormalPosition.right,
            w.rcNormalPosition.bottom,
            w.showCmd);
-  WritePrivateProfileString (section, name, buf, app.ini_file_path);
+  write_profile (section, name, buf);
 }
 
 void
