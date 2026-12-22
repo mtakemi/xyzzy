@@ -11740,6 +11740,13 @@ FILES        : 展開するファイルを指定します。指定しない場�
 使用例：
   ;;; d:/foo.lzh を c:/tmp に展開します。
   (extract-archive "d:/foo.lzh" "c:/tmp")
+
+展開するファイルの名前 (FILES を指定しなければ書庫の中のすべての名前) に、
+展開先のディレクトリの外を指すもの (../ を含むもの、/ や \ で始まる絶対パス、
+ドライブ名やコロンを含むもの) があれば、何も展開せずにエラーにします。
+書庫 DLL によってはこれを防がないので、展開する前に xyzzy が確かめます。
+そのような書庫からでも、FILES に安全な名前だけを指定すれば展開できます。
+書庫の一覧を取得できないときは確かめません。
 </description>
 <seealso>create-archive</seealso>
 <seealso>delete-file-in-archive</seealso>
