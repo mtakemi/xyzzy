@@ -249,6 +249,19 @@ WINFS::CreateFile (LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
           SetLastError (e);
           if (a != -1 && a & FILE_ATTRIBUTE_DIRECTORY)
             return r;
+          // 隠しファイルやシステムファイルは、同じ属性を指定しないと CREATE_ALWAYS で
+          // 上書きできない。属性はそのまま残る
+          const DWORD hs = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+          if (a != -1 && dwCreationDisposition == CREATE_ALWAYS
+              && (a & hs) != (dwFlagsAndAttributes & hs))
+            {
+              r = ::CreateFile (lpFileName, dwDesiredAccess, dwShareMode,
+                                lpSecurityAttributes, dwCreationDisposition,
+                                dwFlagsAndAttributes | (a & hs), hTemplateFile);
+              if (r != INVALID_HANDLE_VALUE)
+                return r;
+              SetLastError (e);
+            }
         }
     }
   if (askpass (lpFileName))
