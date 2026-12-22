@@ -376,7 +376,7 @@
 			(progn
 			  (refresh-screen)
 			  (yes-no-or-cancel-p "~a~%をセーブしますか?"
-					      (get-buffer-file-name))))
+					      (buffer-visible-file-name))))
 		(save-buffer)
 		(setq count (1+ count)))))))
       (message "~d個のファイルをセーブしました" count))))

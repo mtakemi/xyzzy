@@ -25,7 +25,7 @@
 	(dolist (buffer (buffer-list))
 	  (when (not (eq buffer tmp))
 	    (let ((bufname (buffer-name buffer))
-		  (filename (get-buffer-file-name buffer)))
+		  (filename (buffer-visible-file-name buffer)))
 	      (unless (or (string= bufname " " :end1 1)
 			  (and (null filename) file-only))
 		(let ((size (buffer-size buffer))

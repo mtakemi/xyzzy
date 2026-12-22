@@ -204,6 +204,12 @@
     (unless (eq cur prev)
       (set-buffer prev))))
 
+(defun buffer-visible-file-name (&optional (buffer (selected-buffer)))
+  "BUFFER のファイルの、利用者に見せる名前を返す。リモートのファイルなら、作業用
+コピーではなくリモートの名前 (set-buffer-display-file-name で付けた名前)。"
+  (or (get-buffer-display-file-name buffer)
+      (get-buffer-file-name buffer)))
+
 (defun verify-buffers-file-modtime ()
   (let ((no-query nil))
     (with-set-buffer
@@ -220,7 +226,7 @@
 			   (refresh-screen)
 			   (case (message-box
 				  (format nil "~A\n\n誰かが勝手にファイルを変更しています。ディスクから読み直しますか?"
-					  (get-buffer-file-name buffer))
+					  (buffer-visible-file-name buffer))
 				  nil '(:yes-no-cancel :question :button1)
 				  :button4 "いちいちうざい(&A)")
 			     (:yes t)
