@@ -1,0 +1,184 @@
+xyzzy リリースノート
+====================
+
+  * バージョン: 0.2.2.254
+  * リリース日: 未定
+  * ホームページ: <http://xyzzy-022.github.com>
+
+
+重要なお知らせ
+--------------
+
+  * **Windows 10 以降専用になりました**
+
+    Windows 8.1 以前では動作を確認していません。
+
+  * **64bit 版が標準になりました**
+
+    32bit 版は移行期間のために残していますが、非推奨です。将来廃止する予定です。
+
+    ほとんどの Lisp はそのまま動きますが、64bit 版では以下のものが使えません。
+
+    * 32bit の DLL と、32bit 版しかない COM
+    * ポインタやハンドルを `c:int` で受け渡している Lisp
+    * 電八との連携
+
+    書き換え方と、代わりに使う書庫 DLL は [64bit 版への移行ガイド] を参照してください。
+
+
+インストール
+------------
+
+インストーラはありませんので zip を展開するだけです。
+インストールから初期設定までは以下を参照してください。
+
+  * [QuickTour - XyzzyWiki]
+
+
+アップデート
+------------
+
+以下の手順で 0.2.2.235 以降からアップデートしてください。
+
+  1. 使っている xyzzy のバックアップ取得
+  2. 0.2.2.254 を上書き
+  3. $XYZZY/html があれば削除 ($XYZZY/docs/old に移動しています)
+  4. xyzzy.wxp を削除
+  5. xyzzy.exe 起動
+
+lisp/ 配下や etc/ 配下をカスタマイズしている場合は
+上書き後に再度カスタマイズをお願いします。
+
+32bit 版から 64bit 版に替える場合は、以下も行ってください。
+
+  * site-lisp/ 配下などの Lisp のうち `foreign` を使っているものを、64bit 版でバイトコンパイルし直す
+  * 書庫 DLL を 64bit 版に入れ替える (7-zip64.dll、tar64.dll、unrar64j.dll、UnLha64x.dll)
+
+
+互換性に影響する変更
+--------------------
+
+  * DDE サーバーを起動時に登録しなくなりました
+
+    DDE サーバーは送られてきた Lisp の式を認証なしで評価するため、必要な人だけが有効にするようにしました。
+    外部のツールから DDE で xyzzy を操作している場合は、.xyzzy に以下を追加してください。
+
+        (start-dde-server)
+
+    `dde-initiate` など、xyzzy からほかのアプリに接続する機能は今までどおり使えます。
+
+  * xyzzy-server (xyzzycli.exe) は、同じユーザーのプロセスから送られた式だけを評価するようになりました
+
+    権限が xyzzy より低いプロセスからの式も受け付けません。
+
+  * SSL/TLS の接続は TLS 1.2 と TLS 1.3 だけを使うようになりました
+
+    TLS 1.1 以下にしか対応していないサーバーには接続できません。
+    また、失効した証明書のサーバーにも接続しなくなりました (失効を確認できないときは接続します)。
+
+  * 展開先の外を指すファイル名 (`../` や絶対パスなど) を含む書庫は展開しなくなりました
+
+    安全な名前のファイルだけを指定すれば展開できます。
+
+  * `os-major-version` などが実際の Windows のバージョンを返すようになりました
+
+    今までは Windows 10/11 でも Windows 8 の値を返していました。
+    `*features*` と `os-platform` は互換性のため変えていません。
+
+
+機能追加
+--------
+
+  * HTTP / HTTPS のクライアントを追加しました
+
+        (require "http")
+        (http-response-body (http-get "https://www.example.com/"))
+
+    `http-get`、`http-post`、`http-head`、`http-request` があります。
+    リダイレクト、gzip、chunked に対応し、サーバー証明書は既定で検証します。
+    受け取る大きさは 100 MB までです (`*http-max-response-size*` で変更できます)。
+    プロキシ、Cookie の保存、認証には対応していません。
+
+  * 64bit 版の書庫 DLL に対応しました (64bit 版のみ)
+
+    7-zip64.dll、tar64.dll、unrar64j.dll、UnLha64x.dll を使えます。zip は 7-zip64.dll で扱います。
+
+  * UTF-8 の Lisp ファイルを読み込めるようにしました
+
+    1 行目のモード行に `Encoding: utf-8` と書くか、BOM を付けると、`load` と `compile-file` が UTF-8 として読みます。
+    どちらもなければ、今までどおり Shift_JIS として読みます。
+
+        ;;; -*- Mode: Lisp; Encoding: utf-8 -*-
+
+  * `make-process` に `:pseudo-console` を追加しました (Windows 10 1809 以降)
+
+    標準入出力ではなくコンソールを読み書きするプログラム (ssh のパスワード入力など) とやり取りできます。
+    `process-send-console-string`、`set-process-console-filter`、`process-console-filter` もあわせて追加しました。
+
+  * 以下の関数と変数を追加しました
+
+    * `start-dde-server`、`stop-dde-server`、`dde-server-running-p`
+    * `set-buffer-display-file-name`、`get-buffer-display-file-name`
+    * `*minibuffer-default-directory-function*`
+    * `si:unicode-file-information`、`si:unicode-create-directory`、`si:unicode-move-file`、`si:shift-jis-string-p`
+
+
+バグ修正
+--------
+
+  * SSL/TLS の接続で、最後に届いたデータが失われることがある問題を修正
+
+  * SSL/TLS の接続で、再ネゴシエーションに失敗することがある問題と、クライアント証明書を要求されると処理が終わらなくなることがある問題を修正
+
+  * 7-zip32.dll を使うと、2 回目以降の書庫の操作やほかの DLL の読み込みに失敗することがある問題を修正
+
+  * `ole-enumerator-skip` で COUNT を省略すると異常終了し、指定しても 1 つしか読み飛ばさない問題を修正
+
+  * メッセージボックスやダイアログで Shift_JIS にない文字が文字化けする問題を修正
+
+    表示できない文字は `?` になります。
+
+
+その他
+------
+
+  * バッファのセキュリティ チェック (/GS) を有効化
+
+  * 同梱しているバイナリの SHA-256 と出所を etc/BINARIES.txt に記載
+
+  * 異常終了したときの xyzzy.BUG に、64bit 版でも関数の呼び出し履歴を出力
+
+  * リファレンスに抜けていた関数を追記し、DTD との不一致を修正 (#417)
+
+  * ソケットを Winsock 2 に移行 (IPv4 のみ)
+
+  * zlib 1.3.1 へ更新
+
+  * Visual Studio 2026 に移行
+
+  * ソースコードの文字コードを UTF-8 に変更
+
+    同梱の Lisp ファイルは、0.2.2.253 以前の xyzzy では読み込めません。
+
+  * プラグイン用の静的ライブラリの 64bit 版 (etc/libxpi64.lib) を追加
+
+  * `run-tests.bat -batch` を追加し、GitHub Actions でビルドとテストを実行
+
+
+既知の問題
+----------
+
+  * ローカルのファイルでは、Shift_JIS にない文字を含む名前を扱えません
+
+    ファイラでは `?` と表示され、開くことができません。
+    リモートからコピーしたファイルも同じですが、ファイル自体は正しい名前で保存されています。
+
+  * リモートのファイル名に「ゔ」(ひらがな) が含まれていると開けません
+
+  * <https://github.com/xyzzy-022/xyzzy/issues?labels=bug&state=open>
+
+
+`(provide "xyzzy-0.2.2.254")`
+
+  [QuickTour - XyzzyWiki]: http://xyzzy.s53.xrea.com/wiki/index.php?QuickTour
+  [64bit 版への移行ガイド]: x64-migration.md
