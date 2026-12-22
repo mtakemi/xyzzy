@@ -151,6 +151,8 @@ protected:
   const char *ss_server_name;
   bool ss_handshake_p;
   bool ss_connected_p;
+  /// <summary>相手から close_notify を受け取った (これ以上データは来ない)。</summary>
+  bool ss_shutdown_p = false;
 
   sslbuf ss_extra_buf; // encrypted data
   sslbuf ss_recv_buf;  // plain data

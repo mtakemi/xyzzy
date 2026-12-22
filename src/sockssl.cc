@@ -57,11 +57,15 @@ sockssl::close (int abort)
 {
   if (s_so == INVALID_SOCKET) return;
 
+  // close_notify を送れなくても (相手が先に切断したときなど)、ソケットは閉じる
   try
     {
-      disconnect ();
+      if (ss_context && SecIsValidHandle (ss_context))
+        disconnect ();
     }
   catch (nonlocal_jump &)
+    { }
+  catch (sock_error &)
     { }
 
   sock::close (abort);
@@ -86,6 +90,7 @@ sockssl::init ()
   ss_extra_buf.set (nullptr, 0);
   ss_handshake_p = false;
   ss_connected_p = false;
+  ss_shutdown_p = false;
 
   ss_context = new CtxtHandle;
   SecInvalidateHandle (ss_context);
@@ -468,6 +473,9 @@ sockssl::recv_decrypt (void *buf, int len, int flags)
         }
 
       assert (!ss_recv_buf.has_data_p ());
+      // close_notify を受け取ったあとは、データはもう来ない
+      if (ss_shutdown_p)
+        return nread;
       int len = sock::recv (chunk, chunk_size, flags);
       if (len <= 0)
         return nread;
@@ -561,14 +569,17 @@ sockssl::decrypt_data (const char *data, int datalen)
           throw sock_error ("DecryptMessage", status);
         }
 
-      // Server signalled end of session
+      // Server signalled end of session (close_notify)
       if (status == SEC_I_CONTEXT_EXPIRED)
         {
-          // pass in empty buffers and send output to remote as per specs
-          encrypt_send ("", 0);
-          dispose ();
+          // close_notify はデータの終わりとして扱う。同じ呼び出しで先に復号した
+          // データ (ss_recv_buf) は捨てずに読ませ、読み終えたら EOF にする。
+          // 以前は、ここでコンテキストを破棄して例外を投げていたので、最後の
+          // データが失われ、close でも無効なハンドルのエラーになっていた。
+          // close_notify への応答は close (disconnect) で送る。
+          ss_shutdown_p = true;
           xfree (buf);
-          throw sock_error ("DecryptMessage (context expired)", status);
+          return;
         }
 
       // Locate data and (optional) extra buffers.
