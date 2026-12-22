@@ -12,12 +12,15 @@ SHA-256 と実際のファイルが一致することを確かめる (意図せ�
 亀井哲弥氏の xyzzy 0.2.2.235 (xyzzy-0.2.2.235.lzh) に入っていたもの。
 
 5b97af416afaf0f771c33078e7d5b94843486f5b388a8c841074ac6f77910d54  etc/den8util.dll
+67e1d3e99b6e4df8b43de4e1ca5a83a25da57d80ad5fd05e8888940c27005872  etc/dxflush.dxa
 6126c38b74e647b65e79d159eab7fd064655adb8c34c1a7039b5c6c1977896a4  etc/gendic.exe
 9e62d8979706a6027f634644e433421741f68b34e056ee6678a0211c62a5c0b2  etc/gendicnm.exe
 2660c435b2c56cbead6a986f19978a63ce0bdc88f65985a2304459e6cb1e4511  etc/libxpi.lib
 
 - den8util.dll: 電八との連携 (lisp/den8view.l) に使う 32bit の DLL。ソースは
   src/etc/den8util.cc (projects/etc.sln の den8util)。
+- dxflush.dxa: 電八の拡張メニューに組み込む 32bit の DLL (den8util.dll がキャッシュを
+  書き出すのに使う)。リポジトリにソースはない (docs/old/OChangeLog.html に記述がある)。
 - gendic.exe / gendicnm.exe: 辞書ファイルを作るツール。リポジトリにソースはない
   (docs/old/OOOChangeLog.html に、0.0.0.61 のころに作り直したという記述がある)。
 - libxpi.lib: ペインを作るプラグイン用の 32bit の静的ライブラリ。ソースは src/xpi.cc

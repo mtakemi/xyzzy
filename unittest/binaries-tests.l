@@ -32,7 +32,7 @@
     (values (every #'(lambda (e) (= (length (car e)) 64)) entries)
 	    (sort (mapcar #'cdr entries) #'string<)))
   => t
-  => ("etc/den8util.dll" "etc/extract.exe" "etc/gendic.exe" "etc/gendicnm.exe"
+  => ("etc/den8util.dll" "etc/dxflush.dxa" "etc/extract.exe" "etc/gendic.exe" "etc/gendicnm.exe"
       "etc/jdwrap.exe" "etc/libxpi.lib" "etc/libxpi64.lib" "etc/tail-f.exe"
       "src/zlib/Debug/zlib.lib" "src/zlib/Debug/zlib.pdb"
       "src/zlib/Release/zlib.lib" "src/zlib/Release/zlib.pdb"
@@ -44,4 +44,24 @@
   (remove-if #'(lambda (e)
 		 (equalp (binaries-tests--sha-256 (cdr e)) (car e)))
 	     (binaries-tests--entries))
+  => nil)
+
+(defun binaries-tests--executable-p (file)
+  "FILE が exe や DLL (MZ で始まる) か、静的ライブラリ (!<arch> で始まる) なら t を返す。"
+  (with-open-file (s file :encoding :binary)
+    (let ((head (make-vector 7 :element-type 'character :fill-pointer 0)))
+      (dotimes (i 7)
+	(let ((c (read-char s nil)))
+	  (when c
+	    (vector-push c head))))
+      (and (string-match "^\\(MZ\\|!<arch>\\)" head) t))))
+
+(deftest binaries-in-etc-are-recorded ()
+  "etc/ にある実行ファイルとライブラリは、拡張子によらず記録されている (載っていないものの一覧)"
+  (let ((recorded (mapcar #'cdr (binaries-tests--entries)))
+	(etc (merge-pathnames "etc/" (binaries-tests--root))))
+    (remove-if #'(lambda (f)
+		   (or (member (concat "etc/" f) recorded :test #'string=)
+		       (not (binaries-tests--executable-p (merge-pathnames f etc)))))
+	       (directory etc :file-only t)))
   => nil)
