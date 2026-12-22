@@ -8837,6 +8837,20 @@ DDE REQUEST を実行します。
 </chapter>
 
 <chapter>
+<title>dde-server-running-p</title>
+<type>Function</type>
+<arguments>dde-server-running-p</arguments>
+<package>editor</package>
+<description>
+DDE サーバーを登録しているか (start-dde-server を実行したあとか) を返します。
+</description>
+<seealso>start-dde-server</seealso>
+<seealso>stop-dde-server</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>dde-terminate</title>
 <type>Function</type>
 <arguments>dde-terminate CHAN</arguments>
@@ -28380,6 +28394,34 @@ SEQUENCE を PREDICATE に従った順番に並び替えたものを返します
 </chapter>
 
 <chapter>
+<title>start-dde-server</title>
+<type>Function</type>
+<arguments>start-dde-server</arguments>
+<package>editor</package>
+<description>
+DDE サーバー (サービス名 Xyzzy) を登録して、ほかのプロセスから DDE で
+xyzzy を操作できるようにします。登録できれば t を返します。すでに登録して
+いれば何もせずに t を返します。
+
+登録すると、トピック Lisp の Execute 要求や、項目 Eval:式 の Request で
+送られた Lisp の式を、認証なしで評価します。同じデスクトップのほかの
+プロセスや、DDE のリンクを扱える文書 (表計算ソフトの DDE の式など) からも
+任意のコードを実行できるので、xyzzy 0.2.2.254 からは起動時には登録しません。
+以前のように外部のツールから DDE で xyzzy を操作するときは、.xyzzy に
+次のように書きます。
+
+  (start-dde-server)
+
+dde-initiate などのクライアントの機能は、登録しなくても使えます。
+</description>
+<seealso>stop-dde-server</seealso>
+<seealso>dde-server-running-p</seealso>
+<seealso>dde-initiate</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>start-xyzzy-server</title>
 <type>Function</type>
 <arguments>start-xyzzy-server</arguments>
@@ -28406,6 +28448,21 @@ xyzzycli.exe が実行された場合、最後にアクティブになったほ�
 <link></link>
 <section>制御構造</section>
 <file>misc.l</file>
+</chapter>
+
+<chapter>
+<title>stop-dde-server</title>
+<type>Function</type>
+<arguments>stop-dde-server</arguments>
+<package>editor</package>
+<description>
+start-dde-server で登録した DDE サーバーの登録を取り消して、新しい DDE の
+接続を受け付けないようにします。nil を返します。
+</description>
+<seealso>start-dde-server</seealso>
+<seealso>dde-server-running-p</seealso>
+<section>システム</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>

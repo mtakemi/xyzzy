@@ -84,6 +84,44 @@ dde_timeout ()
 #define CALL_DDE(fn) \
   try { fn; } catch (Dde::Exception &e) {dde_error (e);}
 
+/// <summary>
+/// DDE サーバー (サービス Xyzzy) を登録して、ほかのプロセスから DDE で Lisp 式を
+/// 評価できるようにする。既定では登録しない (認証なしで任意の式を評価するため)。
+/// 登録できれば t を返す。
+/// </summary>
+lisp
+Fstart_dde_server ()
+{
+  bool ok = false;
+  try
+    {
+      ok = Dde::start_server ();
+    }
+  catch (Dde::Exception &)
+    {
+    }
+  return boole (ok);
+}
+
+/// <summary>
+/// DDE サーバーの登録を取り消す。nil を返す。
+/// </summary>
+lisp
+Fstop_dde_server ()
+{
+  Dde::stop_server ();
+  return Qnil;
+}
+
+/// <summary>
+/// DDE サーバーを登録しているかを返す。
+/// </summary>
+lisp
+Fdde_server_running_p ()
+{
+  return boole (Dde::server_registered_p ());
+}
+
 lisp
 Fdde_initiate (lisp lserv, lisp ltopic)
 {

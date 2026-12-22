@@ -2527,6 +2527,9 @@ static symbols ed[] =
   DEFUN3 (dde-execute, 2, 0, 0),
   DEFUN3 (dde-poke, 3, 0, 0),
   DEFUN3 (dde-request, 2, 1, 0),
+  DEFUN3 (start-dde-server, 0, 0, 0),
+  DEFUN3 (stop-dde-server, 0, 0, 0),
+  DEFUN3 (dde-server-running-p, 0, 0, 0),
   DEFVAR2 (*dde-timeout*),
 
   /* filer.cc */
