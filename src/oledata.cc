@@ -1087,7 +1087,7 @@ Fole_enumerator_skip (lisp lobj, lisp ln)
   check_oledata (lobj);
   if (!xoledata_enumerator (lobj))
     FEprogram_error (Einvalid_ienum_variant);
-  long n = ln || ln == Qnil ? 1 : fixnum_value (ln);
+  long n = !ln || ln == Qnil ? 1 : fixnum_value (ln);
   HRESULT hr = xoledata_enumerator (lobj)->Skip (n);
   ole_error (hr);
   return boole (hr == S_OK);
