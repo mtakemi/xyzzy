@@ -126,6 +126,7 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
     * `c:define-dll-entry` などで Win32 API を呼んでいる Lisp コードは、ハンドルやポインタを
       `c:int` / `c:long` で受け渡していると 64bit 版では正しく動かない。
       ポインタ型 (`(c:void *)` など) か `c:size_t` を使えば、どちらでも動く
+    * 書き換え方と、System32 やレジストリの見え方の違いは、[64bit 版への移行ガイド](docs/x64-migration.md) を参照
 
 
 ----

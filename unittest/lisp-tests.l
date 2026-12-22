@@ -779,6 +779,37 @@ lisp-indent-hook property"
     (path-equal path (truename path)))
   => t)
 
+#+win64
+(deftest x64-is-not-wow64 ()
+  "64bit 版は WOW64 ではなく、Sysnative のフォルダもない"
+  (values (find :wow64 *features*)
+	  (file-exist-p (merge-pathnames "Sysnative" (si:getenv "SystemRoot"))))
+  => nil
+  => nil)
+
+#+win64
+(deftest x64-system32-is-64bit ()
+  "System32 は SysWOW64 に振り替えられず、64bit の DLL (PE の Machine が 0x8664) が見える"
+  (with-open-file (in (merge-pathnames "System32/kernel32.dll" (si:getenv "SystemRoot"))
+		      :encoding :binary)
+    (flet ((read-le (n)
+	     (let ((r 0))
+	       (dotimes (i n r)
+		 (incf r (ash (char-code (read-char in)) (* 8 i)))))))
+      (file-position in #x3c)
+      (let ((pe (read-le 4)))
+	(file-position in (+ pe 4))
+	(read-le 2))))
+  => #x8664)
+
+#+win64
+(deftest x64-registry-is-not-redirected ()
+  "HKEY_LOCAL_MACHINE\\\\SOFTWARE は WOW6432Node に振り替えられない"
+  (string-equal (read-registry "SOFTWARE\\Microsoft\\Windows\\CurrentVersion"
+			       "ProgramFilesDir" :local-machine)
+		(si:getenv "ProgramW6432"))
+  => t)
+
 (deftest defpackage-documentation ()
   (let* ((pkg-name (gensym "pkg-")))
     (eval
