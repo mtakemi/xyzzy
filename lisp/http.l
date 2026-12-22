@@ -1,0 +1,422 @@
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
+;;;
+;;; This file is part of xyzzy.
+;;;
+;;; http.l --- HTTP / HTTPS のクライアント
+;;;
+;;; connect (:ssl t なら TLS) の上で HTTP/1.1 のリクエストを送り、レスポンスを
+;;; 受け取る。使う前に (require "http") する。
+;;;
+;;;   (http-get "https://example.com/")
+;;;   => #S(http-response status 200 reason "OK" headers (...) body "..." url "...")
+;;;   (http-response-body (http-get "https://example.com/"))
+;;;   (http-post "https://example.com/form" (http-form-encode '(("q" . "日本語"))))
+;;;
+;;; - リクエストごとに接続し、Connection: close で受け取ったら閉じる
+;;;   (接続を使い回さない)。
+;;; - レスポンスの本文は Content-Length・chunked・接続が閉じるまでの
+;;;   どれでも読める。Content-Encoding: gzip は展開する (si:inflate-stream)。
+;;; - リダイレクト (301 302 303 307 308) は :redirect 回までたどる。301 302 303 は
+;;;   GET にし、本文を送らない (HEAD は HEAD のまま)。307 308 はそのまま送り直す。
+;;;   https から http へのリダイレクトはたどらない。ほかのホストへのリダイレクト
+;;;   では、Authorization と Cookie のヘッダーを送らない。
+;;; - 本文の文字コードは、:response-encoding が :auto (既定) なら Content-Type の
+;;;   charset、なければテキスト (text/* や JSON・XML など) は判定して (判定できな
+;;;   ければ UTF-8)、それ以外はバイト列 (文字コードが 0〜255 の文字の文字列) の
+;;;   ままにする。:binary ならいつもバイト列、文字コードを渡せばそれで変換する。
+;;; - リクエストの本文は :request-encoding (既定は BOM なしの UTF-8) にして送る。
+;;; - 証明書は既定で検証する (:ssl-verify-mode :peer)。TLS は Windows の SChannel
+;;;   なので、TLS 1.2 まで。
+;;; - プロキシ・Cookie の保存・認証 (Basic など) には対応していない
+;;;   (ヘッダーは :headers で渡せる)。
+;;; - 受信を待つ間も xyzzy は止まらない (ソケットの待ち方による)。C-g で中断できる。
+
+(provide "http")
+
+(in-package "editor")
+
+(export '(http-request http-get http-post http-head
+	  http-response http-response-p http-response-status http-response-reason
+	  http-response-headers http-response-body http-response-url
+	  http-response-header http-form-encode http-url-encode
+	  http-error http-error-response
+	  *http-user-agent* *http-timeout* *http-max-redirects*))
+
+(defvar *http-user-agent* "xyzzy-http/1.0"
+  "リクエストの User-Agent ヘッダー。")
+
+(defvar *http-timeout* 60
+  "受信を待つ秒数。nil なら無制限。")
+
+(defvar *http-max-redirects* 5
+  "リダイレクトをたどる回数の既定値。")
+
+(defstruct http-response
+  status					; 200 など
+  reason					; "OK" など
+  headers				; (("content-type" . "text/html") ...) 名前は小文字
+  body					; 文字列 (バイト列のこともある)
+  url)					; 最後にリクエストした URL
+
+(define-condition http-error (simple-error)
+  (response)
+  (:report (lambda (c s)
+	     (apply #'format s (simple-condition-format-string c)
+		    (simple-condition-format-arguments c)))))
+
+(defun http-response-header (response name)
+  "RESPONSE のヘッダー NAME (大文字・小文字は区別しない) の値を返す。
+同じ名前のヘッダーが複数あれば、, でつないだものを返す。"
+  (let ((values nil))
+    (dolist (h (http-response-headers response))
+      (when (string-equal (car h) name)
+	(push (cdr h) values)))
+    (and values (format nil "~{~A~^, ~}" (nreverse values)))))
+
+;;; URL
+
+(defun http-parse-url (url)
+  "URL を (SCHEME HOST PORT PATH) に分ける。PATH はクエリを含み、#以降は除く。"
+  (unless (string-match "^\\([A-Za-z][-+.A-Za-z0-9]*\\)://\\([^/?#]*\\)\\([^#]*\\)" url)
+    (error "URL の形式が正しくありません: ~A" url))
+  (let ((scheme (string-downcase (match-string 1)))
+	(authority (match-string 2))
+	(path (match-string 3)))
+    (unless (member scheme '("http" "https") :test #'string=)
+      (error "対応していない URL です: ~A" url))
+    (when (find #\@ authority)
+      (error "URL にユーザー名を含めることはできません: ~A" url))
+    (let ((host authority)
+	  (port nil))
+      (when (string-match "^\\(.*\\):\\([0-9]*\\)$" authority)
+	(setq host (match-string 1))
+	(let ((p (match-string 2)))
+	  (when (plusp (length p))
+	    (setq port (parse-integer p)))))
+      (when (zerop (length host))
+	(error "URL にホスト名がありません: ~A" url))
+      (list scheme (string-downcase host)
+	    (or port (if (string= scheme "https") 443 80))
+	    (cond ((zerop (length path)) "/")
+		  ((char= (char path 0) #\?) (concat "/" path))
+		  (t path))))))
+
+(defun http-default-port-p (scheme port)
+  (= port (if (string= scheme "https") 443 80)))
+
+(defun http-merge-url (base location)
+  "リダイレクト先 LOCATION を、BASE からの相対 URL として解決する。"
+  (cond ((string-match "^[A-Za-z][-+.A-Za-z0-9]*:" location)
+	 location)
+	(t
+	 (multiple-value-bind (scheme host port path) (values-list (http-parse-url base))
+	   (let ((origin (format nil "~A://~A~:[:~D~;~*~]"
+				 scheme host (http-default-port-p scheme port) port)))
+	     (cond ((string-match "^//" location)
+		    (concat scheme ":" location))
+		   ((string-match "^/" location)
+		    (concat origin location))
+		   ((string-match "^\\?" location)
+		    (concat origin (subseq path 0 (or (position #\? path) (length path))) location))
+		   (t
+		    (let* ((dir-path (subseq path 0 (or (position #\? path) (length path))))
+			   (pos (position #\/ dir-path :from-end t)))
+		      (concat origin (subseq dir-path 0 (1+ pos)) location)))))))))
+
+(defun http-url-encode (string &optional (encoding *encoding-utf8n*))
+  "STRING を ENCODING (既定は UTF-8) にして、RFC 3986 の unreserved な文字
+(英数字と - . _ ~) 以外を %XX にする。"
+  (si:www-url-encode (http-string-to-bytes string encoding) nil "0-9A-Za-z---._~"))
+
+(defun http-form-encode (alist &optional (encoding *encoding-utf8n*))
+  "((名前 . 値) ...) を application/x-www-form-urlencoded の文字列にする。"
+  (format nil "~{~A~^&~}"
+	  (mapcar #'(lambda (x)
+		      (concat (http-url-encode (princ-to-string (car x)) encoding)
+			      "="
+			      (http-url-encode (princ-to-string (cdr x)) encoding)))
+		  alist)))
+
+;;; 文字コード
+
+(defun http-string-to-bytes (string encoding)
+  "STRING を ENCODING にしたバイト列 (文字コードが 0〜255 の文字の文字列) を返す。
+convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめられていることが
+あるので、1 バイトずつに分ける。"
+  (let ((s (convert-encoding-from-internal encoding string)))
+    (if (every #'(lambda (c) (< (char-code c) 256)) s)
+	s
+      (with-output-to-string (o)
+	(dotimes (i (length s))
+	  (let ((code (char-code (char s i))))
+	    (if (> code 255)
+		(progn
+		  (write-char (code-char (ash code -8)) o)
+		  (write-char (code-char (logand code 255)) o))
+	      (write-char (char s i) o))))))))
+
+(defun http-content-type-charset (content-type)
+  (when (and content-type
+	     (string-matchp ";[ \t]*charset[ \t]*=[ \t]*\"?\\([^\"; \t]+\\)" content-type))
+    (match-string 1)))
+
+(defun http-text-content-type-p (content-type)
+  (and content-type
+       (string-matchp "^[ \t]*\\(text/\\|application/\\([^;]*[+/]\\)?\\(json\\|xml\\|javascript\\|ecmascript\\|x-www-form-urlencoded\\)\\)"
+		      content-type)))
+
+(defun http-decode-body (bytes content-type encoding)
+  "本文のバイト列 BYTES を、ENCODING (:auto :binary か文字コード) で文字列にする。"
+  (cond ((eq encoding :binary)
+	 bytes)
+	((char-encoding-p encoding)
+	 (convert-encoding-to-internal encoding bytes))
+	(t
+	 (let* ((charset (http-content-type-charset content-type))
+		(enc (and charset (gethash (string-downcase charset) *mime-charset-name-hash-table*))))
+	   (cond ((char-encoding-p enc)
+		  (convert-encoding-to-internal enc bytes))
+		 ((http-text-content-type-p content-type)
+		  (let ((detected (detect-char-encoding bytes)))
+		    (convert-encoding-to-internal
+		     (if (and (char-encoding-p detected)
+			      (not (eq (char-encoding-type detected) :auto-detect)))
+			 detected
+		       *encoding-utf8n*)
+		     bytes)))
+		 (t bytes))))))
+
+;;; リクエスト
+
+(defun http-header-present-p (name headers)
+  (find name headers :key #'car :test #'string-equal))
+
+(defun http-request-string (method scheme host port path headers body-length)
+  "送るリクエストの行とヘッダー (空行まで) を返す。HEADERS ((名前 . 値) ...) で
+既定のヘッダー (Host User-Agent Accept Accept-Encoding Connection) を置き換えられる。
+値が nil のヘッダーは送らない。"
+  (let ((defaults (list (cons "Host" (if (http-default-port-p scheme port)
+					 host
+				       (format nil "~A:~D" host port)))
+			(cons "User-Agent" *http-user-agent*)
+			(cons "Accept" "*/*")
+			(cons "Accept-Encoding" "gzip")
+			(cons "Connection" "close"))))
+    (with-output-to-string (o)
+      (format o "~A ~A HTTP/1.1\r\n" method path)
+      (dolist (h defaults)
+	(unless (http-header-present-p (car h) headers)
+	  (format o "~A: ~A\r\n" (car h) (cdr h))))
+      (dolist (h headers)
+	(when (cdr h)
+	  (when (find-if #'(lambda (c) (member c '(#\RET #\LFD)))
+			 (concat (car h) (princ-to-string (cdr h))))
+	    (error "ヘッダーに改行を含めることはできません: ~A" (car h)))
+	  (format o "~A: ~A\r\n" (car h) (cdr h))))
+      (when (and body-length (not (http-header-present-p "Content-Length" headers)))
+	(format o "Content-Length: ~D\r\n" body-length))
+      (format o "\r\n"))))
+
+;;; レスポンス
+
+(defun http-read-line (stream)
+  "STREAM から 1 行 (LF まで、CR を除く) を読む。終わりなら nil。"
+  (let ((line (read-line stream nil nil)))
+    (and line (string-right-trim '(#\RET) line))))
+
+(defun http-read-bytes (stream n)
+  "STREAM から N バイト読む。途中で終われば http-error。"
+  (let ((rest n)
+	(chunk (make-vector (min 65536 (max n 1)) :element-type 'character :fill-pointer 0)))
+    (with-output-to-string (o)
+      (loop
+	(when (<= rest 0)
+	  (return))
+	(setf (fill-pointer chunk) 0)
+	(unless (and (read-into chunk stream nil nil (min rest (array-dimension chunk 0)))
+		     (plusp (length chunk)))
+	  (error 'http-error :format-string "レスポンスが途中で終わりました"
+		 :format-arguments nil))
+	(princ chunk o)
+	(decf rest (length chunk))))))
+
+(defun http-read-to-end (stream)
+  (with-output-to-string (o)
+    (let ((chunk (make-vector 65536 :element-type 'character :fill-pointer 0)))
+      (loop
+	(setf (fill-pointer chunk) 0)
+	(unless (read-into chunk stream nil nil)
+	  (return))
+	(princ chunk o)))))
+
+(defun http-read-chunked (stream)
+  (with-output-to-string (o)
+    (loop
+      (let ((line (http-read-line stream)))
+	(unless line
+	  (error 'http-error :format-string "レスポンスが途中で終わりました"
+		 :format-arguments nil))
+	(let ((size (parse-integer line :end (or (position #\; line) (length line))
+				   :radix 16 :junk-allowed t)))
+	  (unless size
+	    (error 'http-error :format-string "chunked の長さが正しくありません: ~A"
+		   :format-arguments (list line)))
+	  (when (zerop size)
+	    ;; トレーラーを読み捨てる
+	    (loop
+	      (let ((l (http-read-line stream)))
+		(when (or (null l) (zerop (length l)))
+		  (return))))
+	    (return))
+	  (princ (http-read-bytes stream size) o)
+	  (http-read-line stream))))))
+
+(defun http-read-status-and-headers (stream)
+  "ステータス行とヘッダーを読み、ステータス・理由・ヘッダーを多値で返す。
+1xx (100 Continue など) は読み飛ばす。"
+  (loop
+    (let ((line (http-read-line stream)))
+      (unless (and line (string-match "^HTTP/[0-9.]+[ \t]+\\([0-9][0-9][0-9]\\)[ \t]*\\(.*\\)$" line))
+	(error 'http-error :format-string "HTTP のレスポンスではありません: ~A"
+	       :format-arguments (list line)))
+      (let ((status (parse-integer (match-string 1)))
+	    (reason (match-string 2))
+	    (headers nil))
+	(loop
+	  (let ((h (http-read-line stream)))
+	    (when (or (null h) (zerop (length h)))
+	      (return))
+	    (cond ((and headers (member (char h 0) '(#\SPC #\TAB)))
+		   ;; 折り返された行は前の値に続ける
+		   (setf (cdar headers) (concat (cdar headers) " " (string-trim " \t" h))))
+		  ((string-match "^\\([^:]+\\):[ \t]*\\(.*\\)$" h)
+		   (push (cons (string-downcase (match-string 1))
+			       (string-right-trim " \t" (match-string 2)))
+			 headers)))))
+	(unless (<= 100 status 199)
+	  (return (values status reason (nreverse headers))))))))
+
+(defun http-read-response (stream method &key (response-encoding :auto))
+  "STREAM から HTTP のレスポンスを読み、http-response を返す (url は設定しない)。"
+  (multiple-value-bind (status reason headers)
+      (http-read-status-and-headers stream)
+    (flet ((header (name) (cdr (assoc name headers :test #'string=))))
+      (let* ((bytes (cond ((or (string-equal method "HEAD")
+			       (= status 204) (= status 304))
+			   "")
+			  ((and (header "transfer-encoding")
+				(string-matchp "chunked" (header "transfer-encoding")))
+			   (http-read-chunked stream))
+			  ((header "content-length")
+			   (let ((n (parse-integer (header "content-length") :junk-allowed t)))
+			     (unless (and n (>= n 0))
+			       (error 'http-error :format-string "Content-Length が正しくありません: ~A"
+				      :format-arguments (list (header "content-length"))))
+			     (http-read-bytes stream n)))
+			  (t
+			   (http-read-to-end stream))))
+	     (coding (header "content-encoding")))
+	(when (and coding (plusp (length bytes))
+		   (string-matchp "^[ \t]*\\(x-\\)?gzip[ \t]*$" coding))
+	  (setq bytes (si:inflate-stream bytes)))
+	(make-http-response :status status :reason reason :headers headers
+			    :body (http-decode-body bytes (header "content-type")
+						    response-encoding))))))
+
+;;; 送受信
+
+(defun http-request-1 (method url headers body ssl-verify-mode response-encoding timeout)
+  (multiple-value-bind (scheme host port path) (values-list (http-parse-url url))
+    (let ((stream (connect host port :encoding :binary
+			   :ssl (string= scheme "https")
+			   :ssl-verify-mode ssl-verify-mode)))
+      (unwind-protect
+	  (progn
+	    (when timeout
+	      (socket-stream-set-timeout stream timeout))
+	    (princ (http-request-string method scheme host port path headers
+					(and body (length body)))
+		   stream)
+	    (when body
+	      (princ body stream))
+	    (finish-output stream)
+	    (let ((response (http-read-response stream method
+						:response-encoding response-encoding)))
+	      (setf (http-response-url response) url)
+	      response))
+	;; 閉じるときのエラー (相手が先に切断したときなど) で、受け取った
+	;; レスポンスや本来のエラーを隠さない
+	(ignore-errors (close stream))))))
+
+(defun http-request (method url &key headers body
+			    (request-encoding *encoding-utf8n*)
+			    (response-encoding :auto)
+			    (redirect *http-max-redirects*)
+			    (ssl-verify-mode :peer)
+			    (timeout *http-timeout*)
+			    error)
+  "METHOD (\"GET\" など) で URL にリクエストを送り、http-response を返す。
+HEADERS は ((名前 . 値) ...)。BODY は送る本文の文字列で、REQUEST-ENCODING に
+して送る (:binary なら変換しない)。RESPONSE-ENCODING は :auto :binary か
+文字コード。REDIRECT はリダイレクトをたどる回数 (nil か 0 ならたどらない)。
+ERROR が non-nil なら、ステータスが 400 以上のときに http-error にする。"
+  (let ((method (string-upcase (string method)))
+	(bytes (and body (if (eq request-encoding :binary)
+			     body
+			   (http-string-to-bytes body request-encoding))))
+	(count 0))
+    (loop
+      (let* ((response (http-request-1 method url headers bytes ssl-verify-mode
+				       response-encoding timeout))
+	     (status (http-response-status response))
+	     (location (http-response-header response "location")))
+	(cond ((and (member status '(301 302 303 307 308))
+		    location redirect (< count redirect))
+	       (let ((next (http-merge-url url location)))
+		 (when (and (string-matchp "^https:" url)
+			    (not (string-matchp "^https:" next)))
+		   (error 'http-error
+			  :format-string "https から https でない URL へはリダイレクトしません: ~A"
+			  :format-arguments (list next)))
+		 (unless (string= (second (http-parse-url url)) (second (http-parse-url next)))
+		   ;; ほかのホストには認証の情報を送らない
+		   (setq headers (remove-if #'(lambda (h)
+						(member (car h) '("Authorization" "Cookie")
+							:test #'string-equal))
+					    headers)))
+		 (when (and (member status '(301 302 303))
+			    (not (string= method "HEAD")))
+		   (setq method "GET" bytes nil)
+		   (setq headers (remove-if #'(lambda (h)
+						(member (car h) '("Content-Type" "Content-Length")
+							:test #'string-equal))
+					    headers)))
+		 (setq url next)
+		 (incf count)))
+	      ((and error (>= status 400))
+	       (error 'http-error :format-string "~A~%~D ~A"
+		      :format-arguments (list url status (http-response-reason response))))
+	      (t
+	       (return response)))))))
+
+(defun http-get (url &rest keys)
+  "URL を GET する。キーワード引数は http-request と同じ。"
+  (apply #'http-request "GET" url keys))
+
+(defun http-head (url &rest keys)
+  "URL を HEAD する。キーワード引数は http-request と同じ。"
+  (apply #'http-request "HEAD" url keys))
+
+(defun http-post (url body &rest keys &key (content-type "application/x-www-form-urlencoded") headers &allow-other-keys)
+  "URL に BODY を POST する。Content-Type は CONTENT-TYPE (既定は
+application/x-www-form-urlencoded)。HEADERS に Content-Type があればそちらを使う。
+ほかのキーワード引数は http-request と同じ。"
+  (let ((keys (copy-list keys)))
+    (remf keys :content-type)
+    (remf keys :headers)
+    (apply #'http-request "POST" url
+	   :body body
+	   :headers (if (http-header-present-p "Content-Type" headers)
+			headers
+		      (cons (cons "Content-Type" content-type) headers))
+	   keys)))
