@@ -30,6 +30,18 @@ typedef struct _LV_PROCESSKEY
 }
   LV_PROCESSKEY;
 
+// Shift_JIS で表せない文字列を描くために、親ウィンドウに Unicode の文字列を聞く。
+// 親が何もしなければ (lw_len が 0)、LVM_GETITEMTEXT の文字列を描く。
+# define LVN_GETWIDETEXT (LVN_LAST + 2)
+typedef struct _LV_WIDETEXT
+{
+  NMHDR hdr;
+  LPARAM lw_param;
+  int lw_len;
+  WCHAR lw_text[1024 + 4];
+}
+  LV_WIDETEXT;
+
 # define LVS_TYPEMASKEX 7
 # define LVS_EXREPORT 4
 # define LVS_EXREPORTEX 5

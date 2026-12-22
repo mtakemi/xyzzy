@@ -25,6 +25,9 @@ struct filer_data
       ICON_DOTDOT = 3
     };
   volatile int icon_index;
+  int mode;  // リモートのファイルの st_mode。ローカルなら -1
+  Char *wname;  // Shift_JIS で表せない名前なら、元の名前 (name の表せない文字は ?)
+  int wname_len;
   char name[MAX_PATH];
 
   void *operator new (size_t, FilerView *);
@@ -34,7 +37,9 @@ struct filer_data
 
   filer_data (const WIN32_FIND_DATA &);
   filer_data (const FILETIME &);
-  filer_data () {}
+  filer_data (const char *name, DWORD attr, int mode, double bytes, const FILETIME &time);
+  filer_data () : wname (0) {}
+  void set_wname (const Char *, int);
 };
 
 class ex_lock
@@ -135,6 +140,9 @@ protected:
   int fv_subscribed;
   int fv_marks_changed;
 
+  int fv_nskips;      // 一覧に出せなかったファイルの数
+  int fv_mode_width;  // 属性の列を広げる前の幅 + 1。広げていなければ 0
+
   int fv_retrieve_icon;
   char fv_buf[64];
 
@@ -144,8 +152,12 @@ protected:
 
   void cleanup_chunk ();
   int load_contents (const char *);
+  int load_remote_contents (const char *mask);
+  int accept_file_p (const char *name, DWORD attr, const char *mask, lisp ignores) const;
+  void reverse_chunk ();
+  void adjust_mode_column ();
 
-  void add_list_view (const char *);
+  void add_list_view (const char *, const Char * = 0, int = 0);
   void set_mask_text (const char *) const;
   static int chdir (lisp);
   static int chdevdir (lisp);
@@ -154,6 +166,10 @@ protected:
 
 public:
   void *alloc_filer_data ();
+
+  /// <summary>dir が /ssh:HOST:DIR/ などのリモートのディレクトリなら真を返す。</summary>
+  static int remote_directory_p (lisp dir);
+  static void report_error (nonlocal_data *, const FilerView &, const FilerView &);
 
   void init_view (HWND, HWND, HWND, HWND, int);
   void save_column () const;
@@ -208,6 +224,7 @@ public:
   int calc_directory_size (int);
 
   int isearch (Char, int);
+  void get_wide_text (LV_WIDETEXT *) const;
   int search (lisp, lisp, lisp, lisp);
 
   void activate (int);
@@ -315,6 +332,7 @@ protected:
   int f_viewer_on;
   FilerView *f_changed_view;
   int f_idle_timer;
+  FilerView *f_pending_view;  // コマンドの途中で選ばれたので、終わったら切り替えるビュー
 
   IContextMenu2 *f_ctx_menu2;
   key_sequence f_keyseq;
@@ -390,6 +408,7 @@ filer_data::operator new (size_t, FilerView *fv)
 inline
 filer_data::filer_data (const WIN32_FIND_DATA &fd)
 {
+  wname = 0;
   attr = fd.dwFileAttributes;
   time = fd.ftLastWriteTime;
   bytes = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
@@ -397,21 +416,45 @@ filer_data::filer_data (const WIN32_FIND_DATA &fd)
            : fd.nFileSizeHigh * 4294967296.0 + fd.nFileSizeLow);
   strcpy (name, fd.cFileName);
   icon_index = ICON_INVALID;
+  mode = -1;
 }
 
 inline
 filer_data::filer_data (const FILETIME &ft)
 {
+  wname = 0;
   attr = FILE_ATTRIBUTE_DIRECTORY;
   time = ft;
   bytes = -1.0;
   *name = 0;
   icon_index = ICON_INVALID;
+  mode = -1;
+}
+
+inline
+filer_data::filer_data (const char *name_, DWORD attr_, int mode_,
+                        double bytes_, const FILETIME &time_)
+{
+  wname = 0;
+  attr = attr_;
+  time = time_;
+  bytes = attr_ & FILE_ATTRIBUTE_DIRECTORY ? -1.0 : bytes_;
+  strcpy (name, name_);
+  icon_index = ICON_INVALID;
+  mode = mode_;
 }
 
 ///////////////////////////////////////////////////////////////
 // FilerView inline functions
 ///////////////////////////////////////////////////////////////
+
+inline void
+filer_data::set_wname (const Char *s, int l)
+{
+  wname = (Char *)xmalloc (sizeof (Char) * l);
+  bcopy (s, wname, l);
+  wname_len = l;
+}
 
 inline
 FilerView::find_chunk::find_chunk ()

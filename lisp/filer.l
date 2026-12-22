@@ -95,6 +95,114 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 
 (defvar *filer-modal* t)
 
+;;; リモートのディレクトリ (/ssh:HOST:DIR/ など)
+;;;
+;;; リモートの名前を使うときだけ lisp/remote.l を読み込む。
+;;; *filer-remote-... の 3 つの関数は src/filer.cc から呼ばれる。
+
+(defun filer-remote-name-p (name)
+  "NAME がリモートのファイルの名前 (/ssh:HOST:PATH など) なら t を返す。"
+  (and (stringp name)
+       (string-match "^/\\(ssh\\|scp\\|plink\\):[^:/]+:" name)
+       t))
+
+(defun *filer-remote-set-directory (dir base)
+  "BASE にいるファイラーで DIR に移ったときのディレクトリの名前を返す。"
+  (require "remote")
+  (with-set-buffer
+    (remote-filer-set-directory dir base)))
+
+(defun *filer-remote-list-directory (dir)
+  "リモートのディレクトリの一覧を返す。"
+  (require "remote")
+  (with-set-buffer
+    (remote-filer-list-directory dir)))
+
+(defun *filer-remote-directory-available-p (dir)
+  "接続が残っていて、すぐに一覧を読めるリモートのディレクトリなら t を返す。"
+  (require "remote")
+  (remote-filer-connected-p dir))
+
+(defvar *filer-remote-result* nil
+  "リモートのファイルの操作で飛ばしたファイルがあれば、それを知らせる文字列。")
+
+(defun filer-message-done ()
+  (message "~A" (or *filer-remote-result* "done."))
+  (setq *filer-remote-result* nil))
+
+(defun filer-read-name (fn name)
+  "ダイアログで新しい名前を聞く関数 FN に NAME を渡して、その結果を返す。
+ダイアログでは Shift_JIS にない文字を入力できないので、\\u{16進数} で表す。"
+  (if (si:shift-jis-string-p name)
+      (funcall fn name)
+    (let ((new (funcall fn (filer-escape-name name))))
+      (and new (filer-unescape-name new)))))
+
+(defun filer-escape-name (name)
+  (with-output-to-string (s)
+    (dotimes (i (length name))
+      (let ((c (char name i)))
+	(if (si:shift-jis-string-p (string c))
+	    (write-char c s)
+	  (format s "\\u{~X}" (or (char-unicode c) (char-code c))))))))
+
+(defun filer-unescape-name (name)
+  (let ((start 0)
+	(parts nil))
+    (while (string-match "\\\\u{\\([0-9A-Fa-f]+\\)}" name start)
+      (let* ((code (parse-integer (match-string 1) :radix 16))
+	     (c (or (and (< code #x10000) (unicode-char code))
+		    (error "\\u{~X} は使えない文字コードです" code))))
+	(push (subseq name start (match-beginning 0)) parts)
+	(push (string c) parts)
+	(setq start (match-end 0))))
+    (apply #'concat (nreverse (cons (subseq name start) parts)))))
+
+(defun filer-check-local (&optional both)
+  "リモートのディレクトリでは使えないコマンドの最初に呼ぶ。BOTH が non-nil なら、
+もう一方の窓も調べる。"
+  (when (or (filer-remote-name-p (filer-get-directory))
+	    (and both
+		 (filer-dual-window-p)
+		 (filer-remote-name-p (filer-get-directory t))))
+    (error "リモートのディレクトリでは使えません")))
+
+(defun filer-directory-name-p (file)
+  "ファイラーのファイルの名前 FILE が / で終わる (ディレクトリ) なら t を返す。"
+  (and (plusp (length file))
+       (char= (char file (1- (length file))) #\/)))
+
+(defun filer-file-directory-p (file)
+  (cond ((not (filer-remote-name-p file))
+	 (file-directory-p file))
+	((filer-directory-name-p file) t)
+	(t
+	 (require "remote")
+	 (with-set-buffer
+	   (remote-filer-directory-p file)))))
+
+(defun filer-merge-pathnames (name dir)
+  (if (or (filer-remote-name-p name)
+	  (filer-remote-name-p dir))
+      (progn
+	(require "remote")
+	(remote-filer-expand name dir))
+    (merge-pathnames name dir)))
+
+(defun filer-directory-part (file)
+  (if (filer-remote-name-p file)
+      (subseq file 0 (1+ (or (position #\/ file :from-end t :start 1)
+			     (position #\: file :from-end t))))
+    (directory-namestring file)))
+
+(defun filer-file-name-part (file)
+  (if (filer-remote-name-p file)
+      (subseq file (length (filer-directory-part file)))
+    (file-namestring file)))
+
+(defun filer-any-remote-p (&rest files)
+  (some #'filer-remote-name-p files))
+
 (defun filer-backward-line (&optional (arg 1))
   (filer-forward-line (- arg)))
 
@@ -131,7 +239,9 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 (defun filer-readin-1 (file)
   (if (listp file)
       (mapc #'filer-readin-1 file)
-    (unless (file-directory-p file)
+    (unless (if (filer-remote-name-p file)
+		(filer-directory-name-p file)
+	      (file-directory-p file))
       (find-file file)
       (add-history file '*minibuffer-file-name-history*)))
   t)
@@ -145,7 +255,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (si:*activate-toplevel))
 
 (defun filer-read-link (file)
-  (or (and (pathname-match-p file "*.lnk")
+  (or (and (not (filer-remote-name-p file))
+	   (pathname-match-p file "*.lnk")
 	   (ignore-errors (resolve-shortcut file)))
       file))
 
@@ -153,18 +264,19 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (let ((file (filer-get-text)))
     (cond (file
 	   (filer-set-text "")
-	   (setq file (merge-pathnames file (filer-get-directory)))
+	   (setq file (filer-merge-pathnames file (filer-get-directory)))
 	   (when *filer-follow-links*
 	     (setq file (filer-read-link file)))
 	   (cond ((wild-pathname-p file)
 		  (filer-focus)
-		  (filer-set-directory (directory-namestring file))
-		  (filer-reload (file-namestring file)))
-		 ((file-directory-p file)
+		  (filer-set-directory (filer-directory-part file))
+		  (filer-reload (filer-file-name-part file)))
+		 ((filer-file-directory-p file)
 		  (filer-focus)
 		  (filer-chdir file))
 		 (t
-		  (check-valid-pathname file)
+		  (or (filer-remote-name-p file)
+		      (check-valid-pathname file))
 		  (if (filer-modal-p)
 		      (filer-close file)
 		    (filer-readin file)))))
@@ -184,7 +296,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		   ((setq files (filer-get-current-file))
 		    (when *filer-follow-links*
 		      (setq files (filer-read-link files)))
-		    (if (file-directory-p files)
+		    (if (filer-file-directory-p files)
 			(filer-chdir files)
 		      (if (filer-modal-p)
 			  (filer-close files)
@@ -197,8 +309,10 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 (defun filer-change-drive ()
   (let ((drive (drive-dialog (filer-get-drive))))
     (when drive
-      (let ((path (merge-pathnames (format nil "~A:" drive)
-				   (filer-get-directory))))
+      (let ((path (if (filer-remote-name-p (filer-get-directory))
+		      (format nil "~A:/" drive)
+		    (merge-pathnames (format nil "~A:" drive)
+				     (filer-get-directory)))))
 	(filer-chdir (if (file-directory-p path)
 			 path
 		       (format nil "~A:/" drive)))))))
@@ -313,6 +427,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	     (filer-chdir path))))))
 
 (defun filer-execute-application ()
+  (filer-check-local)
   (let ((*launch-app-directory* (filer-get-directory)))
     (launch-application-dialog
      (format nil "~{~A~^ ~}" (mapcar #'(lambda (x)
@@ -323,15 +438,16 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 				      (cons (filer-get-current-file)
 					    (filer-get-mark-files)))))))
 
-(defun filer-ask-same-name-file (from-file to-file op)
-  (flet ((date (file)
+(defun filer-ask-same-name-file (from-file to-file op &optional from-info to-info)
+  "FROM-INFO と TO-INFO は、リモートのファイルのときの (サイズ . 更新時刻)。"
+  (flet ((date (file info)
 	   (multiple-value-bind (sec min hour day mon year)
-	       (decode-universal-time (file-write-time file))
+	       (decode-universal-time (if info (cdr info) (file-write-time file)))
 	     (format nil "~4,'0d/~2,'0d/~2,'0d ~2,'0d:~2,'0d:~2,'0d"
 		     year mon day hour min sec)))
-	 (bytes (file)
+	 (bytes (file info)
 	   (format nil "~dbyte~:p"
-		   (file-length file))))
+		   (if info (car info) (file-length file)))))
     (multiple-value-bind (result data)
 	(dialog-box
 	 '(dialog 0 0 235 153
@@ -362,12 +478,12 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 			      op "する?"))
 	  (cons 'from1 (concat op "元:"))
 	  (cons 'from2 from-file)
-	  (cons 'fromsize (bytes from-file))
-	  (cons 'fromdate (date from-file))
+	  (cons 'fromsize (bytes from-file from-info))
+	  (cons 'fromdate (date from-file from-info))
 	  (cons 'to1 (concat op "先:"))
 	  (cons 'to2 to-file)
-	  (cons 'tosize (bytes to-file))
-	  (cons 'todate (date to-file))
+	  (cons 'tosize (bytes to-file to-info))
+	  (cons 'todate (date to-file to-info))
 	  (cons 'yes (eq *filer-ask-same-name-default* :overwrite))
 	  (cons 'no (eq *filer-ask-same-name-default* :skip))
 	  (cons 'newer (eq *filer-ask-same-name-default* :newer))
@@ -513,22 +629,33 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
       (let (files
 	    (from (filer-get-directory))
 	    (to (or dest (filer-get-directory t))))
-	(cond ((path-equal from to)
+	(cond ((if (filer-any-remote-p from to)
+		   (string= from to)
+		 (path-equal from to))
 	       (or mv (filer-copy-as)))
 	      (t
 	       (when mv
 		 (filer-subscribe-to-reload from t))
 	       (filer-subscribe-to-reload to t)
 	       (dolist (file (filer-get-mark-files))
-		 (unless (sub-directory-p to file)
+		 (unless (if (filer-any-remote-p to file)
+			     (and (filer-directory-name-p file)
+				  (>= (length to) (length file))
+				  (string= to file :end1 (length file)))
+			   (sub-directory-p to file))
 		   (push file files)))
 	       (when (and files
 			  (or (null *filer-query-before-process*)
 			      (yes-or-no-p "選択されたファイルを~%~A~%に~Aしますかい?"
 					   to (if mv "移動" "コピー"))))
-		 (funcall fn (nreverse files) to (length from))))))
+		 (if (filer-any-remote-p from to)
+		     (progn
+		       (require "remote")
+		       (with-set-buffer
+			 (remote-filer-copy (nreverse files) to (length from) mv)))
+		   (funcall fn (nreverse files) to (length from)))))))
       (filer-clear-all-marks))
-    (message "done.")))
+    (filer-message-done)))
 
 (defun filer-copy (&optional dest)
   (filer-copy-1 (if *filer-use-shell-file-operation*
@@ -564,19 +691,25 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (let ((old-file (filer-fetch-file))
 	new-file)
     (when old-file
-      (when (file-directory-p old-file)
+      (when (filer-file-directory-p old-file)
 	(error "ディレクトリはまだできてない"))
-      (setq new-file (filer-get-copy-file-name (file-namestring old-file)))
+      (setq new-file (filer-read-name #'filer-get-copy-file-name
+				       (filer-file-name-part old-file)))
       (when new-file
 	(let ((if-exists :error)
 	      (if-access-denied :error))
 	  (declare (special if-exists if-access-denied))
-	  (setq new-file (merge-pathnames new-file (filer-get-directory)))
-	  (filer-subscribe-to-reload (directory-namestring new-file))
-	  (if *filer-use-shell-file-operation*
-	      (filer-do-copy-by-shell old-file new-file)
-	    (filer-copy-file old-file new-file))
-	  (message "done."))))))
+	  (setq new-file (filer-merge-pathnames new-file (filer-get-directory)))
+	  (filer-subscribe-to-reload (filer-directory-part new-file))
+	  (cond ((filer-any-remote-p old-file new-file)
+		 (require "remote")
+		 (with-set-buffer
+		   (remote-filer-copy-as old-file new-file)))
+		(*filer-use-shell-file-operation*
+		 (filer-do-copy-by-shell old-file new-file))
+		(t
+		 (filer-copy-file old-file new-file)))
+	  (filer-message-done))))))
 
 (defun *filer-drag-and-drop-helper (effect files src dest)
   (let ((if-exists :error)
@@ -683,7 +816,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (long-operation
     (let ((marks (filer-get-mark-files)))
       (when (and marks
-		 (or *filer-use-shell-file-operation*
+		 (or (and *filer-use-shell-file-operation*
+			  (not (filer-remote-name-p (filer-get-directory))))
 		     (if *filer-query-delete-precisely*
 			 (filer-query-delete marks)
 		       (yes-or-no-p "~A" (concat "選択されたファイルを削除しまっせ"
@@ -691,7 +825,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 						      (filer-delete-mask-string *filer-delete-mask*
 										"\n削除マスク: ")))))))
 	(filer-subscribe-to-reload (filer-get-directory) t)
-	(if *filer-use-shell-file-operation*
+	(if (and *filer-use-shell-file-operation*
+		 (not (filer-remote-name-p (filer-get-directory))))
 	    (filer-do-delete-by-shell marks)
 	  (let ((if-access-denied (if *filer-delete-read-only-files*
 				      :force :error))
@@ -699,8 +834,13 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		 *filer-delete-non-empty-directory*))
 	    (declare (special if-access-denied
 			      delete-non-empty-directory))
-	    (filer-do-delete marks)))
-	(message "done.")))))
+	    (if (filer-remote-name-p (filer-get-directory))
+		(progn
+		  (require "remote")
+		  (with-set-buffer
+		    (remote-filer-delete marks)))
+	      (filer-do-delete marks))))
+	(filer-message-done)))))
 
 (defun filer-delete-mask-string (mask &optional (prefix ""))
   (format nil "~A~{~A~^;~}" prefix mask))
@@ -841,6 +981,16 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (let ((marks (or (filer-get-mark-files)
 		   (let ((f (filer-get-current-file)))
 		     (and f (list f))))))
+    (when (and marks (filer-remote-name-p (car marks)))
+      (require "remote")
+      ;; .. は対象にしない
+      (when (and (filer-current-file-dot-dot-p)
+		 (null (filer-get-mark-files)))
+	(return-from filer-modify-attributes nil))
+      (filer-subscribe-to-reload (filer-get-directory) t)
+      (when (with-set-buffer (remote-filer-modify-mode marks))
+	(filer-message-done))
+      (return-from filer-modify-attributes t))
     (when marks
       (let ((and #xfff)
 	    (ior 0))
@@ -881,13 +1031,19 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
       (when result
 	(let ((newdir (cdr (assoc 'newdir data))))
 	  (when newdir
-	    (setq newdir (merge-pathnames newdir curdir))
+	    (setq newdir (filer-merge-pathnames newdir curdir))
 	    (filer-subscribe-to-reload curdir)
-	    (create-directory newdir)
+	    (if (filer-remote-name-p newdir)
+		(progn
+		  (require "remote")
+		  (with-set-buffer
+		    (remote-filer-make-directory newdir)))
+	      (create-directory newdir))
 	    (when (cdr (assoc 'move data))
 	      (filer-set-directory newdir))))))))
 
 (defun filer-extract-archive (&optional (not-current t))
+  (filer-check-local t)
   (let ((files (filer-get-mark-files)))
     (when files
       (let ((dir (filer-get-directory not-current)))
@@ -950,6 +1106,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 				 (filer-get-directory)))))))
 
 (defun filer-create-archive ()
+  (filer-check-local)
   (let ((marks (filer-get-mark-files)))
     (when marks
       (multiple-value-bind (arc base)
@@ -982,6 +1139,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	   (car file)))))
 
 (defun filer-list-archive ()
+  (filer-check-local)
   (let ((file (filer-fetch-file t)))
     (when file
       (multiple-value-bind (result data)
@@ -1013,6 +1171,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		  (cdr (assoc 'list data)))))))))
 
 (defun filer-shell-execute ()
+  (filer-check-local)
   (let ((file (filer-get-current-file)))
     (when (or (null *filer-query-before-process*)
 	      (yes-or-no-p "~A~%を実行しますか?" file))
@@ -1020,6 +1179,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
       (shell-execute file (filer-get-directory)))))
 
 (defun filer-file-property ()
+  (filer-check-local)
   (let ((file (filer-fetch-file)))
     (when file
       (file-property file))))
@@ -1073,12 +1233,12 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	(add-history from '*filer-rename-regexp-from-history*)
 	(add-history to '*filer-rename-regexp-to-history*)
 	(let ((matches (mapcan #'(lambda (filename)
-				   (let* ((name (file-namestring (remove-trail-slash filename))))
+				   (let* ((name (filer-file-name-part (remove-trail-slash filename))))
 				     (when (string-matchp from name)
 				       (let ((r (string-replace-match name to)))
 					 (when (and r (string/= r ""))
 					   (list (cons filename
-						       (merge-pathnames r dir))))))))
+						       (filer-merge-pathnames r dir))))))))
 			       files)))
 	  (setq result (dialog-box
 			'(dialog 0 0 235 151
@@ -1092,7 +1252,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 			(list (cons 'list
 				    (mapcar #'(lambda (x)
 						(format nil "~A -> ~A"
-							(file-namestring (remove-trail-slash (car x)))
+							(filer-file-name-part (remove-trail-slash (car x)))
 							(let ((l (string/= dir (cdr x))))
 							  (if l (subseq (cdr x) l) (cdr x)))))
 					    matches)))
@@ -1120,20 +1280,29 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	   (unless files
 	     (return-from filer-rename nil)))
 	  (t
-	   (let ((new (filer-get-rename-file (file-namestring (namestring old)))))
+	   (let ((new (filer-read-name
+		       #'filer-get-rename-file
+		       (if (filer-remote-name-p old)
+			   (filer-file-name-part (remove-trail-slash old))
+			 (file-namestring (namestring old))))))
 	     (unless new
 	       (return-from filer-rename nil))
-	     (setq files (acons old (merge-pathnames new (filer-get-directory)) nil)))))
+	     (setq files (acons old (filer-merge-pathnames new (filer-get-directory)) nil)))))
     (filer-subscribe-to-reload (filer-get-directory))
     (mapc #'(lambda (x)
 	      (message "~A から ~A へリネーム..." (car x) (cdr x))
 	      (do-events)
-	      (rename-file (car x) (cdr x))
-	      (filer-subscribe-to-reload (directory-namestring (cdr x))))
+	      (if (filer-any-remote-p (car x) (cdr x))
+		  (progn
+		    (require "remote")
+		    (with-set-buffer
+		      (remote-filer-rename (car x) (cdr x))))
+		(rename-file (car x) (cdr x)))
+	      (filer-subscribe-to-reload (filer-directory-part (cdr x))))
 	  files)
     (when goto-new
       (filer-demand-reload)
-      (filer-goto-file (file-namestring (cdar files))))
+      (filer-goto-file (filer-file-name-part (cdar files))))
     (message "done.")
     t))
 
@@ -1144,6 +1313,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (filer-chdir (filer-get-directory t)))
 
 (defun filer-search ()
+  (filer-check-local)
   (multiple-value-bind (result data)
       (dialog-box '(dialog 0 0 251 73
 		    (:caption "ファイルの検索")
@@ -1214,6 +1384,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	  (filer-goto-file name 'next nil 'arg))))))
 
 (defun filer-create-shortcut-to-desktop ()
+  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when (and files
 	       (or (null *filer-query-before-process*)
@@ -1225,6 +1396,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
   (message "done."))
 
 (defun filer-create-shortcut ()
+  (filer-check-local t)
   (let ((dest (filer-get-directory t))
 	(files (filer-get-mark-files)))
     (when (and files
@@ -1257,6 +1429,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	  (filer-ok))))))
 
 (defun filer-load-file ()
+  (filer-check-local)
   (let ((files (or (filer-get-mark-files)
 		   (let ((f (filer-get-current-file)))
 		     (and f (list f))))))
@@ -1312,6 +1485,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	  (filer-sort x t))))))
 
 (defun filer-compare-file ()
+  (filer-check-local t)
   (let ((file1 (filer-fetch-file nil nil))
 	(file2 (filer-fetch-file nil t)))
     (unless (and file1 file2)
@@ -1320,6 +1494,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	    file1 file2 (compare-file file1 file2))))
 
 (defun filer-eject-media ()
+  (filer-check-local)
   (long-operation
     (eject-media (svref (filer-get-directory) 0))))
 
@@ -1329,7 +1504,9 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		     (and f (list f))))))
     (when files
       (mapc #'(lambda (file)
-		(unless (file-directory-p file)
+		(unless (if (filer-remote-name-p file)
+			     (filer-directory-name-p file)
+			   (file-directory-p file))
 		  (find-file file)
 		  (setq buffer-read-only t)
 		  (add-history file '*minibuffer-file-name-history*)))
@@ -1407,6 +1584,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		(ext (pathname-type dest))
 		(dir (filer-get-directory))
 		clsid)
+	    (filer-check-local)
 	    (when (and ext (not (string-equal ext "exe")))
 	      (setq clsid (read-registry (concat "." ext) nil :classes-root))
 	      (when clsid
@@ -1429,6 +1607,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	       :exec-directory dir))))))))
 
 (defun filer-grep ()
+  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when files
       (require "grepd")
@@ -1452,6 +1631,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		     files))))
 
 (defun filer-gresreg ()
+  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when files
       (require "gresregd")
@@ -1478,6 +1658,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 			files))))
 
 (defun filer-byte-compile ()
+  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when (and files
 	       (or (null *filer-query-before-process*)
@@ -1523,12 +1704,20 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
       (filer-cancel)
     (quit)))
 
+(defun filer-buffer-remote-directory ()
+  "リモートのファイルのバッファで、接続が残っていれば、そのディレクトリを返す。"
+  (let ((file (and (fboundp 'remote-buffer-remote-file-name)
+		   (remote-buffer-remote-file-name))))
+    (and file
+	 (*filer-remote-directory-available-p file)
+	 (*filer-remote-set-directory (filer-directory-part file) nil))))
+
 (defun open-filer ()
   (interactive)
   (multiple-value-bind (files result)
       (let ((omode (get-ime-mode)))
 	(unwind-protect
-	    (filer nil t nil t (not *filer-modal*))
+	    (filer (filer-buffer-remote-directory) t nil t (not *filer-modal*))
 	  (and *filer-modal* (toggle-ime omode))))
     (when result
       (filer-readin-1 files))))

@@ -744,7 +744,8 @@ filer_drop_target::query_drop (DWORD key, const POINTL &pt, DWORD *effect)
   int ohilite = fdt_hilited;
   fdt_hilited = -1;
 
-  if (fdt_accept && fdt_view && fdt_data && in_client_p (pt))
+  if (fdt_accept && fdt_view && fdt_data && in_client_p (pt)
+      && !FilerView::remote_directory_p (fdt_view->get_directory ()))
     {
       *effect = (key & MK_CONTROL
                  ? (key & MK_SHIFT ? DROPEFFECT_LINK : DROPEFFECT_COPY)
