@@ -82,3 +82,56 @@ set /p のプロンプトは標準出力に出る"
   => nil
   => t
   => 3)
+
+;;; 終了するときの確認
+
+(deftest process-query-on-exit-flag ()
+  "既定では確認する。終了したプロセスでは nil"
+  (let* ((buffer (create-new-buffer " *process-tests*"))
+	 (process (make-process "cmd.exe /k" :output buffer :show :hide)))
+    (unwind-protect
+	(list (process-query-on-exit-flag process)
+	      (set-process-query-on-exit-flag process nil)
+	      (process-query-on-exit-flag process)
+	      (progn (set-process-query-on-exit-flag process t)
+		(process-query-on-exit-flag process))
+	      (progn
+		(process-send-string process "exit\r\n")
+		(process-tests--wait #'(lambda () (not (eq (process-status process) :run))))
+		(process-query-on-exit-flag process)))
+      (process-tests--wait #'(lambda () (not (eq (process-status process) :run))) 1)
+      (delete-buffer buffer)))
+  => (t nil nil t nil))
+
+(deftest kill-xyzzy-query-subprocesses ()
+  "確認には動いているものの名前を出す。フラグが nil のものは確認しない"
+  (let* ((dir (append-trail-slash (make-temp-file-name "prq" nil nil t)))
+	 (script (concat dir "a.l"))
+	 (log (concat dir "dialog.txt")))
+    (flet ((run (flag)
+	     (delete-file log :if-does-not-exist :skip)
+	     (with-open-file (s script :direction :output :if-exists :supersede
+				:if-does-not-exist :create)
+	       ;; 確認に「いいえ」と答えたことになれば、終了せずに次に進む
+	       (format s "(let ((p (make-process \"cmd.exe /k\" :output (create-new-buffer \"*quit-test*\") :show :hide)))
+  (set-process-query-on-exit-flag p ~S)
+  (kill-xyzzy 3)
+  (set-process-query-on-exit-flag p nil)
+  (kill-xyzzy 4))~%" flag))
+	     (list (call-process (format nil "\"~A\" -config \"~A\" -q -l \"~A\""
+					 (merge-pathnames "xyzzy.exe" (si:system-root))
+					 (remove-trail-slash dir) script)
+				 :environ (list (cons "XYZZY_DIALOG_LOG" log))
+				 :show :minimize :wait t)
+		   (and (file-exist-p log)
+			(with-open-file (s log)
+			  (let ((text "") line)
+			    (while (setq line (read-line s nil))
+			      (setq text (concat text line)))
+			    (and (string-match "\\*quit-test\\*  (cmd.exe /k)" text) t)))))))
+      (unwind-protect
+	  (list (run t) (run nil))
+	(dolist (f (directory dir :absolute t :recursive t :file-only t))
+	  (delete-file f :if-access-denied :force))
+	(delete-directory dir))))
+  => ((4 t) (3 nil)))

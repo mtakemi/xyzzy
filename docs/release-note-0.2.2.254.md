@@ -97,6 +97,8 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 機能追加
 --------
 
+  * 終了時の「サブプロセスが走っています」の確認に、動いているプロセスの名前を表示するようにしました
+
   * HTTP / HTTPS のクライアントを追加しました
 
         (require "http")
@@ -126,6 +128,7 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   * 以下の関数と変数を追加しました
 
     * `start-dde-server`、`stop-dde-server`、`dde-server-running-p`
+    * `set-process-query-on-exit-flag`、`process-query-on-exit-flag`
     * `exclude-current-directory-from-program-search`
     * `set-buffer-display-file-name`、`get-buffer-display-file-name`
     * `*minibuffer-default-directory-function*`

@@ -2412,6 +2412,8 @@ static symbols ed[] =
   DEFUN3 (set-process-filter, 2, 0, 0),
   DEFUN3 (process-filter, 1, 0, 0),
   DEFUN3 (set-process-sentinel, 2, 0, 0),
+  DEFUN3 (set-process-query-on-exit-flag, 2, 0, 0),
+  DEFUN3 (process-query-on-exit-flag, 1, 0, 0),
   DEFUN3 (process-sentinel, 1, 0, 0),
   DEFUN3 (process-marker, 1, 0, 0),
   DEFUN3 (process-send-console-string, 2, 0, 0),

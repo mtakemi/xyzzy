@@ -45063,4 +45063,36 @@ xyzzyから起動したプログラムやバッチファイルにも引き継が
 <file>process.l</file>
 </chapter>
 
+<chapter>
+<title>set-process-query-on-exit-flag</title>
+<type>Function</type>
+<arguments>set-process-query-on-exit-flag PROCESS FLAG</arguments>
+<package>editor</package>
+<description>
+xyzzyを終了するときに、PROCESSが動いていれば確認するかどうかを指定します。
+
+  PROCESS : プロセスを指定します。
+  FLAG    : nilなら、確認せずに終了させます。nil以外なら確認します（既定）。
+
+FLAGを返します。プロセスがすでに終了していればnilを返します。
+</description>
+<seealso>process-query-on-exit-flag</seealso>
+<seealso>make-process</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>process-query-on-exit-flag</title>
+<type>Function</type>
+<arguments>process-query-on-exit-flag PROCESS</arguments>
+<package>editor</package>
+<description>
+xyzzyを終了するときに、PROCESSが動いていれば確認するならtを返します。
+</description>
+<seealso>set-process-query-on-exit-flag</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
 </book>

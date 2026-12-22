@@ -317,6 +317,7 @@ protected:
   CRITICAL_SECTION p_cri;
   int p_in_send_string;
   int p_pending;
+  int p_query_on_exit;  // xyzzy を終了するときに確認するか
 
   Process (Buffer *bp, lisp pl, lisp marker);
   virtual u_int read_process () = 0;
@@ -345,6 +346,7 @@ public:
   int incode_modified_p () const
     {return xprocess_incode (p_proc) != p_last_incode;}
   eol_code eolcode () const {return xprocess_eol_code (p_proc);}
+  int &query_on_exit () {return p_query_on_exit;}
   lisp &filter () {return p_filter;}
   /// <summary>疑似コンソールに出力された文字列を受け取る関数。</summary>
   lisp &console_filter () {return p_console_filter;}
@@ -414,7 +416,7 @@ Process::Process (Buffer *bp, lisp pl, lisp marker)
      : p_bufp (bp), p_proc (pl), p_filter (Qnil), p_console_filter (Qnil),
        p_sentinel (Qnil),
        p_marker (marker), p_input_stream (0), p_in_send_string (0),
-       p_pending (0)
+       p_pending (0), p_query_on_exit (1)
 {
   InitializeCriticalSection (&p_cri);
 }
@@ -1488,12 +1490,57 @@ buffer_has_process (const Buffer *bp)
   return 0;
 }
 
+// 終了時に確認するプロセスの一覧 (1 行に 1 つ) を作り、その数を返す
+static int
+list_query_processes (char *b, size_t size)
+{
+  const int max_lines = 10;
+  char *const be = b + size;
+  int n = 0;
+  *b = 0;
+  for (lisp p = xsymbol_value (Vprocess_list); consp (p); p = xcdr (p))
+    {
+      lisp process = xcar (p);
+      Process *pr = xprocess_data (process);
+      if (!pr || !pr->query_on_exit ())
+        continue;
+      if (n++ >= max_lines)
+        continue;
+
+      // 表示できる長さに切り詰める
+      const int max_chars = 60;
+      char name[max_chars * 2 + 32], command[max_chars * 2 + 1];
+      *name = *command = 0;
+      lisp buffer = xprocess_buffer (process);
+      if (bufferp (buffer) && xbuffer_bp (buffer))
+        {
+          lisp x = xbuffer_bp (buffer)->lbuffer_name;
+          w2s_display (name, xstring_contents (x),
+                       min (max_chars, int (xstring_length (x))));
+          int version = xbuffer_bp (buffer)->b_version;
+          if (version != 1)
+            sprintf (name + strlen (name), "<%d>", version);
+        }
+      lisp x = xprocess_command (process);
+      if (stringp (x))
+        w2s_display (command, xstring_contents (x),
+                     min (max_chars, int (xstring_length (x))));
+      if (size_t (be - b) > strlen (name) + strlen (command) + 16)
+        b += sprintf (b, *command ? "\n  %s  (%s)" : "\n  %s", name, command);
+    }
+  if (n > max_lines && be - b > 32)
+    sprintf (b, "\n  ... (%d)", n - max_lines);
+  return n;
+}
+
 int
 query_kill_subprocesses ()
 {
   if (!consp (xsymbol_value (Vprocess_list)))
     return 1;
-  if (!yes_or_no_p (Msubprocesses_are_running))
+  char list[1600];
+  if (list_query_processes (list, sizeof list)
+      && !format_yes_or_no_p (Msubprocesses_are_running, list))
     return 0;
   for (lisp p = xsymbol_value (Vprocess_list); consp (p); p = xcdr (p))
     if (xprocess_data (xcar (p)))
@@ -1677,6 +1724,31 @@ Fprocess_filter (lisp process)
   if (!pr)
     return Qnil;
   return pr->filter ();
+}
+
+/// <summary>xyzzy を終了するときに、PROCESS が動いていれば確認するかどうかを決める。</summary>
+/// <param name="process">プロセス。</param>
+/// <param name="flag">nil なら確認せずに終了させる。</param>
+/// <returns>FLAG。プロセスが終了していれば nil。</returns>
+lisp
+Fset_process_query_on_exit_flag (lisp process, lisp flag)
+{
+  check_process (process);
+  Process *pr = xprocess_data (process);
+  if (!pr)
+    return Qnil;
+  pr->query_on_exit () = flag != Qnil;
+  return flag;
+}
+
+/// <summary>xyzzy を終了するときに、PROCESS が動いていれば確認するなら t を返す。</summary>
+/// <param name="process">プロセス。</param>
+lisp
+Fprocess_query_on_exit_flag (lisp process)
+{
+  check_process (process);
+  Process *pr = xprocess_data (process);
+  return boole (pr && pr->query_on_exit ());
 }
 
 lisp

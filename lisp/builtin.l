@@ -1155,6 +1155,8 @@
 (si::defun-builtin set-process-filter (process filter))
 (si::defun-builtin process-filter (process))
 (si::defun-builtin set-process-sentinel (process sentinel))
+(si::defun-builtin set-process-query-on-exit-flag (process flag))
+(si::defun-builtin process-query-on-exit-flag (process))
 (si::defun-builtin process-sentinel (process))
 (si::defun-builtin process-eol-code (process))
 (si::defun-builtin process-marker (process))
