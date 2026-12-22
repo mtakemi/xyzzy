@@ -1,0 +1,50 @@
+;;; -*- Mode: Lisp; Encoding: utf-8 -*-
+;;;
+;;; reference/reference.xml に、公開しているビルトイン関数の項目があることの確認。
+
+;; *load-pathname* はロード中だけ有効なので、ここで覚えておく。
+(defvar *reference-tests-file*
+  (merge-pathnames "../reference/reference.xml"
+		   (directory-namestring *load-pathname*)))
+
+(defun reference-tests--titles ()
+  "reference.xml の <title> をキーにしたハッシュ表を返す"
+  (let ((titles (make-hash-table :test #'equal)))
+    (with-open-file (in *reference-tests-file* :encoding :binary)
+      (let (line)
+	(while (setq line (read-line in nil nil))
+	  (when (string-match "^<title>\\(.*\\)</title>" line)
+	    (let ((title (match-string 1)))
+	      (dolist (x '(("&lt;" . "<") ("&gt;" . ">") ("&amp;" . "&")))
+		(setq title (substitute-string title (car x) (cdr x))))
+	      (setf (gethash title titles) t))))))
+    titles))
+
+(defun reference-tests--undocumented (package)
+  "PACKAGE の公開ビルトイン関数のうち、項目がないものの名前を返す"
+  (let ((titles (reference-tests--titles))
+	(result nil))
+    (do-external-symbols (sym package)
+      (let ((name (symbol-name sym)))
+	(when (and (eq (symbol-package sym) (find-package package))
+		   (fboundp sym)
+		   (si:*builtin-function-p (symbol-function sym))
+		   ;; * で始まるものと |#(-reader| などは内部で使う関数
+		   (not (string-match "^[*]." name))
+		   (not (string-match "-reader$" name))
+		   (not (gethash name titles))
+		   (not (gethash (concat "si:" name) titles)))
+	  (push name result))))
+    (sort result #'string<)))
+
+(deftest reference-documents-lisp-builtins ()
+  (reference-tests--undocumented "lisp")
+  => nil)
+
+(deftest reference-documents-system-builtins ()
+  (reference-tests--undocumented "system")
+  => nil)
+
+(deftest reference-documents-editor-builtins ()
+  (reference-tests--undocumented "editor")
+  => nil)
