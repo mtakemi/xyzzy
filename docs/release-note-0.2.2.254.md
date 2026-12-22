@@ -80,6 +80,14 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
     安全な名前のファイルだけを指定すれば展開できます。
 
+  * シェル、`diff`、`ispell` などを、カレントディレクトリから起動しなくなりました
+
+    編集中のファイルのあるフォルダに同じ名前のプログラムが置いてあると、本物の代わりに起動していました。
+    xyzzy 自身が使うプログラムは、PATH などから探してフルパスで起動します。
+    カレントディレクトリにしかないときはエラーになるので、使う場合は `*diff-command-name*` などに場所も書いてください。
+
+    `#ifdef` を隠す機能では、フォルダにある .hide-if の内容を、初めて使うときに確認します。
+
   * `os-major-version` などが実際の Windows のバージョンを返すようになりました
 
     今までは Windows 10/11 でも Windows 8 の値を返していました。
@@ -118,6 +126,7 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   * 以下の関数と変数を追加しました
 
     * `start-dde-server`、`stop-dde-server`、`dde-server-running-p`
+    * `exclude-current-directory-from-program-search`
     * `set-buffer-display-file-name`、`get-buffer-display-file-name`
     * `*minibuffer-default-directory-function*`
     * `si:unicode-file-information`、`si:unicode-create-directory`、`si:unicode-move-file`、`si:shift-jis-string-p`
@@ -174,6 +183,15 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     リモートからコピーしたファイルも同じですが、ファイル自体は正しい名前で保存されています。
 
   * リモートのファイル名に「ゔ」(ひらがな) が含まれていると開けません
+
+  * 自分で入力したコマンドや追加した Lisp が、名前だけで起動したプログラムは、カレントディレクトリからも探します
+
+    Windows の仕様です。他人から受け取ったフォルダを扱うときは、.xyzzy に以下を書くと防げます。
+
+        (exclude-current-directory-from-program-search)
+
+    この設定は、xyzzy から起動したバッチファイルなどにも引き継がれます。
+    カレントディレクトリのプログラムは、`.\foo` のように場所を書けば実行できます。
 
   * <https://github.com/xyzzy-022/xyzzy/issues?labels=bug&state=open>
 

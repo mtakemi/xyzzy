@@ -45031,4 +45031,36 @@ FROMとTOにはShift_JISで表せない文字を使えます。
 <file>builtin.l</file>
 </chapter>
 
+<chapter>
+<title>exclude-current-directory-from-program-search</title>
+<type>Function</type>
+<arguments>exclude-current-directory-from-program-search &amp;optional EXCLUDE</arguments>
+<package>editor</package>
+<description>
+名前だけを指定して外部プログラムを起動したときに、カレントディレクトリから
+探さないようにします。
+
+  EXCLUDE : nilを指定すると、元に戻します（既定はt）。
+
+Windowsは、名前だけのプログラムをPATHより先にカレントディレクトリから探すので、
+編集中のファイルのあるフォルダに同じ名前のプログラムが置いてあると、それを起動
+してしまいます。他人から受け取ったフォルダを扱うときは、.xyzzyに書いておくと
+安全です。
+
+xyzzyから起動したプログラムやバッチファイルにも引き継がれるので、カレント
+ディレクトリのバッチファイルなどを名前だけで呼んでいると動かなくなります。
+.\foo のように場所を書けば実行できます。
+
+シェル、diff、ispell など、xyzzy自身が使うプログラムは、この設定に関係なく、
+カレントディレクトリからは起動しません。
+
+使用例：
+  (exclude-current-directory-from-program-search)
+</description>
+<seealso>execute-shell-command</seealso>
+<seealso>call-process</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
 </book>

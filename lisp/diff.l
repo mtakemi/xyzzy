@@ -291,7 +291,7 @@
 	  (setq buffer (create-new-buffer "*diff*"))
 	  (save-window-excursion
 	    (execute-shell-command (format nil "~A ~A \"~A\" \"~A\""
-					   *diff-command-name*
+					   (resolve-command *diff-command-name* t)
 					   *diff-command-option*
 					   old-file new-file)
 				   nil buffer))

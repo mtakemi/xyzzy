@@ -42,13 +42,25 @@
 	    (return)))
 	(setq end beg)))))
 
+;; 使ってよいと確認したオプション
+(defvar *hide-ifdef-confirmed-options* nil)
+
 (defun hide-ifdef-read-option ()
   (when (file-exist-p *hide-ifdef-opt-file*)
     (erase-buffer (selected-buffer))
     (insert-file-contents *hide-ifdef-opt-file*)
     (goto-char (point-min))
     (replace-buffer "\n" " ")
-    (buffer-substring (point-min) (point-max))))
+    (let ((opt (buffer-substring (point-min) (point-max))))
+      ;; 受け取ったフォルダにあるファイルかもしれず、中身はシェルに渡すので、
+      ;; 初めて使う内容なら確かめる
+      (unless (or (string-match "^[ \t]*$" opt)
+		  (member opt *hide-ifdef-confirmed-options* :test #'string=))
+	(unless (yes-or-no-p "~A のオプションを使って実行しますか?~%~%~A"
+			     (merge-pathnames *hide-ifdef-opt-file*) opt)
+	  (quit))
+	(push opt *hide-ifdef-confirmed-options*))
+      opt)))
 
 (defun hide-ifdef-run-cpp (obuffer)
   (let ((buffer (selected-buffer))
@@ -66,12 +78,12 @@
 	  (let ((opt (hide-ifdef-read-option)))
 	    (set-buffer obuffer)
 	    (unless (zerop (execute-shell-command
-			    (concat *hide-ifdef-cpp* " "
+			    (concat (resolve-command *hide-ifdef-cpp* t) " "
 				    *hide-ifdef-cpp-flags* " "
 				    opt " "
 				    (file-namestring temp)
 				    (if *hide-ifdef-use-grep*
-					" | egrep \"^!!!\""))
+					(concat " | " (resolve-command "egrep") " \"^!!!\"")))
 			    nil buffer))
 	      (error "~A" (if (save-excursion
 				(set-buffer buffer)

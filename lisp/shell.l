@@ -47,7 +47,7 @@
 	 (return-from shell t)))
   (goto-char (point-max))
   (shell-mode)
-  (make-process *eshell* :output (selected-buffer)))
+  (make-process (resolve-command *eshell*) :output (selected-buffer)))
 
 ;;;
 ;;; This code is loosely based on version 0.1 by Yutaka Oiwa <oiwa@is.s.u-tokyo.ac.jp>.

@@ -13,7 +13,8 @@
 	  filter-buffer filter-region execute-subprocess kill-subprocess
 	  command-output-mode *command-output-mode-hook*
 	  command-output-send-input command-output-alternate-send-input
-	  process-send-y process-send-n execute-region))
+	  process-send-y process-send-n execute-region
+	  exclude-current-directory-from-program-search))
 
 (let ((shell (if (featurep :windows-nt) "cmd.exe" "command.com")))
   (defvar *shell* shell)
@@ -25,6 +26,72 @@
     ("powershell.exe" . "-NoExit -Command \"cd '~A'\"")
     ))
 
+;;; 外部プログラムの場所
+;;;
+;;; 名前だけで起動すると、Windows は PATH より先にカレントディレクトリ (編集中の
+;;; ファイルのあるフォルダ) を探すので、そこに置かれた同じ名前のプログラムが動く。
+;;; xyzzy が自分で使うプログラム (シェルや diff など) は、カレントディレクトリを
+;;; 除いて探し、フルパスで起動する。
+
+(defvar *program-extensions* '(".exe" ".com" ".bat" ".cmd"))
+
+(defun program-search-directories ()
+  "プログラムを探すフォルダを返す。PATH の相対パス (. など) は含めない。"
+  (append (list (si:system-root) (get-system-directory) (get-windows-directory))
+	  (remove-if-not #'(lambda (dir)
+			     (string-match "^\\([A-Za-z]:[\\/]\\|[\\/][\\/]\\)" dir))
+			 (mapcar #'(lambda (dir) (string-trim " \"" dir))
+				 (split-string (or (si:getenv "PATH") "") #\;)))))
+
+(defun find-program-in (name dirs)
+  (let ((names (if (member (concat "." (or (pathname-type name) "")) *program-extensions*
+			   :test #'string-equal)
+		   (list name)
+		 (mapcar #'(lambda (ext) (concat name ext)) *program-extensions*))))
+    (dolist (dir dirs nil)
+      (dolist (n names)
+	(let ((file (ignore-errors (merge-pathnames n (append-trail-slash dir)))))
+	  (when (and file (file-exist-p file) (not (file-directory-p file)))
+	    (return-from find-program-in file)))))))
+
+(defun find-program (name)
+  "プログラム NAME (拡張子は省ける) のフルパスを返す。カレントディレクトリは
+探さない。なければ nil。"
+  (find-program-in name (program-search-directories)))
+
+(defun cmd-shell-p ()
+  (and (string-matchp "\\(^\\|[\\/]\\)cmd\\(\\.exe\\)?$" *shell*) t))
+
+(defun resolve-command (command &optional shell)
+  "コマンドライン COMMAND の最初のプログラムが名前だけなら、フルパスにして返す。
+場所が書いてあるときや、見つからないとき (シェルの内部コマンドなど) は変えない。
+カレントディレクトリにしかなければ、エラーにする。
+SHELL が non-nil なら、*shell* に渡すコマンドラインの先頭に使う。"
+  (if (not (string-match "^[ \t]*\\([^] \t\"\\/:|&<>^()@%*?[]+\\)\\([ \t|&<>].*\\)?$" command))
+      command
+    (let* ((name (match-string 1))
+	   (rest (or (match-string 2) ""))
+	   (file (find-program name)))
+      (cond (file
+	     (setq file (map-slash-to-backslash file))
+	     (if (string-match "[ &^()%=,;]" file)
+		 ;; cmd.exe は、/c の直後が " だと、最初と最後の " を取り除く
+		 (concat (if (and shell (cmd-shell-p)) "@" "") "\"" file "\"" rest)
+	       (concat file rest)))
+	    ((find-program-in name (list (default-directory)))
+	     (error "~A は PATH になく、~A にだけあるので実行しません。~%使うなら、場所も指定してください"
+		    name (default-directory)))
+	    (t command)))))
+
+(defun exclude-current-directory-from-program-search (&optional (exclude t))
+  "名前だけで起動したプログラムを、カレントディレクトリから探さないようにする。
+他人から受け取ったフォルダを扱うときのために、.xyzzy に
+  (exclude-current-directory-from-program-search)
+と書いておく。xyzzy から起動したプログラムやバッチファイルにも引き継がれる
+(.\\foo のように場所を書けば実行できる)。EXCLUDE が nil なら元に戻す。"
+  (si:putenv "NoDefaultCurrentDirectoryInExePath" (if exclude "1" nil))
+  exclude)
+
 (defvar *launch-app-directory* nil)
 
 (defun launch-application (app)
@@ -34,11 +101,12 @@
 
 (defun run-console ()
   (interactive)
-  (launch-application (or *eshell* *shell*)))
+  (launch-application (resolve-command (or *eshell* *shell*))))
 
 (defun run-admin-console ()
   (interactive)
-  (let ((path (si:search-path (or *eshell* *shell*) nil ".exe")))
+  (let ((path (or (find-program (or *eshell* *shell*))
+		  (si:search-path (or *eshell* *shell*) nil ".exe"))))
     (unless path
       (error "shellが見つかりません: ~A" (or *eshell* *shell*)))
     (let* ((exec-dir (map-slash-to-backslash (default-directory)))
@@ -61,7 +129,7 @@
 			    (merge-pathnames "xyzzyenv.exe" (si:system-root))))
 			  sdir *shell* *shell-command-option* cmd)
 		  (si:system-root))))))
-  (values (format nil "~A ~A ~A" *shell* *shell-command-option* cmd)
+  (values (format nil "~A ~A ~A" (resolve-command *shell*) *shell-command-option* cmd)
 	  (if (pathname-host dir)
 	      (get-windows-directory)
 	    dir)))
