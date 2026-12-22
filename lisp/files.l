@@ -495,6 +495,19 @@ lisp/complete.l の do-completion-internal が、ファイル名の補完を 拡
        (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]*\\(:\\|$\\)" string)
        t))
 
+(defun remote-file-name-p (string)
+  "STRING がリモートの名前 (/ssh:HOST: など) なら t を返す。lisp/remote.l は読み込まない。"
+  (and (stringp string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]+:" string)
+       t))
+
+(defun remote-minibuffer-directory (string)
+  "ミニバッファに入力したリモートの名前 STRING がディレクトリなら、ファイラーに
+渡す名前を返す。まだ接続していなければ接続する。lisp/minibuf.l の
+minibuffer-exit-check が使う。"
+  (require "remote")
+  (remote-filer-minibuffer-directory string))
+
 (defun remote-directory-name-p (string)
   "STRING がリモートのディレクトリの名前 (パスが空か / で終わる) なら t を返す。
 lisp/minibuf.l の minibuffer-exit-check が使う。"

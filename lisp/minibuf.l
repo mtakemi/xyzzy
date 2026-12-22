@@ -238,6 +238,28 @@
   (interactive "*")
   (minibuffer-complete t))
 
+(defun minibuffer-select-in-filer (dir type)
+  "ファイラーで DIR のファイルを選ばせ、それを入力してミニバッファを終わる。
+選ばなければミニバッファも中止する。"
+  (toggle-ime nil)
+  (multiple-value-bind (files result)
+      (filer dir (eq type :file-name-list)
+	     (minibuffer-dialog-title))
+    (unless result
+      (quit-recursive-edit t))
+    (delete-region (point-min) (point-max))
+    (cond ((stringp files)
+	   ;; リモートの名前に namestring を使うと、ローカルのパスになってしまう
+	   (unless (filer-remote-name-p files)
+	     (setq files (namestring files)))
+	   (insert files))
+	  ((consp files)
+	   (insert (car files))
+	   (let ((*minibuffer-enable-add-to-menu* nil))
+	     (dolist (x (cdr files))
+	       (minibuffer-add-history nil x)))))
+    (exit-recursive-edit files)))
+
 (defun minibuffer-exit-check ()
   (let ((type (minibuffer-completion-type)))
     (case type
@@ -251,8 +273,16 @@
 	 t))
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
-	 ;; リモートのディレクトリ (/ssh:HOST:PATH/) は、ローカルのディレクトリで
-	 ;; ファイラを開く代わりに、補完の一覧を表示する (lisp/remote.l)
+	 ;; リモートのディレクトリなら、ローカルと同じようにファイラーで選ばせる
+	 ;; (lisp/remote.l)
+	 (when (and (eq type :file-name-list)
+		    (remote-file-name-p contents))
+	   (let ((dir (remote-minibuffer-directory contents)))
+	     (when dir
+	       (minibuffer-select-in-filer dir type))
+	     (return-from minibuffer-exit-check t)))
+	 ;; write-file など、リモートの名前に対応していないコマンドでは、補完の一覧を
+	 ;; 表示する (lisp/remote.l)
 	 (when (and (not (eq type :directory-name))
 		    (remote-directory-name-p contents))
 	   (completion-message
@@ -273,23 +303,7 @@
 		  (exit-recursive-edit)))
 	   (if (or (file-directory-p file)
 		   (wild-pathname-p file))
-	       (progn
-		 (toggle-ime nil)
-		 (multiple-value-bind (files result)
-		     (filer file (eq type :file-name-list)
-			    (minibuffer-dialog-title))
-		   (unless result
-		     (quit-recursive-edit t))
-		   (delete-region (point-min) (point-max))
-		   (cond ((stringp files)
-			  (setq files (namestring files))
-			  (insert files))
-			 ((consp files)
-			  (insert (car files))
-			  (let ((*minibuffer-enable-add-to-menu* nil))
-			    (dolist (x (cdr files))
-			      (minibuffer-add-history nil x)))))
-		   (exit-recursive-edit files)))
+	       (minibuffer-select-in-filer file type)
 	     t))))
       (:integer
        (if (ignore-errors (parse-integer (buffer-substring (point-min) (point-max))
