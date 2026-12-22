@@ -143,6 +143,58 @@
 	    "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"))
   => (:http-error :http-error :http-error))
 
+(deftest http-parse-url-rejects-control-characters ()
+  "URL の改行や空白で、リクエストに余分な行を差し込めない"
+  (mapcar #'(lambda (url)
+	      (handler-case (progn (ed::http-parse-url url) :ok)
+		(error () :error)))
+	  (list "http://h/a\r\nX-Evil: 1" "http://h/a b" "http://h\n/" (format nil "http://h/~A" (code-char 127))
+		"http://h/日本"))
+  => (:error :error :error :error :ok))
+
+(deftest http-request-rejects-bad-method ()
+  (http-request "GET /x HTTP/1.1\r\nX-A: 1\r\n" "http://127.0.0.1:1/")
+  !! error)
+
+(deftest http-response-size-limit ()
+  "本文 (展開したあとも) とヘッダーの大きさに上限がある"
+  (let ((*http-max-response-size* 5)
+	(gz (http-tests--bytes #x1f #x8b #x08 #x00 #x00 #x00 #x00 #x00 #x00 #xff #xcb #x48 #xcd #xc9
+			       #xc9 #xe7 #x02 #x00 #x20 #x30 #x3a #x36 #x06 #x00 #x00 #x00)))
+    (declare (special *http-max-response-size*))
+    (flet ((try (text)
+	     (handler-case (http-response-body (http-tests--response text))
+	       (error () :error))))
+      (values
+       (list (try "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+	     (try "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nhello!")
+	     (try "HTTP/1.1 200 OK\r\n\r\nhello!")
+	     (try "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n3\r\ndef\r\n0\r\n\r\n")
+	     (try "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-3\r\n0\r\n\r\n"))
+       ;; 展開すると 6 バイト
+       (let ((response (concat "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n" gz)))
+	 (setq *http-max-response-size* nil)
+	 (list (length (try response))
+	       (progn (setq *http-max-response-size* 6)
+		 ;; 圧縮したままの 26 バイトが上限を超える
+		 (try response))
+	       (handler-case (si:inflate-stream gz nil 5) (error () :error))
+	       (si:inflate-stream gz nil 6)))
+       (progn
+	 (setq *http-max-response-size* nil)
+	 (list (try (concat "HTTP/1.1 200 OK\r\nX: " (make-sequence 'string 70000 :initial-element #\a) "\r\n\r\n"))
+	       (try (format nil "HTTP/1.1 200 OK\r\n~{~A~}\r\n"
+			    (make-list 1001 :initial-element "X: 1\r\n"))))))))
+  => ("hello" :error :error :error :error)
+  => (6 :error :error "hello\n")
+  => (:error :error))
+
+(deftest http-same-site-p ()
+  "リダイレクト先のポートが違えば、認証の情報を送らない"
+  (mapcar #'(lambda (next) (ed::http-same-site-p "http://h/a" next))
+	  '("http://h/b" "https://h/b" "http://h:8080/b" "http://other/b" "https://h:8443/b"))
+  => (t t nil nil nil))
+
 ;;; 送受信 (127.0.0.1 の待ち受けにタイマーで応答する)
 
 (defvar *http-tests-requests* nil

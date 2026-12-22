@@ -97,8 +97,12 @@ public:
 };
 
 lisp
-Fsi_inflate_stream (lisp input, lisp output)
+Fsi_inflate_stream (lisp input, lisp output, lisp lmax)
 {
+  // 展開後の大きさの上限 (小さいデータから巨大な出力を作られるのを防ぐ)
+  double max_bytes = lmax && lmax != Qnil ? coerce_to_double_float (lmax) : -1;
+  double total = 0;
+
   z_inflate_stream z;
   u_char ibuf[ZBUFSIZE];
   u_char obuf[ZBUFSIZE];
@@ -132,12 +136,17 @@ Fsi_inflate_stream (lisp input, lisp output)
 
       if (!z.avail_out)
         {
+          total += sizeof obuf;
+          if (max_bytes >= 0 && total > max_bytes)
+            FEsimple_error (Egzip_data_too_long);
           write_bytes (os, obuf, sizeof obuf);
           z.next_out = obuf;
           z.avail_out = sizeof obuf;
         }
     }
 
+  if (max_bytes >= 0 && total + (sizeof obuf - z.avail_out) > max_bytes)
+    FEsimple_error (Egzip_data_too_long);
   write_bytes (os, obuf, sizeof obuf - z.avail_out);
   os->flush (1);
   return os.result ();

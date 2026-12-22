@@ -17515,7 +17515,7 @@ Lisp のオブジェクト OBJECT 自身のアドレスを整数で返します�
 <chapter>
 <title>si:inflate-stream</title>
 <type>Function</type>
-<arguments>inflate-stream INPUT-STRING-OR-STREAM &amp;optional OUTPUT-STREAM</arguments>
+<arguments>inflate-stream INPUT-STRING-OR-STREAM &amp;optional OUTPUT-STREAM MAX-LENGTH</arguments>
 <package>system</package>
 <description>
 gzip 形式のデータを展開します。
@@ -17524,6 +17524,9 @@ gzip 形式のデータを展開します。
                            読むので、ファイルなら :encoding :binary で開きます。
   OUTPUT-STREAM          : 出力ストリームです。省略すると、結果を文字列 (1 文字が
                            1 バイト) で返します。
+
+  MAX-LENGTH             : 展開後の最大のバイト数です。超えるとエラーになります。
+                           省略するかnilなら無制限です。
 
 データが壊れていればエラーになります。
 </description>

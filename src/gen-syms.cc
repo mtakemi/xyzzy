@@ -1067,7 +1067,7 @@ static symbols sys[] =
   /* listen.cc */
   SI_DEFVAR2 (*accept-kill-xyzzy*),
 
-  SI_DEFUN3 (inflate-stream, 1, 1, 0),
+  SI_DEFUN3 (inflate-stream, 1, 2, 0),
   //SI_DEFUN3 (deflate-stream, 1, 2, 0),
 };
 

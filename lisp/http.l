@@ -40,7 +40,8 @@
 	  http-response-headers http-response-body http-response-url
 	  http-response-header http-form-encode http-url-encode
 	  http-error http-error-response
-	  *http-user-agent* *http-timeout* *http-max-redirects*))
+	  *http-user-agent* *http-timeout* *http-max-redirects*
+	  *http-max-response-size*))
 
 (defvar *http-user-agent* "xyzzy-http/1.0"
   "リクエストの User-Agent ヘッダー。")
@@ -50,6 +51,14 @@
 
 (defvar *http-max-redirects* 5
   "リダイレクトをたどる回数の既定値。")
+
+(defvar *http-max-response-size* (* 100 1024 1024)
+  "受け取る本文の最大のバイト数 (展開したあとも)。超えたら http-error にする。
+nil なら無制限。")
+
+;; ステータス行、ヘッダー、chunked の長さの 1 行の最大の長さと、ヘッダーの最大の行数
+(defconstant *http-max-line-length* 65536)
+(defconstant *http-max-header-lines* 1000)
 
 (defstruct http-response
   status					; 200 など
@@ -77,6 +86,9 @@
 
 (defun http-parse-url (url)
   "URL を (SCHEME HOST PORT PATH) に分ける。PATH はクエリを含み、#以降は除く。"
+  ;; 改行などがあると、リクエストに余分な行を差し込める
+  (when (find-if #'(lambda (c) (or (< (char-code c) 33) (= (char-code c) 127))) url)
+    (error "URL に空白や改行を含めることはできません: ~S" url))
   (unless (string-match "^\\([A-Za-z][-+.A-Za-z0-9]*\\)://\\([^/?#]*\\)\\([^#]*\\)" url)
     (error "URL の形式が正しくありません: ~A" url))
   (let ((scheme (string-downcase (match-string 1)))
@@ -219,13 +231,30 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 
 ;;; レスポンス
 
+(defun http-check-size (n)
+  (when (and *http-max-response-size* (> n *http-max-response-size*))
+    (error 'http-error :format-string "レスポンスが大きすぎます (~D バイトまで)"
+	   :format-arguments (list *http-max-response-size*))))
+
 (defun http-read-line (stream)
   "STREAM から 1 行 (LF まで、CR を除く) を読む。終わりなら nil。"
-  (let ((line (read-line stream nil nil)))
-    (and line (string-right-trim '(#\RET) line))))
+  (let ((n 0)
+	(c nil))
+    (let ((line (with-output-to-string (o)
+		  (loop
+		    (setq c (read-char stream nil nil))
+		    (when (or (null c) (char= c #\LFD))
+		      (return))
+		    (when (> (incf n) *http-max-line-length*)
+		      (error 'http-error :format-string "レスポンスのヘッダーが長すぎます"
+			     :format-arguments nil))
+		    (write-char c o)))))
+      (and (or c (plusp n))
+	   (string-right-trim '(#\RET) line)))))
 
 (defun http-read-bytes (stream n)
   "STREAM から N バイト読む。途中で終われば http-error。"
+  (http-check-size n)
   (let ((rest n)
 	(chunk (make-vector (min 65536 (max n 1)) :element-type 'character :fill-pointer 0)))
     (with-output-to-string (o)
@@ -242,14 +271,17 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 
 (defun http-read-to-end (stream)
   (with-output-to-string (o)
-    (let ((chunk (make-vector 65536 :element-type 'character :fill-pointer 0)))
+    (let ((total 0)
+	  (chunk (make-vector 65536 :element-type 'character :fill-pointer 0)))
       (loop
 	(setf (fill-pointer chunk) 0)
 	(unless (read-into chunk stream nil nil)
 	  (return))
+	(http-check-size (incf total (length chunk)))
 	(princ chunk o)))))
 
 (defun http-read-chunked (stream)
+  (let ((total 0))
   (with-output-to-string (o)
     (loop
       (let ((line (http-read-line stream)))
@@ -258,7 +290,7 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 		 :format-arguments nil))
 	(let ((size (parse-integer line :end (or (position #\; line) (length line))
 				   :radix 16 :junk-allowed t)))
-	  (unless size
+	  (unless (and size (>= size 0))
 	    (error 'http-error :format-string "chunked の長さが正しくありません: ~A"
 		   :format-arguments (list line)))
 	  (when (zerop size)
@@ -268,8 +300,9 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 		(when (or (null l) (zerop (length l)))
 		  (return))))
 	    (return))
+	  (http-check-size (incf total size))
 	  (princ (http-read-bytes stream size) o)
-	  (http-read-line stream))))))
+	  (http-read-line stream)))))))
 
 (defun http-read-status-and-headers (stream)
   "ステータス行とヘッダーを読み、ステータス・理由・ヘッダーを多値で返す。
@@ -281,8 +314,12 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 	       :format-arguments (list line)))
       (let ((status (parse-integer (match-string 1)))
 	    (reason (match-string 2))
-	    (headers nil))
+	    (headers nil)
+	    (lines 0))
 	(loop
+	  (when (> (incf lines) *http-max-header-lines*)
+	    (error 'http-error :format-string "レスポンスのヘッダーが多すぎます"
+		   :format-arguments nil))
 	  (let ((h (http-read-line stream)))
 	    (when (or (null h) (zerop (length h)))
 	      (return))
@@ -318,7 +355,7 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 	     (coding (header "content-encoding")))
 	(when (and coding (plusp (length bytes))
 		   (string-matchp "^[ \t]*\\(x-\\)?gzip[ \t]*$" coding))
-	  (setq bytes (si:inflate-stream bytes)))
+	  (setq bytes (si:inflate-stream bytes nil *http-max-response-size*)))
 	(make-http-response :status status :reason reason :headers headers
 			    :body (http-decode-body bytes (header "content-type")
 						    response-encoding))))))
@@ -348,6 +385,15 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 	;; レスポンスや本来のエラーを隠さない
 	(ignore-errors (close stream))))))
 
+(defun http-same-site-p (url next)
+  "URL から NEXT へのリダイレクトで、認証の情報を送ってよければ t を返す。ホストと
+ポートが同じか、同じホストの http から https (どちらも既定のポート) のとき。"
+  (multiple-value-bind (s1 h1 p1) (values-list (http-parse-url url))
+    (multiple-value-bind (s2 h2 p2) (values-list (http-parse-url next))
+      (and (string= h1 h2)
+	   (or (= p1 p2)
+	       (and (= p1 80) (= p2 443) (string= s1 "http") (string= s2 "https")))))))
+
 (defun http-request (method url &key headers body
 			    (request-encoding *encoding-utf8n*)
 			    (response-encoding :auto)
@@ -365,6 +411,8 @@ ERROR が non-nil なら、ステータスが 400 以上のときに http-error 
 			     body
 			   (http-string-to-bytes body request-encoding))))
 	(count 0))
+    (unless (string-match "^[A-Z]+$" method)
+      (error "メソッドの名前が正しくありません: ~S" method))
     (loop
       (let* ((response (http-request-1 method url headers bytes ssl-verify-mode
 				       response-encoding timeout))
@@ -372,16 +420,16 @@ ERROR が non-nil なら、ステータスが 400 以上のときに http-error 
 	     (location (http-response-header response "location")))
 	(cond ((and (member status '(301 302 303 307 308))
 		    location redirect (< count redirect))
-	       (let ((next (http-merge-url url location)))
+	       (let ((next (http-merge-url url (substitute-string location " " "%20"))))
 		 (when (and (string-matchp "^https:" url)
 			    (not (string-matchp "^https:" next)))
 		   (error 'http-error
 			  :format-string "https から https でない URL へはリダイレクトしません: ~A"
 			  :format-arguments (list next)))
-		 (unless (string= (second (http-parse-url url)) (second (http-parse-url next)))
+		 (unless (http-same-site-p url next)
 		   ;; ほかのホストには認証の情報を送らない
 		   (setq headers (remove-if #'(lambda (h)
-						(member (car h) '("Authorization" "Cookie")
+						(member (car h) '("Authorization" "Cookie" "Proxy-Authorization")
 							:test #'string-equal))
 					    headers)))
 		 (when (and (member status '(301 302 303))
