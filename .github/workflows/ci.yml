@@ -1,0 +1,53 @@
+# push / PR 前の確認 (CLAUDE.md の「ビルド・テスト」) と同じことを自動で行う。
+name: CI
+
+on:
+  push:
+    branches: [develop, master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reference:
+    name: Validate reference.xml
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
+      - run: xmllint --valid --noout reference/reference.xml
+
+  build-and-test:
+    name: Build and test (x64)
+    # Visual Studio 2026 (v145 ツールセット) が入っているイメージ
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      # テキストファイルは LF のまま取り出す (.gitattributes では指定していない)
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+        with:
+          # バージョンの表示に git describe を使う
+          fetch-depth: 0
+      - name: Build (Debug)
+        run: call build.bat Debug Build minimal x64 /warnaserror
+      # Release の exe だけがルートにコピーされるので、最後にビルドする
+      - name: Build (Release)
+        run: call build.bat Release Build minimal x64 /warnaserror
+      - name: Byte compile
+        run: call bytecompile.bat
+        timeout-minutes: 10
+      # ダイアログが出ると xyzzy が終了しないので、時間を区切る
+      - name: Test
+        run: call run-tests.bat -batch
+        timeout-minutes: 15
