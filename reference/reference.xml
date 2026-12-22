@@ -28430,6 +28430,11 @@ dde-initiate などのクライアントの機能は、登録しなくても使�
 stop-xyzzy-serverの逆です。複数のxyzzy-serverが立ち上がっている状態で
 xyzzycli.exe が実行された場合、最後にアクティブになったほうが選択され
 るようです。
+
+xyzzycli.exe から送られた式は、認証なしで評価します。そのため、xyzzy と
+同じユーザーで動いていて、整合性レベルが xyzzy 以上のプロセスから送られた
+ものだけを受け付けます (ほかのユーザーのプロセスや、低い整合性レベルで動く
+サンドボックスなどからは受け付けません)。
 </description>
 <seealso>stop-xyzzy-server</seealso>
 <section>システム</section>
