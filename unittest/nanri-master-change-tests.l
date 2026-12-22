@@ -1238,12 +1238,12 @@
 (deftest fix-typo-in-lisp/builtin--make-utf7-encoding ()
   "builtin.l の typo を修正: make-utf7-encoding"
   (get 'make-utf7-encoding 'si::builtin-function-argument #1='#:undefined)
-  => (editor::name editor::display-name &key :windows :imap4 :white :set-o :cjk))
+  => (editor::name editor::display-name &key :windows :imap4-mailbox-name :direct-encode-white :direct-encode-set-o :cjk))
 
 (deftest fix-typo-in-lisp/builtin--make-utf5-encoding ()
   "builtin.l の typo を修正: make-utf5-encoding"
   (get 'make-utf5-encoding 'si::builtin-function-argument #1='#:undefined)
-  => (editor::name editor::display-name &key :windows :imap4 :white :set-o :cjk))
+  => (editor::name editor::display-name &key :windows :cjk))
 
 (deftest fix-typo-in-lisp/builtin--parse-char-encoding-string ()
   "builtin.l の typo を修正: parse-char-encoding-string"
