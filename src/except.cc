@@ -84,6 +84,94 @@ void Win32Exception::throw_lisp_error ()
     }
 }
 
+#ifdef _M_X64
+/// <summary>
+/// 例外が起きたときの x64 のスタックの記録。ログを書く cleanup_exception は、
+/// 例外を捕まえて WinMain まで戻ったあとに呼ばれ、例外が起きたときのスタックを
+/// 上書きするので、se_handler の中で記録しておく。
+/// </summary>
+struct x64_stack_record
+{
+  enum {MAX_FRAMES = 64, DUMP_WORDS = 256};
+  struct {DWORD64 rip, rsp;} frames[MAX_FRAMES];
+  int nframes;
+  DWORD64 dump_rsp;
+  DWORD64 dump[DUMP_WORDS];
+  int ndump;
+};
+
+static x64_stack_record x64_stack;
+
+/// <summary>
+/// C の状態から 1 つ呼び出し元のフレームに戻す。戻せなければ 0 を返す。
+/// </summary>
+static int
+x64_unwind_frame (CONTEXT &c)
+{
+  __try
+    {
+      DWORD64 base;
+      RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry (c.Rip, &base, 0);
+      if (fn)
+        {
+          void *handler_data;
+          DWORD64 frame;
+          RtlVirtualUnwind (UNW_FLAG_NHANDLER, base, c.Rip, fn, &c,
+                            &handler_data, &frame, 0);
+        }
+      else
+        {
+          // 巻き戻しの情報がない関数 (末端の関数、不正なアドレスの呼び出し) は、
+          // 戻り先がスタックの先頭にある。
+          if (!readable_memory_p ((void *)c.Rsp, sizeof (DWORD64)))
+            return 0;
+          c.Rip = *(DWORD64 *)c.Rsp;
+          c.Rsp += sizeof (DWORD64);
+        }
+      return 1;
+    }
+  __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+      return 0;
+    }
+}
+
+/// <summary>
+/// 例外が起きたときの呼び出し履歴と、RSP からのスタックの内容を記録する。
+/// </summary>
+static void
+x64_record_stack (const CONTEXT &context)
+{
+  // スタックオーバーフローのときにも呼ばれるので、大きな変数は static にする。
+  static CONTEXT c;
+  c = context;
+
+  x64_stack.nframes = 0;
+  while (x64_stack.nframes < x64_stack_record::MAX_FRAMES)
+    {
+      x64_stack.frames[x64_stack.nframes].rip = c.Rip;
+      x64_stack.frames[x64_stack.nframes].rsp = c.Rsp;
+      x64_stack.nframes++;
+      DWORD64 rsp = c.Rsp;
+      if (!x64_unwind_frame (c) || !c.Rip || c.Rsp <= rsp)
+        break;
+    }
+
+  x64_stack.dump_rsp = context.Rsp;
+  for (x64_stack.ndump = 0; x64_stack.ndump < x64_stack_record::DUMP_WORDS;
+       x64_stack.ndump += 4)
+    {
+      SIZE_T nread;
+      if (!ReadProcessMemory (GetCurrentProcess (),
+                              (void *)(context.Rsp + x64_stack.ndump * sizeof (DWORD64)),
+                              &x64_stack.dump[x64_stack.ndump],
+                              sizeof (DWORD64) * 4, &nread)
+          || nread != sizeof (DWORD64) * 4)
+        break;
+    }
+}
+#endif /* _M_X64 */
+
 void __cdecl
 se_handler (u_int code, EXCEPTION_POINTERS *ep)
 {
@@ -97,6 +185,10 @@ se_handler (u_int code, EXCEPTION_POINTERS *ep)
         lisp_call_stack_buf[i].object = p->fn;
         i++;
       }
+
+#ifdef _M_X64
+  x64_record_stack (*ep->ContextRecord);
+#endif
 
 #ifdef DEBUG
   if (code == EXCEPTION_IN_PAGE_ERROR)
@@ -346,23 +438,37 @@ x64_print_registers (FILE *fp, const CONTEXT &c)
   putc ('\n', fp);
 }
 
-// x64 has no frame pointer chain to follow: dump the stack from RSP.
+/// <summary>
+/// 呼び出し履歴を、モジュールの先頭からのオフセットで出力する。
+/// </summary>
 static void
-x64_stack_dump (FILE *fp, const CONTEXT &c)
+x64_print_backtrace (FILE *fp)
+{
+  fprintf (fp, "Backtrace:\n");
+  for (int i = 0; i < x64_stack.nframes; i++)
+    {
+      DWORD64 rip = x64_stack.frames[i].rip;
+      fprintf (fp, "%2d: %016llx %016llx", i, x64_stack.frames[i].rsp, rip);
+
+      MEMORY_BASIC_INFORMATION bi;
+      char name[MAX_PATH];
+      if (VirtualQuery ((void *)rip, &bi, sizeof bi) && bi.AllocationBase
+          && get_module_base_name (HMODULE (bi.AllocationBase), name, sizeof name))
+        fprintf (fp, " %s+0x%llx", name, rip - DWORD64 (bi.AllocationBase));
+      putc ('\n', fp);
+    }
+  putc ('\n', fp);
+}
+
+static void
+x64_stack_dump (FILE *fp)
 {
   fprintf (fp, "Stack dump:\n");
-  DWORD64 rsp = c.Rsp;
-  for (int i = 0; i < 64; i++, rsp += sizeof (DWORD64) * 4)
-    {
-      DWORD64 buf[4];
-      SIZE_T nread;
-      if (!ReadProcessMemory (GetCurrentProcess (), (void *)rsp,
-                              buf, sizeof buf, &nread)
-          || nread != sizeof buf)
-        break;
-      fprintf (fp, "%016llx: %016llx %016llx %016llx %016llx\n",
-               rsp, buf[0], buf[1], buf[2], buf[3]);
-    }
+  for (int i = 0; i < x64_stack.ndump; i += 4)
+    fprintf (fp, "%016llx: %016llx %016llx %016llx %016llx\n",
+             x64_stack.dump_rsp + i * sizeof (DWORD64),
+             x64_stack.dump[i], x64_stack.dump[i + 1],
+             x64_stack.dump[i + 2], x64_stack.dump[i + 3]);
   fprintf (fp, "\n");
 }
 #endif /* _M_X64 */
@@ -502,7 +608,8 @@ cleanup_exception ()
       x86_stack_dump (fp, Win32Exception::c);
 #elif defined (_M_X64)
       x64_print_registers (fp, Win32Exception::c);
-      x64_stack_dump (fp, Win32Exception::c);
+      x64_print_backtrace (fp);
+      x64_stack_dump (fp);
 #else
 # error "not supported"
 #endif
