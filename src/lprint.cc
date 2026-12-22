@@ -3923,7 +3923,7 @@ Fmessage_box (lisp lmsg, lisp ltitle, lisp styles, lisp args)
   copy_crlf ((Char *)msg + 1,
              xstring_contents (lmsg),
              xstring_contents (lmsg) + xstring_length (lmsg));
-  w2s (msg, (Char *)msg + 1, l);
+  w2s_display (msg, (Char *)msg + 1, l);
 
   const char *title;
   if (!ltitle || ltitle == Qnil)
@@ -3985,7 +3985,7 @@ putmsg (wStream &stream, int msgboxp, int style, int beep)
 
   if (msgboxp)
     {
-      w2s ((char *)b, b + 1, l);
+      w2s_display ((char *)b, b + 1, l);
       app.status_window.clear ();
       return MsgBox (get_active_window (), (char *)b, TitleBarString, style, beep);
     }

@@ -2616,3 +2616,83 @@ Fsi_file_operation (lisp operation, lisp from_names, lisp to_names, lisp keys)
 
   return Qt;
 }
+
+// Shift_JIS で表せない名前のファイルを扱う関数 (lisp/remote.l が使う)。
+// ほかのファイルの関数は ANSI 版の API を使うので、このような名前を扱えない。
+
+static WCHAR *
+unicode_path (lisp path, WCHAR *b)
+{
+  check_string (path);
+  if (xstring_length (path) >= MAX_PATH)
+    file_error (Epath_name_too_long, path);
+  i2w (path, reinterpret_cast <ucs2_t *> (b));
+  for (; *b; b++)
+    if (*b == '/')
+      *b = '\\';
+  return b;
+}
+
+// (属性 サイズ 更新時刻) を返す。なければ nil
+lisp
+Fsi_unicode_file_information (lisp path)
+{
+  WCHAR w[MAX_PATH + 1];
+  unicode_path (path, w);
+  WIN32_FILE_ATTRIBUTE_DATA d;
+  if (!GetFileAttributesExW (w, GetFileExInfoStandard, &d))
+    {
+      int e = GetLastError ();
+      if (e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND)
+        return Qnil;
+      file_error (e, path);
+    }
+  lisp time = file_time_to_universal_time (d.ftLastWriteTime);
+  protect_gc gcpro (time);
+  lisp size = make_integer ((int64_t (d.nFileSizeHigh) << 32) | d.nFileSizeLow);
+  protect_gc gcpro2 (size);
+  return make_list (make_fixnum (d.dwFileAttributes), size, time, 0);
+}
+
+lisp
+Fsi_unicode_create_directory (lisp path)
+{
+  WCHAR w[MAX_PATH + 1];
+  WCHAR *e = unicode_path (path, w);
+  if (e > w && e[-1] == '\\')
+    e[-1] = 0;
+  if (!CreateDirectoryW (w, 0))
+    file_error (GetLastError (), path);
+  return Qt;
+}
+
+// overwrite が nil でなければ、書き込み禁止のファイルも置き換える
+lisp
+Fsi_unicode_move_file (lisp from, lisp to, lisp overwrite)
+{
+  WCHAR wfrom[MAX_PATH + 1], wto[MAX_PATH + 1];
+  unicode_path (from, wfrom);
+  unicode_path (to, wto);
+  DWORD flags = MOVEFILE_COPY_ALLOWED;
+  if (overwrite && overwrite != Qnil)
+    {
+      flags |= MOVEFILE_REPLACE_EXISTING;
+      DWORD attr = GetFileAttributesW (wto);
+      if (attr != INVALID_FILE_ATTRIBUTES && attr & FILE_ATTRIBUTE_READONLY)
+        SetFileAttributesW (wto, attr & ~FILE_ATTRIBUTE_READONLY);
+    }
+  if (!MoveFileExW (wfrom, wto, flags))
+    file_error (GetLastError (), to);
+  return Qt;
+}
+
+// Shift_JIS で表せる文字だけなら t を返す
+lisp
+Fsi_shift_jis_string_p (lisp string)
+{
+  check_string (string);
+  char *b = (char *)xmalloc (xstring_length (string) * 2 + 1);
+  int f = w2s_display (b, xstring_contents (string), xstring_length (string));
+  xfree (b);
+  return boole (f);
+}

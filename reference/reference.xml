@@ -44968,4 +44968,64 @@ non-nil ならば削除バッファとクリップボードを同期します。
 <file>filer.l</file>
 </chapter>
 
+<chapter>
+<title>si:shift-jis-string-p</title>
+<type>Function</type>
+<arguments>shift-jis-string-p STRING</arguments>
+<package>system</package>
+<description>
+STRINGの文字がすべてShift_JIS（CP932）で表せるならtを返します。
+ほかのファイルの関数では、Shift_JISで表せない文字を含む名前のファイルを扱えません。
+</description>
+<seealso>si:unicode-file-information</seealso>
+<section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-create-directory</title>
+<type>Function</type>
+<arguments>unicode-create-directory PATH</arguments>
+<package>system</package>
+<description>
+ディレクトリPATHを作成します。PATHにはShift_JISで表せない文字を使えます。
+PATHは絶対パスで指定します。すでにあるときはエラーになります。
+</description>
+<seealso>si:unicode-move-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-file-information</title>
+<type>Function</type>
+<arguments>unicode-file-information PATH</arguments>
+<package>system</package>
+<description>
+ファイルPATHの情報を、(属性 サイズ 更新時刻)のリストで返します。
+PATHがなければnilを返します。PATHにはShift_JISで表せない文字を使えます。
+更新時刻はuniversal-timeです。
+</description>
+<seealso>si:unicode-move-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-move-file</title>
+<type>Function</type>
+<arguments>unicode-move-file FROM TO &amp;optional OVERWRITE</arguments>
+<package>system</package>
+<description>
+ファイルFROMの名前をTOに変えます（別のドライブにも移動できます）。
+FROMとTOにはShift_JISで表せない文字を使えます。
+
+  OVERWRITE : nil      TOがすでにあるときはエラーになります。
+              nil以外  TOを置き換えます。書き込み禁止でも置き換えます。
+</description>
+<seealso>si:unicode-file-information</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
 </book>

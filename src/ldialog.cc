@@ -82,7 +82,8 @@ Dialog::send_ltext (int id, int msg, WPARAM wparam, lisp init, dlg_txtwidth *dt)
   if (stringp (init))
     {
       char *b = (char *)alloca (xstring_length (init) * 2 + 1);
-      char *be = w2s (b, init);
+      w2s_display (b, xstring_contents (init), xstring_length (init));
+      char *be = b + strlen (b);
       if (dt)
         {
           SIZE sz;
@@ -1705,9 +1706,9 @@ Dialog::~Dialog ()
 lisp
 Fdialog_box (lisp dialog, lisp init, lisp handlers)
 {
-  Dialog d (init);
   if (log_dialog ("dialog-box"))
     return Qnil;
+  Dialog d (init);
   d.create_dialog_template (dialog, handlers,
                             (DS_MODALFRAME | WS_POPUP | WS_VISIBLE
                              | WS_CAPTION | WS_SYSMENU),

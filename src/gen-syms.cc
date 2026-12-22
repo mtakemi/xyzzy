@@ -935,6 +935,10 @@ static symbols sys[] =
 #undef environ
   SI_DEFUN3 (environ, 0, 0, 0),
   SI_DEFUN3 (getenv, 1, 0, 0),
+  SI_DEFUN3 (unicode-file-information, 1, 0, 0),
+  SI_DEFUN3 (unicode-create-directory, 1, 0, 0),
+  SI_DEFUN3 (unicode-move-file, 2, 1, 0),
+  SI_DEFUN3 (shift-jis-string-p, 1, 0, 0),
   SI_DEFUN3 (putenv, 1, 1, 0),
   SI_DEFUN3 (getpid, 0, 0, 0),
   SI_DEFUN3 (delete-registry-tree, 0, 0, 0),
