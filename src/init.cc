@@ -950,6 +950,10 @@ WinMain (HINSTANCE hinst, HINSTANCE, LPSTR, int cmdshow)
           catch (nonlocal_jump &)
             {
               print_condition (nonlocal_jump::data ());
+              // 起動時に読み込む Lisp が失敗したことを、呼び出し元に知らせる
+              // (kill-xyzzy で終わるときは Qexit_this_level)
+              if (nonlocal_jump::data ()->type != Qexit_this_level)
+                app.exit_code = 1;
             }
 
           if (init_ok)

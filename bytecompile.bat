@@ -15,8 +15,13 @@ del /S /Q xyzzy.wxp >nul 2>&1
 set XYZZYHOME=%~dp0
 set XYZZYINIFILE=
 set XYZZYCONFIGPATH=
+rem Do not stop at dialogs: write their messages to this file instead.
+set "XYZZY_DIALOG_LOG=%TEMP%\xyzzy-bytecompile-%RANDOM%%RANDOM%.txt"
 "%~dp0xyzzy.exe" -q -trace -load misc/makelc.l -e "(makelc:makelc-and-exit t)"
-if not %ERRORLEVEL%==0 goto error
+set RESULT=%ERRORLEVEL%
+if exist "%XYZZY_DIALOG_LOG%" type "%XYZZY_DIALOG_LOG%"
+if exist "%XYZZY_DIALOG_LOG%" del "%XYZZY_DIALOG_LOG%"
+if not %RESULT%==0 goto error
 del /S /Q xyzzy.wxp 2> nul
 goto :eof
 

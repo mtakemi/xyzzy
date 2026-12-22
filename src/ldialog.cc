@@ -2,6 +2,7 @@
 #include "ed.h"
 #include "ldialog.h"
 #include "ColorDialog.h"
+#include "msgbox.h"
 #include "privctrl.h"
 
 dlgctrl *
@@ -1705,6 +1706,8 @@ lisp
 Fdialog_box (lisp dialog, lisp init, lisp handlers)
 {
   Dialog d (init);
+  if (log_dialog ("dialog-box"))
+    return Qnil;
   d.create_dialog_template (dialog, handlers,
                             (DS_MODALFRAME | WS_POPUP | WS_VISIBLE
                              | WS_CAPTION | WS_SYSMENU),

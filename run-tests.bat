@@ -36,9 +36,13 @@ goto collect_args
 
 :run_batch
 set "XYZZY_TEST_REPORT=%TEMP%\xyzzy-test-report-%RANDOM%%RANDOM%.txt"
+rem Do not stop at dialogs: write their messages to this file instead.
+set "XYZZY_DIALOG_LOG=%XYZZY_TEST_REPORT%.dialog"
 if exist "%XYZZY_TEST_REPORT%" del "%XYZZY_TEST_REPORT%"
 "%XYZZYHOME%\xyzzy.exe" -q -trace -l "%TESTDIR%\run-tests-helper.l" --batch %ARGS%
 set RESULT=%ERRORLEVEL%
+if exist "%XYZZY_DIALOG_LOG%" type "%XYZZY_DIALOG_LOG%"
+if exist "%XYZZY_DIALOG_LOG%" del "%XYZZY_DIALOG_LOG%"
 if not exist "%XYZZY_TEST_REPORT%" goto no_report
 type "%XYZZY_TEST_REPORT%"
 del "%XYZZY_TEST_REPORT%"

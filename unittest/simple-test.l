@@ -119,6 +119,9 @@
                                `(progn))
                            (multiple-value-list ,form)))
                  (error (error)
+                   (list :error error))
+                 ;; C-g などでテストの実行そのものが止まらないようにする
+                 (quit (error)
                    (list :error error)))
                ,(when output-stream-var
                   `(get-output-stream-string *output-capture-stream*))))))
@@ -134,7 +137,8 @@
                                   (list expn-1 (macroexpand '(+ 1 2)))))
                               (handler-case
                                   (list* :return (progn (multiple-value-list (+ 1 2))))
-                                (error (error) (list :error error)))
+                                (error (error) (list :error error))
+                                (quit (error) (list :error error)))
                               nil)))))
   (ASSERT (equal (make-test-thunk-form '(princ :hello) '*standard-output*)
                  `(lambda ()
@@ -147,7 +151,8 @@
                                   (list* :return
                                          (let ((*standard-output* *output-capture-stream*))
                                            (multiple-value-list (princ :hello))))
-                                (error (error) (list :error error)))
+                                (error (error) (list :error error))
+                                (quit (error) (list :error error)))
                               (get-output-stream-string *output-capture-stream*)))))))
 
 

@@ -57,6 +57,9 @@ public:
 };
 
 int MsgBox (HWND, const char *, const char *, UINT, int);
+// 環境変数 XYZZY_DIALOG_LOG がファイルを指していれば、ダイアログを出さずに
+// MSG をそこに追記して真を返す (操作する人がいない自動実行用)。
+int log_dialog (const char *msg);
 int MsgBoxEx (HWND, const char *, const char *, int, int, int, int,
               const char **, int, int, int);
 

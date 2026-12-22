@@ -56,6 +56,9 @@
                    (run-tests-from-command-line)
                  (error (c)
                    (batch-write-report (format nil "Error: ~A~%" (si:*condition-string c)))
+                   (batch-exit 2))
+                 (quit (c)
+                   (batch-write-report (format nil "Error: quit~%"))
                    (batch-exit 2)))
              (run-tests-from-command-line)))
           (t

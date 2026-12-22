@@ -304,10 +304,44 @@ XMessageBox::doit (HWND hwnd)
 }
 
 int
+log_dialog (const char *msg)
+{
+  char log[1024];
+  DWORD l = GetEnvironmentVariable ("XYZZY_DIALOG_LOG", log, sizeof log);
+  if (!l || l >= sizeof log)
+    return 0;
+  HANDLE h = CreateFile (log, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, 0,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if (h != INVALID_HANDLE_VALUE)
+    {
+      DWORD n;
+      WriteFile (h, "[dialog] ", 9, &n, 0);
+      WriteFile (h, msg, strlen (msg), &n, 0);
+      WriteFile (h, "\r\n", 2, &n, 0);
+      CloseHandle (h);
+    }
+  return 1;
+}
+
+int
 MsgBoxEx (HWND hwnd, const char *msg, const char *title,
           int type, int defbtn, int icon, int beep,
           const char **captions, int ncaptions, int crlf, int no_wrap)
 {
+  // 自動実行では、いちばん安全な答え (中止・いいえ・キャンセル) を選んだことにする
+  if (log_dialog (msg ? msg : ""))
+    switch (type)
+      {
+      case MB_OK:
+        return IDOK;
+      case MB_ABORTRETRYIGNORE:
+        return IDABORT;
+      case MB_YESNO:
+        return IDNO;
+      default:
+        return IDCANCEL;
+      }
+
   XMessageBox mb (app.hinst, msg ? msg : "", title ? title : "エラー", crlf, no_wrap);
   if (!captions)
     ncaptions = 0;
