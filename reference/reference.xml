@@ -7671,6 +7671,11 @@ C 言語などの if ... else if ... のようなものです。
 
 備考：
   SSL接続は xyzzy 0.2.2.248 から利用可能です。
+  xyzzy 0.2.2.254 から、使うプロトコルは TLS 1.2 と TLS 1.3 (OS が対応して
+  いれば) だけです。SSL 3.0、TLS 1.0、TLS 1.1 にしか対応していないサーバー
+  には接続できません。また :peer では、サーバ証明書が失効していないかも
+  確かめます (失効していれば socket-error。オフラインなどで確かめられない
+  ときは接続を続けます)。
 </description>
 <seealso>open-network-stream</seealso>
 <seealso>socket-stream-ssl-p</seealso>

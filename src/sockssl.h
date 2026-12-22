@@ -10,6 +10,9 @@
 #define _sockssl_h_
 
 #include <wincrypt.h>
+// SCH_CREDENTIALS (TLS 1.3 を使えるクレデンシャル) を使う。UNICODE_STRING が要る
+#define SCHANNEL_USE_BLACKLISTS
+#include <subauth.h>
 #include <schannel.h>
 #define SECURITY_WIN32
 #include <security.h>
@@ -163,7 +166,7 @@ protected:
 
   void init ();
   void dispose ();
-  void setup_credentials (DWORD protcols) const;
+  void setup_credentials (DWORD protocols) const;
   void perform_handshake ();
   bool handshake_loop (void *buf, int &len, SecBuffer *extra_data);
   void verify_certificate (const char *server_name, DWORD cert_flags);

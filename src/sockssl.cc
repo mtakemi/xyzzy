@@ -79,7 +79,8 @@ sockssl::handshake () const
 {
   sockssl *self = const_cast <sockssl *> (this);
   self->init ();
-  self->setup_credentials (SP_PROT_SSL3TLS1_X_CLIENTS);
+  // TLS 1.2 と 1.3 だけを使う (SSL 3.0、TLS 1.0 / 1.1 は使わない)
+  self->setup_credentials (SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT);
   self->perform_handshake ();
 }
 
@@ -143,18 +144,52 @@ sockssl::dispose ()
     }
 }
 
+/// <summary>
+/// クライアントのクレデンシャルを用意する。PROTOCOLS は使ってよいプロトコル
+/// (SP_PROT_*_CLIENT)。証明書は verify_certificate で自分で検証する
+/// (SCH_CRED_MANUAL_CRED_VALIDATION)。
+/// Windows 10 1809 以降は SCH_CREDENTIALS で、PROTOCOLS 以外を無効にする
+/// (TLS 1.3 は、OS が対応していれば使われる)。SCH_CREDENTIALS を使えない
+/// Windows では、SCHANNEL_CRED で TLS 1.3 を除いた PROTOCOLS を使う。
+/// </summary>
 void
-sockssl::setup_credentials (DWORD protcols) const
+sockssl::setup_credentials (DWORD protocols) const
 {
-  ss_schannel_cred->dwVersion = SCHANNEL_CRED_VERSION;
-  ss_schannel_cred->grbitEnabledProtocols = protcols;
-  ss_schannel_cred->dwFlags |=
-    SCH_CRED_MANUAL_CRED_VALIDATION
-    | SCH_CRED_IGNORE_NO_REVOCATION_CHECK
-    | SCH_CRED_IGNORE_REVOCATION_OFFLINE;
-
+  const DWORD all_clients = (SP_PROT_SSL2_CLIENT | SP_PROT_SSL3_CLIENT
+                             | SP_PROT_TLS1_0_CLIENT | SP_PROT_TLS1_1_CLIENT
+                             | SP_PROT_TLS1_2_CLIENT | SP_PROT_TLS1_3_CLIENT);
   TimeStamp expiry;
+
+  TLS_PARAMETERS tls_params;
+  memset (&tls_params, 0, sizeof tls_params);
+  tls_params.grbitDisabledProtocols = all_clients & ~protocols;
+
+  SCH_CREDENTIALS sch_cred;
+  memset (&sch_cred, 0, sizeof sch_cred);
+  sch_cred.dwVersion = SCH_CREDENTIALS_VERSION;
+  sch_cred.dwFlags = SCH_CRED_MANUAL_CRED_VALIDATION;
+  sch_cred.cTlsParameters = 1;
+  sch_cred.pTlsParameters = &tls_params;
+
   SECURITY_STATUS status = AcquireCredentialsHandle (
+    nullptr,
+    UNISP_NAME_A,
+    SECPKG_CRED_OUTBOUND,
+    nullptr,
+    &sch_cred,
+    nullptr,
+    nullptr,
+    ss_client_creds,
+    &expiry);
+  if (status == SEC_E_OK)
+    return;
+
+  // SCH_CREDENTIALS を使えない古い Windows
+  ss_schannel_cred->dwVersion = SCHANNEL_CRED_VERSION;
+  ss_schannel_cred->grbitEnabledProtocols = protocols & ~SP_PROT_TLS1_3_CLIENT;
+  ss_schannel_cred->dwFlags |= SCH_CRED_MANUAL_CRED_VALIDATION;
+
+  status = AcquireCredentialsHandle (
     nullptr,
     UNISP_NAME_A,
     SECPKG_CRED_OUTBOUND,
@@ -226,6 +261,13 @@ sockssl::perform_handshake ()
       decrypt_data (chunk, len);
       ss_recv_buf.free ();
     }
+
+  // ハンドシェイクの途中で相手が接続を閉じたら、ここでエラーにする
+  // (そのまま返すと、次の送受信が途中のコンテキストを使って
+  // 「指定されたハンドルが無効です」になっていた)
+  if (!ss_connected_p)
+    throw sock_error ("InitializeSecurityContext (connection closed during handshake)",
+                      SEC_E_INCOMPLETE_MESSAGE);
 }
 
 bool
@@ -403,15 +445,20 @@ sockssl::verify_certificate (const char *server_name, DWORD cert_flags)
   chain_para.RequestedUsage.Usage.cUsageIdentifier = 3;
   chain_para.RequestedUsage.Usage.rgpszUsageIdentifier = server_usages;
 
-  if (!CertGetCertificateChain (
+  // ルート以外の証明書の失効を確かめる。失効していればエラーにする。
+  // 確かめられないとき (オフライン、CRL / OCSP の配布点に届かないなど) は、
+  // ブラウザと同じく接続を続ける (下の CERT_CHAIN_POLICY_IGNORE_ALL_REV_UNKNOWN_FLAGS)
+  BOOL chain_ok = CertGetCertificateChain (
     nullptr,
     cert_context,
     nullptr,
     cert_context->hCertStore,
     &chain_para,
-    0,
+    CERT_CHAIN_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
     nullptr,
-    &chain_context))
+    &chain_context);
+  CertFreeCertificateContext (cert_context);
+  if (!chain_ok)
     {
       if (chain_context)
         CertFreeCertificateChain (chain_context);
@@ -434,6 +481,8 @@ sockssl::verify_certificate (const char *server_name, DWORD cert_flags)
   memset (&policy_para, 0, sizeof (policy_para));
   policy_para.cbSize = sizeof (policy_para);
   policy_para.pvExtraPolicyPara = &policy_https;
+  // 失効を確かめられなかったことだけは無視する (失効していればエラーのまま)
+  policy_para.dwFlags = CERT_CHAIN_POLICY_IGNORE_ALL_REV_UNKNOWN_FLAGS;
 
   memset (&policy_status, 0, sizeof (policy_status));
   policy_status.cbSize = sizeof (policy_status);
@@ -441,6 +490,21 @@ sockssl::verify_certificate (const char *server_name, DWORD cert_flags)
 
   BOOL verify_ok = CertVerifyCertificateChainPolicy (
     CERT_CHAIN_POLICY_SSL, chain_context, &policy_para, &policy_status);
+
+  // SSL のポリシーが上の dwFlags を見ずに、失効を確かめられなかったことを
+  // エラーにしたときは、失効の確認だけを外して検証し直す (ほかの検証、
+  // ホスト名や有効期限などの結果はそのまま使う)
+  if (verify_ok
+      && (policy_status.dwError == CRYPT_E_NO_REVOCATION_CHECK
+          || policy_status.dwError == CRYPT_E_REVOCATION_OFFLINE))
+    {
+      const DWORD ignore_revocation = 0x00000080; // SECURITY_FLAG_IGNORE_REVOCATION (wininet.h)
+      policy_https.fdwChecks |= ignore_revocation;
+      memset (&policy_status, 0, sizeof (policy_status));
+      policy_status.cbSize = sizeof (policy_status);
+      verify_ok = CertVerifyCertificateChainPolicy (
+        CERT_CHAIN_POLICY_SSL, chain_context, &policy_para, &policy_status);
+    }
 
   if (chain_context)
     CertFreeCertificateChain (chain_context);
