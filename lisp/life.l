@@ -20,6 +20,12 @@
 ;; file named COPYING.  Among other things, the copyright notice
 ;; and this notice must be preserved on all copies.
 
+;; ライセンスの全文は docs/COPYING.GNU-Emacs.txt にある。
+;;
+;; このファイルは GNU Emacs に入っているものから変更されている:
+;;   - xyzzy で動くように変更 (xyzzy 0.2.2.235 以前。xyzzy 0.2.2.235 に収録)
+;;   - 2026-12-21: 1 行目のモード行を追加 (xyzzy Project)
+
 (provide "life")
 
 (defconstant life-patterns

@@ -59,6 +59,10 @@
     file named COPYING.  Among other things, the copyright notice
     and this notice must be preserved on all copies.
 
+ライセンスの全文は [docs/COPYING.GNU-Emacs.txt](docs/COPYING.GNU-Emacs.txt) にあります
+(配布物では、このファイルと同じフォルダの `COPYING.GNU-Emacs.txt`)。
+このファイルは単独の Lisp のプログラムで、xyzzy 本体には含まれません。
+
 ----
 
 ### src/endian.h
