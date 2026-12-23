@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -23,6 +23,11 @@
   (define-key *shell-mode-map* #\C-j 'shell-alternate-send-input)
   (define-key *shell-mode-map* '(#\C-c #\C-c) 'shell-send-interrupt))
 
+(defun shell-remote-p ()
+  "リモートのシェル (lisp/remote.l) のバッファなら t を返す。"
+  (and (fboundp 'remote-shell-buffer-p)
+       (remote-shell-buffer-p (selected-buffer))))
+
 (defun shell-mode ()
   (setq mode-name "Shell")
   (setq buffer-mode 'shell-mode)
@@ -31,7 +36,9 @@
   (setq auto-save nil)
   (setq kept-undo-information nil)
   (set-buffer-fold-width 80)
-  (cond ((string-matchp *eshell* "command.com$")
+  (cond ((shell-remote-p)
+	 (setq *shell-ret* "\n" *shell-echo* nil))
+	((string-matchp *eshell* "command.com$")
 	 (setq *shell-ret* "\r" *shell-echo* t))
 	((string-matchp *eshell* "cmd.exe$")
 	 (setq *shell-ret* "\n" *shell-echo* t))
@@ -39,12 +46,22 @@
 	 (setq *shell-ret* "\n" *shell-echo* nil)))
   (run-hooks '*shell-mode-hook*))
 
-(defun shell ()
-  (interactive)
-  (set-buffer (get-buffer-create "*Shell*"))
-  (let ((proc (buffer-process (selected-buffer))))
-    (and proc (eq (process-status proc) ':run)
-	 (return-from shell t)))
+(defun shell (&optional local)
+  "シェルのバッファを開く。リモートのファイル (/ssh:HOST:PATH など) のバッファでは、
+そのホストのシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルのシェルを開く。"
+  (interactive "p")
+  (let ((vec (and (fboundp 'remote-buffer-directory-vec)
+		  (remote-buffer-directory-vec (selected-buffer)))))
+    (when (and vec (not local))
+      (require "remote")
+      (return-from shell (remote-shell vec)))
+    (set-buffer (get-buffer-create "*Shell*"))
+    (let ((proc (buffer-process (selected-buffer))))
+      (and proc (eq (process-status proc) ':run)
+	   (return-from shell t)))
+    ;; 作業用コピーのフォルダでは始めない
+    (when vec
+      (set-default-directory (user-homedir-pathname))))
   (goto-char (point-max))
   (shell-mode)
   (make-process (resolve-command *eshell*) :output (selected-buffer)))
@@ -55,6 +72,8 @@
 
 (defun shell-send-input ()
   (interactive)
+  (when (and (shell-remote-p) (remote-shell-answer-prompt))
+    (return-from shell-send-input t))
   (let ((process (buffer-process (selected-buffer)))
 	start end prompt)
     (when (and process
@@ -91,4 +110,8 @@
     (declare (special *shell-ret*))
     (shell-send-input)))
 
-(setf (symbol-function 'shell-send-interrupt) #'kill-subprocess)
+(defun shell-send-interrupt ()
+  (interactive)
+  (if (shell-remote-p)
+      (remote-shell-send-interrupt)
+    (kill-subprocess)))
