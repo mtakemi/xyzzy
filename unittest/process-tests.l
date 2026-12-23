@@ -113,7 +113,16 @@ set /p のプロンプトは標準出力に出る"
 	     (with-open-file (s script :direction :output :if-exists :supersede
 				:if-does-not-exist :create)
 	       ;; 確認に「いいえ」と答えたことになれば、終了せずに次に進む
-	       (format s "(let ((p (make-process \"cmd.exe /k\" :output (create-new-buffer \"*quit-test*\") :show :hide)))
+	       ;; cmd.exe の起動が終わる (プロンプトを出す) 前に終了すると、Windows が
+	       ;; 0xc0000142 のエラーのダイアログを出すので、出力があるまで待つ
+	       (format s "(let* ((b (create-new-buffer \"*quit-test*\"))
+       (p (make-process \"cmd.exe /k\" :output b :show :hide)))
+  (dotimes (i 200)
+    (when (plusp (buffer-size b)) (return))
+    (sleep-for 0.05)
+    (do-events))
+  ;; 出力で変更されたバッファの保存を確認されないようにする
+  (with-set-buffer (save-excursion (set-buffer b) (make-local-variable (quote need-not-save)) (setq need-not-save t)))
   (set-process-query-on-exit-flag p ~S)
   (kill-xyzzy 3)
   (set-process-query-on-exit-flag p nil)
