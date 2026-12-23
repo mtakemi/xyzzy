@@ -320,6 +320,11 @@
     (declare (special *expected-fileio-encoding*))
     (when buffer-read-only
       (error "書き込み禁止バッファです"))
+    (when (remote-file-name-p filename)
+      (require "remote")
+      (return-from read-file
+	(remote-call-with-temporary-copy
+	 filename #'(lambda (temp) (read-file temp encoding nomsg)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
       (error "~aはデバイスファイルです" filename))
@@ -347,6 +352,11 @@
   (interactive "*fInsert file: \n0zEncoding: " :title0 "Insert file")
   (let ((*expected-fileio-encoding* (or encoding *expected-fileio-encoding*)))
     (declare (special *expected-fileio-encoding*))
+    (when (remote-file-name-p filename)
+      (require "remote")
+      (return-from insert-file
+	(remote-call-with-temporary-copy
+	 filename #'(lambda (temp) (insert-file temp encoding)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
       (error "~aはデバイスファイルです" filename))

@@ -16294,6 +16294,8 @@ mode-specific-indent-commandで一行ずつインデントします。
 <package>editor</package>
 <description>
 指定されたファイルをカーソルの位置に読み込みます。[C-x i]
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。
 </description>
 <seealso>insert-file-contents</seealso>
 <seealso>insert-buffer</seealso>
@@ -41435,6 +41437,8 @@ FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できま�
 
   ENCODING : エンコーディングを指定します。
   NOMSG    : non-nil ならステータスバーに経過メッセージを表示しません。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。
 </description>
 <seealso>find-file</seealso>
 <seealso>insert-file-contents</seealso>
