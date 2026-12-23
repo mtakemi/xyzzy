@@ -24,6 +24,7 @@
 (defvar *find-errors-find-buffers* nil)
 
 (defvar-local *find-error-scanner* nil)
+(defvar-local *find-error-remote-files* nil)
 
 (defun find-errors-get-buffer (name later)
   (setq name (string-trim " \t" name))
@@ -33,6 +34,14 @@
 	   (cdr *last-error*))
 	  ((and later (null *parse-errors-at-once*))
 	   t)
+	  ;; リモートの Grep の結果
+	  ((and *find-error-remote-files*
+		(gethash name *find-error-remote-files*))
+	   (setq buffer (save-excursion
+			  (find-file name nil t)
+			  (selected-buffer)))
+	   (setq *last-error* (cons file buffer))
+	   buffer)
 	  ((setq buffer (if (string-match "^<.+>$" name)
 			    (find-buffer (subseq name 1 (- (length name) 1)))
 			  (and (file-exist-p file)

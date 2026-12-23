@@ -29,46 +29,85 @@
 
 (defvar *gresreg-directory-name-hook* nil)
 
+(defun gresreg-file (f file-buffer pattern replacement query save)
+  "ファイル F を置換し、置換した数を返す。FILE-BUFFER は、F をすでに開いているバッファ。"
+  (set-buffer (if file-buffer
+		  file-buffer
+		(find-file-internal f nil nil nil t)))
+  (let ((n 0))
+    (unless buffer-read-only
+      (save-excursion
+	(goto-char (point-min))
+	(setq n (perform-replace pattern replacement
+				 query
+				 *gresreg-regexp-search*
+				 nil t))
+	(when (and save (not (zerop n)))
+	  (save-buffer))))
+    (unless (or file-buffer
+		(buffer-modified-p (selected-buffer)))
+      (delete-buffer (selected-buffer)))
+    n))
+
+(defun gresreg-remote-files (pattern file dir)
+  "リモートの DIR から、PATTERN が見つかるファイルの名前のリストを返す。"
+  (require "remote")
+  (remote-grep-matching-files
+   (remote-grep-source pattern *gresreg-regexp-search* *gresreg-case-fold-search*
+		      file dir *gresreg-subdir*)
+   (grep-scanner (if *gresreg-regexp-search*
+		     (compile-regexp pattern *gresreg-case-fold-search*)
+		   pattern)
+		 *gresreg-case-fold-search* *gresreg-word-search*)))
+
 (defun gresreg-process (pattern replacement file dir query save)
-  (let ((dirlist (if (consp dir) (glob-expand-list dir) (glob-expand dir))))
-    (unless dirlist
+  (let* ((remote (grep-remote-p dir))
+	 (files (and remote (gresreg-remote-files pattern file dir)))
+	 (dirlist (cond (remote nil)
+			((consp dir) (glob-expand-list dir))
+			(t (glob-expand dir)))))
+    (unless (or remote dirlist)
       (error "~A~%ディレクトリが見つかりません" dir))
+    ;; リモートではバックアップが残らない
+    (when (and files save (not query)
+	       (not (yes-or-no-p "リモートの ~D 個のファイルを置換して保存します。元に戻せません。続けますか?"
+				 (length files))))
+      (quit))
     (when *gresreg-regexp-search*
       (setq pattern (compile-regexp pattern *gresreg-case-fold-search*)))
     (let ((count 0)
+	  (failed nil)
 	  (*query-replace-map* *query-gresreg-map*)
 	  (*case-fold-search* *gresreg-case-fold-search*)
 	  (*word-search* *gresreg-word-search*))
       (declare (special *query-replace-map*))
       (when (catch 'quit
 	      (save-excursion
-		(glob-exec dirlist
-			   :recursive *gresreg-subdir*
-			   :file-only t :wild file
-			   :absolute t
-			   :test 'grep-not-ignored-directories-p
-			   :callback
-			   #'(lambda (f)
-			       (message "Processing ~a..." f)
-			       (let ((file-buffer (get-file-buffer f)))
-				 (set-buffer (if file-buffer
-						 file-buffer
-					       (find-file-internal f nil nil nil t)))
-				 (unless buffer-read-only
-				   (save-excursion
-				     (goto-char (point-min))
-				     (let ((n (perform-replace pattern replacement
-							       query
-							       *gresreg-regexp-search*
-							       nil t)))
-				       (setq count (+ count n))
-				       (when (and save (not (zerop n)))
-					 (save-buffer)))))
-				 (unless (or file-buffer
-					     (buffer-modified-p (selected-buffer)))
-				   (delete-buffer (selected-buffer))))))
-		nil))
+		(if remote
+		    (dolist (f files)
+		      (message "Processing ~a..." f)
+		      ;; 書き込めないファイルなどがあっても、残りを続ける
+		      (handler-case
+			  (setq count (+ count (gresreg-file f (remote-find-buffer f)
+							     pattern replacement query save)))
+			(error (c)
+			  (push (format nil "~A" c) failed))))
+		  (glob-exec dirlist
+			     :recursive *gresreg-subdir*
+			     :file-only t :wild file
+			     :absolute t
+			     :test 'grep-not-ignored-directories-p
+			     :callback
+			     #'(lambda (f)
+				 (message "Processing ~a..." f)
+				 (setq count (+ count (gresreg-file f (get-file-buffer f)
+								    pattern replacement
+								    query save)))))))
+	      nil)
 	(quit))
+      (when failed
+	(error "~D個の文字列を置換しましたが、~D 個のファイルを処理できませんでした。~%~%~A"
+	       count (length failed) (car (last failed))))
       (message "~D個の文字列を置換しました" count))))
 
 (defun gresreg-dialog-1 (template dirlist)
@@ -76,7 +115,7 @@
 		   (buffer-substring start end)))
 	(no-dirs (if dirlist
 		     (dolist (d dirlist ':disable)
-		       (if (file-directory-p d)
+		       (if (grep-directory-p d)
 			   (return))))))
     (multiple-value-bind (result data)
 	(dialog-box template
@@ -92,7 +131,7 @@
 						  (funcall *gresreg-directory-name-hook*))))
 				    (if (stringp dir)
 					dir
-				      (default-directory)))))
+				      (grep-default-directory)))))
 			  (cons 'dir *gresreg-directory-history*)
 			  (cons 'case-fold (cfs2dialog *gresreg-case-fold-search*))
 			  (cons 'escseq *gresreg-understand-escape-sequences*)
@@ -109,8 +148,7 @@
 	(let ((pattern (cdr (assoc 'pat data)))
 	      (replacement (cdr (assoc 'rep data)))
 	      (file (or (cdr (assoc 'file data)) "*"))
-	      (dir (or dirlist (namestring (or (cdr (assoc 'dir data))
-					       (default-directory))))))
+	      (dir (or dirlist (grep-directory-name (cdr (assoc 'dir data))))))
 	  (when pattern
 	    (si:*activate-toplevel)
 	    (add-history pattern '*minibuffer-search-string-history*)

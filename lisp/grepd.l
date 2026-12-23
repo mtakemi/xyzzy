@@ -39,24 +39,83 @@
 	    (member (pathname-name path) *grep-ignored-directories*
 		    :test #'string-equal))))
 
-(defun scan-files-1 (file pattern buffer scanner)
-  (let ((file-buffer (get-file-buffer file)))
+;;; リモートのディレクトリ (/ssh:HOST:DIR/ など) は lisp/remote.l が扱う
+
+;; リモートの Grep の結果にあるファイルの名前。lisp/errors.l が、開けるかどうかを
+;; 調べるのに使う
+(defvar-local *find-error-remote-files* nil)
+
+(defun grep-remote-p (dir)
+  "Grep の対象 DIR (ディレクトリか、ファイルのリスト) がリモートなら t を返す。"
+  (remote-file-name-p (if (consp dir) (car dir) dir)))
+
+(defun grep-default-directory ()
+  "ダイアログの初期ディレクトリを返す。リモートのファイルのバッファでは、作業用コピーでは
+なくリモートのディレクトリ。"
+  (let ((vec (and (fboundp 'remote-buffer-directory-vec)
+		  (remote-buffer-directory-vec (selected-buffer)))))
+    (if vec
+	(remote-make-file-name vec)
+      (default-directory))))
+
+(defun grep-directory-name (dir)
+  "ダイアログで入力した DIR を、検索するディレクトリの名前にする。"
+  (cond ((null dir) (grep-default-directory))
+	((remote-file-name-p dir)
+	 ;; C:/foo//ssh:... のように、前に余分なものがあってもよい
+	 (require "remote")
+	 (remote-make-file-name (remote-dissect-file-name dir)))
+	(t (namestring dir))))
+
+(defun grep-directory-p (name)
+  (if (remote-file-name-p name)
+      (string-match "/$" name)
+    (file-directory-p name)))
+
+(defun scan-files-select (file buffer contents)
+  "FILE の中身のあるバッファを選ぶ。CONTENTS は、リモートのファイルなら、開いているバッファか、
+中身を読み込む関数。"
+  (let ((file-buffer (cond ((null contents) (get-file-buffer file))
+			   ((bufferp contents)
+			    (and (not (deleted-buffer-p contents)) contents)))))
     (if file-buffer
 	(set-buffer file-buffer)
       (progn
 	(set-buffer buffer)
 	(erase-buffer buffer)
-	(ignore-errors (insert-file-contents file))))
+	(ignore-errors
+	 (cond ((null contents) (insert-file-contents file))
+	       ((functionp contents) (funcall contents))))))))
+
+(defun scan-files-found-p (contents buffer scanner)
+  (save-excursion
+    (scan-files-select nil buffer contents)
     (save-excursion
       (goto-char (point-min))
-      (message "scanning (~A)" file)
-      (cond (*grep-name-only*
-	     (when (funcall scanner)
-	       (princ file)
-	       (terpri)
-	       t))
-	    (t
-	     (grep-scan-file file scanner))))))
+      (funcall scanner))))
+
+(defun scan-files-1 (file pattern buffer scanner &optional contents)
+  (let ((output (and contents
+		     (buffer-stream-p *standard-output*)
+		     (buffer-stream-buffer *standard-output*)))
+	(found (progn
+		 (scan-files-select file buffer contents)
+		 (save-excursion
+		   (goto-char (point-min))
+		   (message "scanning (~A)" file)
+		   (cond (*grep-name-only*
+			  (when (funcall scanner)
+			    (princ file)
+			    (terpri)
+			    t))
+			 (t
+			  (grep-scan-file file scanner)))))))
+    (when (and found output)
+      (save-excursion
+	(set-buffer output)
+	(when *find-error-remote-files*
+	  (setf (gethash file *find-error-remote-files*) t))))
+    found))
 
 (defun scan-files-setup (dir buffer temp scanner)
   (pop-to-buffer buffer t)
@@ -70,29 +129,29 @@
   (setq kept-undo-information nil)
   (setq auto-save nil)
   (set-default-directory dir)
+  (setq *find-error-remote-files* nil)
   (make-local-variable '*find-error-scanner*)
   (setq *find-error-scanner* scanner))
 
-(defun scan-files-sync (pattern buffer temp scanner file dir)
+(defun scan-files-sync (pattern buffer temp scanner file dir &optional source)
   (unwind-protect
-      (let ((dirlist (if (consp dir) (glob-expand-list dir) (glob-expand dir))))
-	(unless dirlist
+      (let ((dirlist (cond (source nil)
+			   ((consp dir) (glob-expand-list dir))
+			   (t (glob-expand dir)))))
+	(unless (or source dirlist)
 	  (error "~A~%ディレクトリが見つかりません" dir))
-	(scan-files-setup (glob-common-path dirlist)
+	(scan-files-setup (if source (user-homedir-pathname) (glob-common-path dirlist))
 			  buffer temp scanner)
+	(when source
+	  (setq *find-error-remote-files* (make-hash-table :test #'equal)))
 	(run-hook-with-args '*before-grepd-hook* pattern)
 	(refresh-screen)
 	(with-output-to-selected-buffer
-	  (let ((last-tick (get-internal-real-time))
-		(found nil)
-		tick)
-	    (glob-exec dirlist
-		       :recursive *grep-subdir*
-		       :file-only t :wild file
-		       :test 'grep-not-ignored-directories-p
-		       :callback
-		       #'(lambda (f)
-			   (when (scan-files-1 f pattern temp scanner)
+	  (let* ((last-tick (get-internal-real-time))
+		 (found nil)
+		 tick
+		 (scan #'(lambda (f &optional contents)
+			   (when (scan-files-1 f pattern temp scanner contents)
 			     (setq found t))
 			   (when found
 			     (setq tick (get-internal-real-time))
@@ -102,7 +161,23 @@
 			       (goto-char (buffer-stream-point *standard-output*))
 			       (refresh-screen)
 			       (setq found nil)))
-			   (do-events))))))
+			   (do-events))))
+	    (if source
+		(loop
+		  (multiple-value-bind (name contents)
+		      (funcall source)
+		    (cond ((null name)
+			   (return))
+			  ((stringp name)
+			   (funcall scan name contents))
+			  (t
+			   (sleep-for 0.1)
+			   (do-events)))))
+	      (glob-exec dirlist
+			 :recursive *grep-subdir*
+			 :file-only t :wild file
+			 :test 'grep-not-ignored-directories-p
+			 :callback scan)))))
     (delete-buffer temp)
     (set-buffer buffer)
     (goto-char (point-min)))
@@ -162,51 +237,68 @@
 	    (set-buffer buffer)
 	    (if (null async-grep-timer-callback)
 		(setq update nil)
-	      (let ((file (funcall glob))
-		    (timer async-grep-timer-callback)
-		    (last-tick async-grep-last-update))
-		(cond ((stringp file)
-		       (with-output-to-buffer (buffer (point-max))
-			 (cond ((not (scan-files-1 file pattern temp scanner))
-				(setq update nil))
-			       (update
-				(let ((tick (get-internal-real-time)))
-				  (cond ((> (- tick last-tick) 500)
-					 (set-buffer buffer)
-					 (setq async-grep-last-update tick))
-					(t
-					 (setq update nil))))))
-			 (start-timer 0 timer t)))
-		      (file
-		       (setq update nil)
-		       (start-timer 0 timer t))
-		      (t
-		       (stop-async-grep)))))))
+	      (multiple-value-bind (file contents)
+		  ;; 接続が切れたときなどは、止めてからエラーにする
+		  (handler-case (funcall glob)
+		    (error (c)
+		      (stop-async-grep)
+		      (error c)))
+		(let ((timer async-grep-timer-callback)
+		      (last-tick async-grep-last-update))
+		  (cond ((null timer)
+			 ;; 取り寄せている間に止められた
+			 (setq update nil))
+			((stringp file)
+			 (with-output-to-buffer (buffer (point-max))
+			   (cond ((not (scan-files-1 file pattern temp scanner contents))
+				  (setq update nil))
+				 (update
+				  (let ((tick (get-internal-real-time)))
+				    (cond ((> (- tick last-tick) 500)
+					   (set-buffer buffer)
+					   (setq async-grep-last-update tick))
+					  (t
+					   (setq update nil))))))
+			   (start-timer 0 timer t)))
+			(file
+			 (setq update nil)
+			 ;; リモートの接続を、ほかの処理が使っているときは少し待つ
+			 (start-timer (if *find-error-remote-files* 0.2 0) timer t))
+			(t
+			 (stop-async-grep))))))))
 	(and update (refresh-screen)))))
 
-(defun scan-files-async (pattern buffer temp scanner file dir)
-  (let* ((dirlist (if (consp dir) (glob-expand-list dir) (glob-expand dir)))
+(defun scan-files-async (pattern buffer temp scanner file dir &optional source)
+  (let* ((dirlist (cond (source nil)
+			((consp dir) (glob-expand-list dir))
+			(t (glob-expand dir))))
 	 (commonl (glob-common-length dirlist)))
-    (unless dirlist
+    (unless (or source dirlist)
       (error "~A~%ディレクトリが見つかりません" dir))
-    (scan-files-setup (subseq (car dirlist) 0 commonl)
+    (scan-files-setup (if source
+			  (user-homedir-pathname)
+			(subseq (car dirlist) 0 commonl))
 		      buffer temp scanner)
     (async-grep-mode)
+    (when source
+      (setq *find-error-remote-files* (make-hash-table :test #'equal)))
     (run-hook-with-args '*before-grepd-hook*)
     (setq async-grep-temp-buffer temp)
     (setq async-grep-timer-callback
 	  (grep-async-scanner pattern buffer temp scanner
-			      (glob-enumerator (mapcar #'(lambda (x)
-							   (subseq x commonl))
-						       dirlist)
-					       file *grep-subdir* t 'grep-not-ignored-directories-p)))
+			      (or source
+				  (glob-enumerator (mapcar #'(lambda (x)
+							       (subseq x commonl))
+							   dirlist)
+						   file *grep-subdir* t 'grep-not-ignored-directories-p))))
     (start-timer 0 async-grep-timer-callback t)
     (setq async-grep-mode t)
     (setq async-grep-status "running")))
 
 (defun scan-files (pattern file dir &optional async)
   (long-operation
-    (let ((buffer (get-buffer-create "*grep*")))
+    (let ((buffer (get-buffer-create "*grep*"))
+	  (source nil))
       (when (save-excursion
 	      (set-buffer buffer)
 	      async-grep-timer-callback)
@@ -215,14 +307,18 @@
 	      (set-buffer buffer)
 	      (stop-async-grep))
 	  (quit)))
+      (when (grep-remote-p dir)
+	(require "remote")
+	(setq source (remote-grep-source pattern *grep-regexp-search*
+					*grep-case-fold-search* file dir *grep-subdir*)))
       (when *grep-regexp-search*
 	(setq pattern (compile-regexp pattern *grep-case-fold-search*)))
       (let ((temp (create-new-buffer "*grep temp*"))
 	    (scanner (grep-scanner pattern *grep-case-fold-search*
 				   *grep-word-search*)))
 	(if async
-	    (scan-files-async pattern buffer temp scanner file dir)
-	  (scan-files-sync pattern buffer temp scanner file dir))))))
+	    (scan-files-async pattern buffer temp scanner file dir source)
+	  (scan-files-sync pattern buffer temp scanner file dir source))))))
 
 (defun grep-dialog-1 (template dirlist)
   (interactive)
@@ -230,7 +326,7 @@
 		   (buffer-substring start end)))
 	(no-dirs (if dirlist
 		     (dolist (d dirlist ':disable)
-		       (if (file-directory-p d)
+		       (if (grep-directory-p d)
 			   (return))))))
     (multiple-value-bind (result data)
 	(dialog-box template
@@ -245,7 +341,7 @@
 						  (funcall *grep-directory-name-hook*))))
 				    (if (stringp dir)
 					dir
-				      (default-directory)))))
+				      (grep-default-directory)))))
 			  (cons 'dir *grep-directory-history*)
 			  (cons 'case-fold (cfs2dialog *grep-case-fold-search*))
 			  (cons 'word *grep-word-search*)
@@ -263,8 +359,7 @@
       (when result
 	(let ((pattern (cdr (assoc 'pat data)))
 	      (file (or (cdr (assoc 'file data)) "*"))
-	      (dir (or dirlist (namestring (or (cdr (assoc 'dir data))
-					       (default-directory))))))
+	      (dir (or dirlist (grep-directory-name (cdr (assoc 'dir data))))))
 	  (when pattern
 	    (si:*activate-toplevel)
 	    (add-history pattern '*minibuffer-search-string-history*)

@@ -1312,8 +1312,18 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 (defun filer-sync-with-secondary ()
   (filer-chdir (filer-get-directory t)))
 
+(defun filer-find-files (directory masks)
+  "DIRECTORY の下から、名前が MASKS に一致するファイルとディレクトリを探す。"
+  (if (filer-remote-name-p directory)
+      (progn
+	(require "remote")
+	(with-set-buffer
+	  (remote-grep-find-files directory masks)))
+    (directory directory
+	       :absolute t :recursive t
+	       :wild masks)))
+
 (defun filer-search ()
-  (filer-check-local)
   (multiple-value-bind (result data)
       (dialog-box '(dialog 0 0 251 73
 		    (:caption "ファイルの検索")
@@ -1334,13 +1344,11 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
     (when result
       (message "検索中...")
       (let ((pattern (cdr (assoc 'name data)))
-	    (directory (merge-pathnames (cdr (assoc 'dir data))
-					(filer-get-directory))))
+	    (directory (filer-merge-pathnames (cdr (assoc 'dir data))
+					      (filer-get-directory))))
 	(add-history directory '*filer-search-directory-history*)
 	(add-history pattern '*filer-search-pattern-history*)
-	(let ((found (directory directory
-				:absolute t :recursive t
-				:wild (split-string pattern #\; t " "))))
+	(let ((found (filer-find-files directory (split-string pattern #\; t " "))))
 	  (clear-message)
 	  (cond (found
 		 (multiple-value-setq (result data)
@@ -1356,11 +1364,11 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		 (cond ((eq result 'IDOK)
 			(setq result (car (cdr (assoc 'list data))))
 			(when result
-			  (cond ((file-directory-p result)
+			  (cond ((filer-file-directory-p result)
 				 (filer-chdir result))
 				(t
-				 (filer-chdir (directory-namestring result))
-				 (filer-goto-file (file-namestring result))))))
+				 (filer-chdir (filer-directory-part result))
+				 (filer-goto-file (filer-file-name-part result))))))
 		       ((eq result 'copy)
 			(copy-to-clipboard (format nil "~{~A~%~}" found)))))
 		(t
@@ -1607,7 +1615,6 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	       :exec-directory dir))))))))
 
 (defun filer-grep ()
-  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when files
       (require "grepd")
@@ -1631,7 +1638,6 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		     files))))
 
 (defun filer-gresreg ()
-  (filer-check-local)
   (let ((files (filer-get-mark-files)))
     (when files
       (require "gresregd")

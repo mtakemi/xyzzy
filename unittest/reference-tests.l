@@ -52,7 +52,8 @@
 ;; 公開している関数と変数を、すべてリファレンスに書いておく Lisp ライブラリ。
 ;; 新しいライブラリを作ったら足す。
 (defvar *reference-tests-libraries*
-  '("hideif" "http" "process" "shell" "terminal"))
+  '("hideif" "http" "process" "shell" "terminal"
+))
 
 (defun reference-tests--exported-names (library)
   "lisp/LIBRARY.l の export に書かれている名前を返す"
