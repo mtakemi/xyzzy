@@ -273,6 +273,8 @@
 
 (export 'shell)
 (autoload 'shell "shell" t)
+(export 'open-terminal)
+(autoload 'open-terminal "terminal" t)
 
 (export 'hide-ifdef)
 (autoload 'hide-ifdef "hideif" t)
