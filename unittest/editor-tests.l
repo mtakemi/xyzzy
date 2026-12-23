@@ -1727,3 +1727,18 @@
   => nil
   => nil
   => nil)
+
+(deftest nested-sleep-for ()
+  "sleep-for の間に動いたタイマーの中で、それより長く待っても、外側の sleep-for が戻る"
+  (flet ((elapsed (outer inner)
+	   (let ((start (get-internal-real-time))
+		 (called nil))
+	     (start-timer 0 #'(lambda () (sleep-for inner) (setq called t)) t)
+	     (sleep-for outer)
+	     (list called (- (get-internal-real-time) start)))))
+    (let ((long-inner (elapsed 0.05 0.3))
+	  (long-outer (elapsed 0.4 0.05)))
+      (values (car long-inner) (< 250 (cadr long-inner) 3000)
+	      ;; 内側が先に終われば、残りの時間も待つ
+	      (car long-outer) (< 350 (cadr long-outer) 3000))))
+  => t => t => t => t)

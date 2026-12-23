@@ -205,12 +205,12 @@ kbd_queue::sleep_timer::~sleep_timer ()
   s_kbdq.st_timeout = s_save_timeout;
   if (s_kbdq.st_timeout >= 0)
     {
-      DWORD req = s_kbdq.st_start_time + s_kbdq.st_timeout;
-      DWORD curtime = GetTickCount ();
-      if (req >= curtime)
+      // 外側の待ちの残り時間。もう過ぎていれば、すぐに終わらせる
+      int rest = s_kbdq.st_timeout - int (GetTickCount () - DWORD (s_kbdq.st_start_time));
+      if (rest <= 0)
         app.sleep_timer_exhausted = 1;
       else
-        SetTimer (app.toplev, TID_SLEEP, req - curtime, 0);
+        SetTimer (app.toplev, TID_SLEEP, rest, 0);
     }
 }
 
