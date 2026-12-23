@@ -45196,6 +45196,26 @@ nil なら、open-terminal は Windows Terminal があっても普通のコン�
 </chapter>
 
 <chapter>
+<title>*remote-default-eol-code*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+リモートと WSL (//wsl.localhost/...) の新しいファイルと、改行のないファイルに
+使う改行コードです。まだファイルに保存していないバッファを、そこに保存するときにも
+使います。
+初期値は *eol-lf* です。nil なら *default-eol-code* を使います。
+
+例:
+  ;; CRLF にする
+  (setq *remote-default-eol-code* *eol-crlf*)
+</description>
+<seealso>*default-eol-code*</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
 <title>http-request</title>
 <type>Function</type>
 <arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :redirect :ssl-verify-mode :timeout :error</arguments>

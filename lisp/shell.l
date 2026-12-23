@@ -51,7 +51,7 @@
 なら、それを返す。ローカルのシェルのバッファでは、そのままそのシェルを使うので nil。"
   (let ((dir (default-directory)))
     (and (not (eq buffer-mode 'shell-mode))
-	 (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/[^/]" dir)
+	 (wsl-file-name-p dir)
 	 dir)))
 
 (defun shell (&optional local)

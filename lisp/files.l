@@ -42,6 +42,42 @@
 (defvar *auto-mode-last-buffer* nil)
 (defvar *find-file-auto-mode-function* nil)
 
+;;; リモート (lisp/remote.l) と WSL のファイルの改行コード
+;;;
+;;; Linux のシェルスクリプトなどは CRLF だと動かないので、新しいファイルは LF にする。
+
+(defvar *remote-default-eol-code* *eol-lf*
+  "リモートと WSL の新しいファイル (改行のないファイルも) に使う改行コード。ローカルの
+*default-eol-code* (既定は CRLF) の代わり。nil なら *default-eol-code* を使う。")
+
+(defun wsl-file-name-p (filename)
+  "FILENAME が WSL のファイルの名前 (//wsl.localhost/DISTRO/PATH か //wsl$/DISTRO/PATH)
+なら t を返す。"
+  (and (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/[^/]" filename) t))
+
+(defun set-linux-default-eol-code (buffer)
+  "BUFFER に改行がない (新しいファイルも) なら、改行コードを *remote-default-eol-code* に
+する。改行のあるファイルの改行コードと、フックなどで *default-eol-code* から変えたものは
+そのまま。"
+  (when (and *remote-default-eol-code*
+	     (eql (buffer-eol-code buffer) *default-eol-code*)
+	     (save-excursion
+	       (set-buffer buffer)
+	       (save-excursion
+		 (save-restriction
+		   (widen)
+		   (goto-char (point-min))
+		   (not (scan-buffer "\n"))))))
+    (set-buffer-eol-code *remote-default-eol-code* buffer)))
+
+(defun new-buffer-linux-eol-code ()
+  "カレントバッファをリモートか WSL に保存するときの改行コードを返す。ファイルのない
+(まだ保存していない) バッファで、改行コードが既定値のままなら *remote-default-eol-code*。
+変えなくてよければ nil。"
+  (and (null (get-buffer-file-name))
+       (eql (buffer-eol-code) *default-eol-code*)
+       *remote-default-eol-code*))
+
 (defun find-file-lock-file ()
   (when (and lock-file
 	     (not (eq lock-file :edit)))
@@ -269,6 +305,8 @@
 		 (or encoding *expected-fileio-encoding*)))
 	    (declare (special *expected-fileio-encoding*))
 	    (setq file-exists (find-file-readin filename nowarn nomsg))
+	    (when (and (null eol-code) (wsl-file-name-p filename))
+	      (set-linux-default-eol-code buffer))
 	    (when file-exists
 	      (setq params (find-file-scan-params))))
 	  (when read-only
@@ -404,6 +442,8 @@
     (return-from write-file
       (remote-write-file filename nomsg append char-encoding eol-code)))
   (setq filename (namestring filename))
+  (when (and (null eol-code) (not append) (wsl-file-name-p filename))
+    (setq eol-code (new-buffer-linux-eol-code)))
   (save-restriction
     (widen)
     (write-region (point-min) (point-max) filename append char-encoding eol-code)
@@ -417,8 +457,12 @@
   (when (remote-file-name-p filename)
     (require "remote")
     (return-from emacs-write-file (remote-save-buffer-as filename)))
-  (and (rename filename)
-       (save-buffer)))
+  (let ((eol-code (and (wsl-file-name-p (namestring filename))
+		       (new-buffer-linux-eol-code))))
+    (when (rename filename)
+      (when eol-code
+	(set-buffer-eol-code eol-code))
+      (save-buffer))))
 
 (defun append-file (filename &optional nomsg char-encoding eol-code)
   (interactive "FAppend file: " :title0 "Append File")
