@@ -1566,7 +1566,9 @@
   => "utf8n")
 
 (deftest find-file-auto-encoding-params-not-supported ()
-  (let ((*find-file-auto-encoding-use-utf8n* t))
+  ;; 指定を無視したことが分かるように、既定の文字コードは Shift_JIS にしておく
+  (let ((*find-file-auto-encoding-use-utf8n* t)
+	(*find-file-default-encoding* nil))
     (values
      (find-file-auto-encoding-test0 "# vim:fileencoding=utf-8" *encoding-utf8n*)
      (find-file-auto-encoding-test0 "# vim:set fileencoding=utf-8 :" *encoding-utf8n*)

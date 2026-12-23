@@ -43247,11 +43247,68 @@ tagbody や prog の中で指定されたタグへジャンプします。
 <package>editor</package>
 <description>
 新規に作ったバッファの文字エンコーディングのデフォルト値です。
+
+Lisp が一時的に使うものも含めて、すべてのバッファに使われます。find-file で開いた
+新しいファイルなどでは、代わりに *find-file-default-encoding* が使われます。
 </description>
 <seealso>buffer-fileio-encoding</seealso>
 <seealso>*default-eol-code*</seealso>
+<seealso>*find-file-default-encoding*</seealso>
 <section>バッファ</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>*find-file-default-encoding*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+新しいファイルと、文字コードを判定できないファイル (ASCII だけのもの) に使う
+文字コードです。初期値は *encoding-utf8n* (BOM なしの UTF-8) です。
+
+find-file などで開いたファイルと、ファイルのないバッファを利用者が名前を付けて
+保存するときに使います。Lisp から write-file や write-region で書き出すときの
+文字コードは変わりません。
+
+nil なら *default-fileio-encoding* を使います。*default-fileio-encoding* を
+Shift_JIS 以外に変えているときも、そちらを使います。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。それより前は、いつも
+  *default-fileio-encoding* を使っていました。
+</description>
+<seealso>*find-file-default-encoding-alist*</seealso>
+<seealso>*default-fileio-encoding*</seealso>
+<section>バッファ</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
+<title>*find-file-default-encoding-alist*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*find-file-default-encoding* の代わりに使う文字コードを、ファイル名で決めるための
+連想リストです。(ファイル名の正規表現 . 文字コード) を並べます。大文字と小文字は
+区別しません。先に一致したものを使います。
+
+初期値では、UTF-8 だと正しく動かないことがあるファイルを指定しています。
+
+  Shift_JIS       : .l .lsp .xyzzy .bat .cmd .vbs .wsf .reg .ini .inf
+  BOM 付きの UTF-8 : .ps1 .psm1 .psd1 (新しいファイルだけ)
+
+例:
+  ;; Excel で開く CSV は Shift_JIS にする
+  (push '("\\.csv$" . *encoding-sjis*) *find-file-default-encoding-alist*)
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>*find-file-default-encoding*</seealso>
+<section>バッファ</section>
+<file>files.l</file>
 </chapter>
 
 <chapter>

@@ -263,22 +263,28 @@
       (let ((file (read-file-name "名前を付けて保存: " :default remote)))
 	(add-history file '*minibuffer-file-name-history*)
 	(return-from save-as-dialog (emacs-write-file file)))))
+  (let* ((new (new-buffer-default-encoding-p))
+	 (initial (or (and new (find-file-default-encoding nil))
+		      (buffer-fileio-encoding))))
   (multiple-value-bind (file index encoding eol-code)
       (file-name-dialog :save t
 			:default (get-buffer-file-name)
 			:filter *file-dialog-filter*
 			:filter-index *file-dialog-filter-index*
 			:overwrite t :hide-read-only t
-			:char-encoding (buffer-fileio-encoding)
+			:char-encoding initial
 			:eol-code (buffer-eol-code))
     (when file
       (setq *file-dialog-filter-index* index)
+      ;; ダイアログで選び直していなければ、.bat などはその種類に合わせる
+      (when (and new (eq encoding initial))
+	(setq encoding (or (find-file-default-encoding file) encoding)))
       (rename file t)
       (set-buffer-fileio-encoding encoding)
       (set-buffer-eol-code eol-code)
       (save-buffer)
       (add-history file '*minibuffer-file-name-history*)
-      t)))
+      t))))
 
 (defun save-buffer-dialog ()
   (interactive)

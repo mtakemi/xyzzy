@@ -106,6 +106,23 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     作成済みの辞書も、今までどおり使えます。
     五目並べはメニューから外したので、`M-x load-library` で gomoku を読み込んでから `M-x gomoku` を実行してください。
 
+  * 新しいファイルと、ASCII だけのファイルの文字コードを UTF-8 (BOM なし) にしました
+
+    今までは Shift_JIS でした。ASCII だけのファイルは、日本語を足して保存すると UTF-8 になります。
+    Shift_JIS などと判定できるファイルは、今までどおり元の文字コードで保存します。
+
+    UTF-8 では正しく動かないことがある、以下のファイルは変えていません。
+
+    * Shift_JIS のまま: `.l`、`.lsp`、`.xyzzy`、`.bat`、`.cmd`、`.vbs`、`.wsf`、`.reg`、`.ini`、`.inf`
+    * 新しい `.ps1` などは BOM 付きの UTF-8
+
+    種類ごとの文字コードは `*find-file-default-encoding-alist*` で変更できます。
+    すべて今までどおりにするには、.xyzzy に以下を追加してください。
+
+        (setq *find-file-default-encoding* nil)
+
+    Lisp が一時的に使うバッファの文字コード (`*default-fileio-encoding*`) は、互換性のため変えていません。
+
   * `os-major-version` などが実際の Windows のバージョンを返すようになりました
 
     今までは Windows 10/11 でも Windows 8 の値を返していました。
@@ -189,6 +206,8 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     表示できない文字は `?` になります。
 
   * ハッシュテーブルの要素の追加と削除を繰り返すと、使用するメモリが増え続ける問題を修正
+
+  * UTF-8 や LF のバッファで `execute-region` を実行すると、日本語が文字化けすることがある問題を修正
 
   * `si:www-url-encode` の引数や長いパスによって、異常終了することがある問題を修正
 

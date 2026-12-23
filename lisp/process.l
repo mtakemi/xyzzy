@@ -292,7 +292,8 @@ SHELL が non-nil なら、*shell* に渡すコマンドラインの先頭に使
     (unwind-protect
 	(progn
 	  (setq batch (make-temp-file-name nil "bat"))
-	  (write-region from to batch)
+	  ;; cmd.exe が読むので、バッファの文字コードと改行コードは使わない
+	  (write-region from to batch nil *encoding-sjis* *eol-crlf*)
 	  (let ((buffer (execute-subprocess
 			 (map-slash-to-backslash batch))))
 	    (set-process-sentinel (buffer-process buffer)

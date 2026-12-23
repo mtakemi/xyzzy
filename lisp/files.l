@@ -20,7 +20,9 @@
 	  *auto-encoding-alist* *find-file-no-auto-encoding*
 	  *find-file-auto-encoding-use-utf8n*
 	  find-file-read-only *find-file-read-only-hook*
-	  *auto-mode-last-buffer* *find-file-auto-mode-function*))
+	  *auto-mode-last-buffer* *find-file-auto-mode-function*
+	  *find-file-default-encoding* *find-file-default-encoding-alist*
+	  *remote-default-eol-code*))
 
 ;; files
 
@@ -77,6 +79,74 @@
   (and (null (get-buffer-file-name))
        (eql (buffer-eol-code) *default-eol-code*)
        *remote-default-eol-code*))
+
+;;; 文字コードを判定できないファイルの文字コード
+;;;
+;;; *default-fileio-encoding* (Shift_JIS) は、Lisp が一時的に使うものも含めて、すべての
+;;; バッファに使われる。バッファで作ったデータをファイルに保存して、あとで Shift_JIS として
+;;; 読む Lisp があるので、これは変えない。利用者が開いたファイルと、新しく作って保存する
+;;; ファイルだけを UTF-8 にする。
+
+(defvar *find-file-default-encoding* *encoding-utf8n*
+  "新しいファイルと、文字コードを判定できないファイル (ASCII だけのもの) に使う文字コード。
+nil なら *default-fileio-encoding* を使う。*default-fileio-encoding* を Shift_JIS 以外に
+変えているときも、そちらを使う。")
+
+(defvar *find-file-default-encoding-alist*
+  '(;; load は、文字コードの指定がない Lisp を Shift_JIS として読む
+    ("\\.\\(l\\|lsp\\)$" . *encoding-sjis*)
+    ("\\(^\\|/\\)\\.xyzzy$" . *encoding-sjis*)
+    ;; 日本語の Windows では、BOM のない UTF-8 を正しく読まないもの
+    ("\\.\\(bat\\|cmd\\|vbs\\|wsf\\|reg\\|ini\\|inf\\)$" . *encoding-sjis*)
+    ;; Windows PowerShell 5.1 は、BOM がないと Shift_JIS として読む
+    ("\\.ps[dm]?1$" . *encoding-utf8*))
+  "*find-file-default-encoding* の代わりに使う文字コードの、(ファイル名の正規表現 .
+文字コード) のリスト。大文字と小文字は区別しない。文字コードは変数の名前でもよい。")
+
+;; new-file で決めた文字コード。まだ変えていないことを、保存するときに確かめる
+(defvar-local new-file-encoding nil)
+
+(defun find-file-default-encoding (filename)
+  "新しいファイル FILENAME (まだ名前がなければ nil) に使う文字コードを返す。
+*default-fileio-encoding* のままにするときは nil。"
+  (and *find-file-default-encoding*
+       (eq *default-fileio-encoding* *encoding-sjis*)
+       (let ((encoding (and filename
+			    (dolist (x *find-file-default-encoding-alist*)
+			      (when (string-matchp (car x) filename)
+				(return (cdr x)))))))
+	 (cond ((null encoding) *find-file-default-encoding*)
+	       ((symbolp encoding) (symbol-value encoding))
+	       (t encoding)))))
+
+(defun buffer-ascii-only-p ()
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (skip-chars-forward (format nil "~C-~C" (code-char 0) (code-char 127)))
+      (= (point) (point-max)))))
+
+(defun find-file-set-default-encoding (filename file-exists)
+  "FILENAME を読み込んだカレントバッファの文字コードを判定できていなければ、
+find-file-default-encoding にする。"
+  (let ((encoding (find-file-default-encoding filename)))
+    (when (and encoding
+	       (eq (buffer-fileio-encoding) *default-fileio-encoding*)
+	       (or (not file-exists)
+		   ;; 今あるファイルに BOM を足さない
+		   (and (not (and (eq (char-encoding-type encoding) :utf8)
+				  (char-encoding-signature encoding)))
+			(eq *expected-fileio-encoding* *encoding-auto*)
+			(buffer-ascii-only-p))))
+      (set-buffer-fileio-encoding encoding))))
+
+(defun new-buffer-default-encoding-p ()
+  "カレントバッファが、ファイルのない (まだ保存していない) バッファで、文字コードを
+既定のものから変えていなければ t を返す。"
+  (and (null (get-buffer-file-name))
+       (eq (buffer-fileio-encoding)
+	   (or new-file-encoding *default-fileio-encoding*))))
 
 (defun find-file-lock-file ()
   (when (and lock-file
@@ -309,6 +379,8 @@
 	      (set-linux-default-eol-code buffer))
 	    (when file-exists
 	      (setq params (find-file-scan-params))))
+	  (unless encoding
+	    (find-file-set-default-encoding filename file-exists))
 	  (when read-only
 	    (setq buffer-read-only t))
 	  (when (or file-exists
@@ -444,6 +516,10 @@
   (setq filename (namestring filename))
   (when (and (null eol-code) (not append) (wsl-file-name-p filename))
     (setq eol-code (new-buffer-linux-eol-code)))
+  ;; Lisp が一時的なバッファを書き出すときは変えない
+  (when (and (interactive-p) (null char-encoding) (not append)
+	     (new-buffer-default-encoding-p))
+    (setq char-encoding (find-file-default-encoding filename)))
   (save-restriction
     (widen)
     (write-region (point-min) (point-max) filename append char-encoding eol-code)
@@ -458,8 +534,13 @@
     (require "remote")
     (return-from emacs-write-file (remote-save-buffer-as filename)))
   (let ((eol-code (and (wsl-file-name-p (namestring filename))
-		       (new-buffer-linux-eol-code))))
+		       (new-buffer-linux-eol-code)))
+	(encoding (and (interactive-p)
+		       (new-buffer-default-encoding-p)
+		       (find-file-default-encoding (namestring filename)))))
     (when (rename filename)
+      (when encoding
+	(set-buffer-fileio-encoding encoding))
       (when eol-code
 	(set-buffer-eol-code eol-code))
       (save-buffer))))
@@ -473,7 +554,12 @@
 
 (defun new-file ()
   (interactive)
-  (switch-to-buffer (create-new-buffer "*untitled*")))
+  (prog1
+      (switch-to-buffer (create-new-buffer "*untitled*"))
+    (let ((encoding (find-file-default-encoding nil)))
+      (when encoding
+	(set-buffer-fileio-encoding encoding)
+	(setq new-file-encoding encoding)))))
 
 (defun save-all-buffers ()
   (interactive)
