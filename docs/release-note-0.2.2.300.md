@@ -111,12 +111,10 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     今までは Shift_JIS でした。ASCII だけのファイルは、日本語を足して保存すると UTF-8 になります。
     Shift_JIS などと判定できるファイルは、今までどおり元の文字コードで保存します。
 
-    UTF-8 では正しく動かないことがある、以下のファイルは変えていません。
+    `.bat`、`.cmd`、`.vbs`、`.wsf`、`.reg`、`.ini`、`.inf` は、UTF-8 の日本語を正しく読めないことがあります。
+    日本語を含めて初めて保存するときに、Shift_JIS にするかを確認します (`.ps1` などでは、BOM 付きの UTF-8 にするか)。
+    対象は `*confirm-encoding-alist*` で変更できます。`nil` にすると確認しません。
 
-    * Shift_JIS のまま: `.l`、`.lsp`、`.xyzzy`、`.bat`、`.cmd`、`.vbs`、`.wsf`、`.reg`、`.ini`、`.inf`
-    * 新しい `.ps1` などは BOM 付きの UTF-8
-
-    種類ごとの文字コードは `*find-file-default-encoding-alist*` で変更できます。
     すべて今までどおりにするには、.xyzzy に以下を追加してください。
 
         (setq *find-file-default-encoding* nil)
@@ -161,7 +159,7 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   * UTF-8 の Lisp ファイルを読み込めるようにしました
 
     1 行目のモード行に `Encoding: utf-8` と書くか、BOM を付けると、`load` と `compile-file` が UTF-8 として読みます。
-    どちらもなければ、今までどおり Shift_JIS として読みます。
+    どちらもなければ、ファイル全体が UTF-8 として正しく、かなや漢字を含むときだけ UTF-8 として、それ以外は今までどおり Shift_JIS として読みます。
 
         ;;; -*- Mode: Lisp; Encoding: utf-8 -*-
 

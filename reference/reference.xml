@@ -17758,6 +17758,17 @@ FILENAME のファイルから Lisp の式を順に読み込んで評価しま�
 
 *load-path* からファイルを探したり、.lc を優先して読み込んだりはしません。そうする
 ときは load-library を使います。
+
+ファイルの文字コードは、次のように決めます。
+
+  1. 1 行目に -*- Encoding: utf-8 -*- のような指定があれば、それに従います
+     (UTF-8 以外の指定は Shift_JIS として読みます)。BOM があれば UTF-8 です。
+  2. 指定がなければ、ファイル全体が UTF-8 として正しく、かなや漢字を含むときだけ
+     UTF-8 として読みます。
+  3. それ以外は Shift_JIS として読みます。.lc も、いつも Shift_JIS です。
+
+補足：
+  UTF-8 のファイルは xyzzy 0.2.2.300 から読み込めます。
 </description>
 <seealso>load-library</seealso>
 <seealso>load-file</seealso>
@@ -43278,30 +43289,35 @@ Shift_JIS 以外に変えているときも、そちらを使います。
   xyzzy 0.2.2.300 から利用可能です。それより前は、いつも
   *default-fileio-encoding* を使っていました。
 </description>
-<seealso>*find-file-default-encoding-alist*</seealso>
+<seealso>*confirm-encoding-alist*</seealso>
 <seealso>*default-fileio-encoding*</seealso>
 <section>バッファ</section>
 <file>files.l</file>
 </chapter>
 
 <chapter>
-<title>*find-file-default-encoding-alist*</title>
+<title>*confirm-encoding-alist*</title>
 <type>Variable</type>
 <arguments></arguments>
 <package>editor</package>
 <description>
-*find-file-default-encoding* の代わりに使う文字コードを、ファイル名で決めるための
-連想リストです。(ファイル名の正規表現 . 文字コード) を並べます。大文字と小文字は
-区別しません。先に一致したものを使います。
+*find-file-default-encoding* の文字コードのままでは、日本語を正しく読めないことが
+あるファイルと、代わりに勧める文字コードの連想リストです。
+(ファイル名の正規表現 . 文字コード) を並べます。大文字と小文字は区別しません。
 
-初期値では、UTF-8 だと正しく動かないことがあるファイルを指定しています。
+新しいファイルや ASCII だけだったファイルを、日本語などを含めて初めて保存するとき
+に、文字コードを変えるかを確認します。答えは、ファイルを閉じるまで有効です。
+自分で文字コードを変えたときと、リモートや WSL のファイルでは確認しません。
 
-  Shift_JIS       : .l .lsp .xyzzy .bat .cmd .vbs .wsf .reg .ini .inf
-  BOM 付きの UTF-8 : .ps1 .psm1 .psd1 (新しいファイルだけ)
+初期値:
+  Shift_JIS        : .bat .cmd .vbs .wsf .reg .ini .inf
+  BOM 付きの UTF-8 : .ps1 .psm1 .psd1
+
+nil なら確認しません。
 
 例:
-  ;; Excel で開く CSV は Shift_JIS にする
-  (push '("\\.csv$" . *encoding-sjis*) *find-file-default-encoding-alist*)
+  ;; Excel で開く CSV も確認する
+  (push '("\\.csv$" . *encoding-utf8*) *confirm-encoding-alist*)
 
 補足：
   xyzzy 0.2.2.300 から利用可能です。
