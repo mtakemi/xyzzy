@@ -2,9 +2,16 @@
 
 xyzzy は[亀井哲弥氏](http://www.jsdlab.co.jp/~kamei/) が開発した、Common Lisp っぽい言語で拡張可能な
 Emacs っぽいテキストエディタのようなものです。
-2ch とか Twitter とか五目並べができたり、テキストファイルの読み書きができます。
+2ch とか Twitter ができたり、テキストファイルの読み書きができます。
 
 現在は亀井氏に変わり有志によって開発が継続しています。
+
+このリポジトリは、[xyzzy-022/xyzzy](https://github.com/xyzzy-022/xyzzy) の 0.2.2.253 をもとにした派生版です。
+64bit 版への移行、リモートのファイルの編集、セキュリティの改善などを加えています。
+オリジナルの開発者とは関係がないので、不具合は[こちらの Issues](https://github.com/mtakemi/xyzzy/issues) に報告してください。
+
+  * 変更点: [リリースノート](docs/release-note-0.2.2.300.md)
+  * ダウンロード: [Releases](https://github.com/mtakemi/xyzzy/releases)
 
 
 ----
@@ -51,10 +58,8 @@ xyzzy 0.2.2 系列は以下の観点を重視したバージョンです。
 
 ## 開発
 
-https://github.com/xyzzy はすでにアカウントが取られていたので https://github.com/xyzzy-022
-という GitHub Organization で行います。
-
-開発したい人は Organization に追加するので、とりあえず Pull Request を送ってください。
+オリジナルの開発は https://github.com/xyzzy-022 という GitHub Organization で行われています。
+この派生版への変更は、https://github.com/mtakemi/xyzzy に Pull Request を送ってください。以下の方針は、オリジナルから引き継いでいます。
 
   * ブランチモデルは [A successful Git branching model] に従います
     * topic ブランチ、develop ブランチ、release ブランチ、master ブランチ
@@ -103,9 +108,18 @@ https://github.com/xyzzy はすでにアカウントが取られていたので 
 ## リリース
 
   * リリースは不定期
-    * 以前は毎月 29 日（肉の日）に定期リリースしていたが、0.2.2.253 (2014-04-29) 以降は止まっている
-  * リリース手順は `dist.bat VERSION`（タグ作成、クリーンビルド、zip 作成。64bit 版を作る。32bit 版は `dist.bat VERSION Win32`）
+    * オリジナルは、毎月 29 日（肉の日）の定期リリースのあと、0.2.2.253 (2014-04-29) で止まっている
+  * リリース手順
+    1. `src/version.h` の `PROGRAM_MINOR_REVISION` を上げ、`docs/release-note-VERSION.md` を書いてリリース日を入れる
+    2. push して、CI が成功することを確かめる
+    3. `git tag -a v0.2.2.300 -m "xyzzy 0.2.2.300"` のようにタグを作って、push する
+    4. GitHub Actions (`.github/workflows/release.yml`) がビルドとテストを行い、zip を付けた Release の下書きを作る
+    5. 下書きの内容を確かめて、GitHub の画面で公開する
+  * zip には、このリポジトリの CI でビルドしたことの証明 (GitHub の artifact attestation) を付ける。次のように確かめられる
+    * `gh attestation verify xyzzy-0.2.2.300.zip --repo mtakemi/xyzzy`
+  * 手元で作るときは `dist.bat VERSION`（タグ作成、クリーンビルド、zip 作成。64bit 版を作る。32bit 版は `dist.bat VERSION Win32`）
   * バージョン番号は 0.2.2.x の x 部分をリリースのたびにインクリメント
+    * オリジナルの番号と重ならないように、この派生版は 0.2.2.300 から始める
     * 修正の大小にかかわらず常に 1 づつ増やしていく
     * 0.2.2.65535 まで使える
 

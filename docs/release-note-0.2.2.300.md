@@ -1,13 +1,19 @@
 xyzzy リリースノート
 ====================
 
-  * バージョン: 0.2.2.254
+  * バージョン: 0.2.2.300
   * リリース日: 未定
-  * ホームページ: <http://xyzzy-022.github.com>
+  * ホームページ: <https://github.com/mtakemi/xyzzy>
 
 
 重要なお知らせ
 --------------
+
+  * **オリジナルの 0.2.2.253 をもとにした派生版です**
+
+    [xyzzy-022/xyzzy] とは別に開発しています。不具合は[こちらの Issues](https://github.com/mtakemi/xyzzy/issues) に報告してください。
+    オリジナルの番号と重ならないように、0.2.2.300 から始めました。
+    `(software-version)` で新しさを比べている Lisp は、今までどおり動きます。
 
   * **Windows 10 以降専用になりました**
 
@@ -41,7 +47,7 @@ xyzzy リリースノート
 以下の手順で 0.2.2.235 以降からアップデートしてください。
 
   1. 使っている xyzzy のバックアップ取得
-  2. 0.2.2.254 を上書き
+  2. 0.2.2.300 を上書き
   3. $XYZZY/html があれば削除 ($XYZZY/docs/old に移動しています)
   4. xyzzy.wxp を削除
   5. xyzzy.exe 起動
@@ -87,6 +93,16 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     カレントディレクトリにしかないときはエラーになるので、使う場合は `*diff-command-name*` などに場所も書いてください。
 
     `#ifdef` を隠す機能では、フォルダにある .hide-if の内容を、初めて使うときに確認します。
+
+  * 利用条件やソースが分からないファイルを、配布物から外しました
+
+    * 五目並べ (gomoku.l)
+    * 辞書を作るツール (etc/gendic.exe、etc/gendicnm.exe)
+    * 電八の拡張用の DLL (etc/dxflush.dxa)
+
+    使っている場合は、0.2.2.253 のものをそのまま使えます (上書きで更新すれば残ります)。
+    作成済みの辞書も、今までどおり使えます。
+    五目並べはメニューから外したので、`M-x load-library` で gomoku を読み込んでから `M-x gomoku` を実行してください。
 
   * `os-major-version` などが実際の Windows のバージョンを返すようになりました
 
@@ -153,6 +169,13 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
   * SSL/TLS の接続で、再ネゴシエーションに失敗することがある問題と、クライアント証明書を要求されると処理が終わらなくなることがある問題を修正
 
+  * SSL/TLS の接続を `finish-output` せずに閉じると、残っていたデータが暗号化されずに送られる問題を修正
+
+    閉じずに使わなくなったときも同じでした。相手には届かず、通信経路では読めました。
+    閉じるときは暗号化して送り、閉じずに使わなくなったときは送らずに捨てます。
+
+  * SSL/TLS の接続と同時に届いたデータが失われることがある問題と、16 KB を超えるデータを `socket-stream-send-oob-data` で送ると異常終了することがある問題を修正
+
   * 7-zip32.dll を使うと、2 回目以降の書庫の操作やほかの DLL の読み込みに失敗することがある問題を修正
 
   * `ole-enumerator-skip` で COUNT を省略すると異常終了し、指定しても 1 つしか読み飛ばさない問題を修正
@@ -186,6 +209,8 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
   * ソケットを Winsock 2 に移行 (IPv4 のみ)
 
+  * SSL/TLS の処理 (src/sockssl.cc) を書き直し
+
   * zlib 1.3.1 へ更新
 
   * Visual Studio 2026 に移行
@@ -218,10 +243,11 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     この設定は、xyzzy から起動したバッチファイルなどにも引き継がれます。
     カレントディレクトリのプログラムは、`.\foo` のように場所を書けば実行できます。
 
-  * <https://github.com/xyzzy-022/xyzzy/issues?labels=bug&state=open>
+  * <https://github.com/mtakemi/xyzzy/issues>
 
 
-`(provide "xyzzy-0.2.2.254")`
+`(provide "xyzzy-0.2.2.300")`
 
   [QuickTour - XyzzyWiki]: http://xyzzy.s53.xrea.com/wiki/index.php?QuickTour
   [64bit 版への移行ガイド]: x64-migration.md
+  [xyzzy-022/xyzzy]: https://github.com/xyzzy-022/xyzzy

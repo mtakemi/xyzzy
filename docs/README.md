@@ -196,4 +196,4 @@ xyzzy がすでに動作している場合、<b>-image</b>、<b>-config</b>、<b
 使用条件など
 ------------
 
-[LICENSE](https://github.com/xyzzy-022/xyzzy/blob/develop/LICENSE) を参照してください。
+[LICENSE](https://github.com/mtakemi/xyzzy/blob/develop/LICENSE) を参照してください。
