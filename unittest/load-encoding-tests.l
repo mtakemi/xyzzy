@@ -2,7 +2,8 @@
 ;;; load-encoding-tests.l
 ;;;
 ;;; load / compile-file は、1 行目に "-*- ... Encoding: utf-8 -*-" があるか、
-;;; UTF-8 の BOM で始まるソースを UTF-8 で読む。それ以外は従来どおり
+;;; UTF-8 の BOM で始まるソースを UTF-8 で読む。指定がなければ、全体が UTF-8 として
+;;; 正しく、かなや漢字を含むときだけ UTF-8 で読む。それ以外は従来どおり
 ;;; Shift_JIS で読む (src/lread.cc の open_lisp_source)。
 
 (defvar *load-encoding-tests-value* nil)
@@ -124,3 +125,63 @@
 (deftest open-lisp-source-missing-file ()
   (si:*open-lisp-source "load-encoding-tests--no-such-file.l")
   !! file-not-found)
+
+(defun load-encoding-tests--load-bytes (bytes &optional (suffix "l"))
+  "(setq *load-encoding-tests-value* \"BYTES\") を load して、文字コードのリストを返す。"
+  (let ((file (make-temp-file-name "xyz" suffix)))
+    (unwind-protect
+	(progn
+	  (with-open-file (o file :direction :output :encoding :binary)
+	    (princ "(setq *load-encoding-tests-value* \"" o)
+	    (dolist (x bytes) (write-char (code-char x) o))
+	    (princ "\")\r\n" o))
+	  (setq *load-encoding-tests-value* nil)
+	  (load file :verbose nil)
+	  *load-encoding-tests-value*)
+      (delete-file file))))
+
+(deftest load-utf8-source-without-declaration ()
+  "指定がなくても、全体が UTF-8 なら UTF-8 で読む"
+  (values
+   (load-encoding-tests--load "(setq *load-encoding-tests-value* \"日本語～－表ソ\")\n" *encoding-utf8n*)
+   (load-encoding-tests--load ";;; -*- Mode: Lisp -*-
+(setq *load-encoding-tests-value* \"漢字\")\n" *encoding-utf8n* *eol-crlf*))
+  => "日本語～－表ソ"
+  => "漢字")
+
+(deftest load-source-declared-as-sjis ()
+  "Shift_JIS と指定してあれば、UTF-8 として正しくても Shift_JIS で読む"
+  (string= (load-encoding-tests--load ";;; -*- Encoding: shift_jis -*-
+(setq *load-encoding-tests-value* \"ああ\")\n" *encoding-utf8n*)
+	   "ああ")
+  => nil)
+
+(deftest load-ambiguous-source-as-sjis ()
+  "UTF-8 と確かでないものは、Shift_JIS で読む"
+  (values
+   ;; 半角カナ 2 文字 (UTF-8 の 2 バイトの文字としても正しい)
+   (load-encoding-tests--load-bytes '(#xc3 #xbd #xc4 #xb0))
+   ;; UTF-8 のかなのあとに、UTF-8 として正しくないバイトがある
+   (string= (load-encoding-tests--load-bytes '(#xe3 #x81 #x82 #x82 #xa0)) "あ")
+   ;; .lc は、いつも Shift_JIS
+   (string= (load-encoding-tests--load-bytes '(#xe3 #x81 #x82 #xe3 #x81 #x82) "lc") "ああ")
+   (string= (load-encoding-tests--load-bytes '(#xe3 #x81 #x82 #xe3 #x81 #x82)) "ああ"))
+  => "ﾃｽﾄｰ"
+  => nil
+  => nil
+  => t)
+
+(deftest compile-utf8-source-without-declaration ()
+  (let* ((file (load-encoding-tests--write
+		"(setq *load-encoding-tests-value* \"日本語\")\n" *encoding-utf8n*))
+	 (lc (compile-file-pathname file)))
+    (unwind-protect
+	(progn
+	  (compile-file file)
+	  (setq *load-encoding-tests-value* nil)
+	  (load lc :verbose nil)
+	  *load-encoding-tests-value*)
+      (delete-file file)
+      (when (file-exist-p lc)
+	(delete-file lc))))
+  => "日本語")

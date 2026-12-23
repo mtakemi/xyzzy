@@ -2118,19 +2118,23 @@ utf8_encoding_name_p (const char *p, const char *e)
   return 0;
 }
 
+enum source_encoding {source_unspecified, source_canonical, source_utf8};
+
 /// <summary>
-/// Returns nonzero if a Lisp source starting with B (SIZE bytes) is
-/// written in UTF-8: it starts with the UTF-8 BOM, or its first line has
-/// "-*- ... Encoding: utf-8 ... -*-".  *SKIP is set to the size of the BOM.
+/// Returns the encoding declared at the beginning of a Lisp source starting
+/// with B (SIZE bytes): source_utf8 if it starts with the UTF-8 BOM, or if
+/// its first line has "-*- ... Encoding: utf-8 ... -*-"; source_canonical if
+/// the first line names another encoding; source_unspecified otherwise.
+/// *SKIP is set to the size of the BOM.
 /// </summary>
-static int
-utf8_lisp_source_p (const char *b, size_t size, size_t *skip)
+static source_encoding
+lisp_source_encoding (const char *b, size_t size, size_t *skip)
 {
   *skip = 0;
   if (size >= 3 && !memcmp (b, "\xef\xbb\xbf", 3))
     {
       *skip = 3;
-      return 1;
+      return source_utf8;
     }
   const char *le = static_cast <const char *> (memchr (b, '\n', size));
   if (!le)
@@ -2143,7 +2147,7 @@ utf8_lisp_source_p (const char *b, size_t size, size_t *skip)
         while (me + 3 <= le && memcmp (me, "-*-", 3))
           me++;
         if (me + 3 > le)
-          return 0;
+          return source_unspecified;
         static const char key[] = "coding:";
         const size_t kl = sizeof key - 1;
         for (const char *q = ms; q + kl <= me; q++)
@@ -2157,17 +2161,80 @@ utf8_lisp_source_p (const char *b, size_t size, size_t *skip)
               const char *ve = v;
               while (ve < me && *ve != ';' && *ve != ' ' && *ve != '\t')
                 ve++;
-              return utf8_encoding_name_p (v, ve);
+              return utf8_encoding_name_p (v, ve) ? source_utf8 : source_canonical;
             }
-        return 0;
+        return source_unspecified;
       }
-  return 0;
+  return source_unspecified;
+}
+
+/// <summary>
+/// B から SIZE バイトの全体が UTF-8 として正しく、3 バイト以上の文字 (かなや漢字など)
+/// を含めば true を返す。
+/// </summary>
+/// <remarks>
+/// 文字コードの指定がない Lisp のソースが UTF-8 かどうかを調べる。Shift_JIS のソースを
+/// 取り違えないように、少しでも UTF-8 として正しくなければ false にする。2 バイトの文字
+/// だけのものは、Shift_JIS の半角カナ 2 文字と区別できないので、false にする。
+/// </remarks>
+static bool
+japanese_utf8_text_p (const char *b, size_t size)
+{
+  bool found = false;
+  const u_char *p = reinterpret_cast <const u_char *> (b);
+  const u_char *const pe = p + size;
+  while (p < pe)
+    {
+      u_char c = *p++;
+      if (c < 0x80)
+        continue;
+      int trail;
+      u_char lo = 0x80, hi = 0xbf; // 2 バイト目の範囲
+      if (c >= 0xc2 && c <= 0xdf)
+        trail = 1;
+      else if (c >= 0xe0 && c <= 0xef)
+        {
+          trail = 2;
+          if (c == 0xe0)
+            lo = 0xa0;
+          else if (c == 0xed)
+            hi = 0x9f; // サロゲート
+        }
+      else if (c >= 0xf0 && c <= 0xf4)
+        {
+          trail = 3;
+          if (c == 0xf0)
+            lo = 0x90;
+          else if (c == 0xf4)
+            hi = 0x8f;
+        }
+      else
+        return false;
+      if (pe - p < trail || *p < lo || *p > hi)
+        return false;
+      for (int i = 1; i < trail; i++)
+        if ((p[i] & 0xc0) != 0x80)
+          return false;
+      p += trail;
+      if (trail >= 2)
+        found = true;
+    }
+  return found;
+}
+
+/// <summary>PATH がバイトコンパイルしたファイル (.lc) なら true を返す。</summary>
+static bool
+compiled_lisp_file_p (const char *path)
+{
+  size_t l = strlen (path);
+  return l >= 3 && !_stricmp (path + l - 3, ".lc");
 }
 
 /// <summary>
 /// Opens a Lisp source file for reading.  A source written in UTF-8
-/// (see utf8_lisp_source_p) is decoded and returned as a string input
-/// stream; any other file is returned as a file stream in the canonical
+/// (see lisp_source_encoding; without a declaration, the whole file has to be
+/// valid UTF-8, see japanese_utf8_text_p) is decoded and returned as a string
+/// input stream; any other file is returned as a file stream in the canonical
 /// encoding (Shift_JIS), as before.
 /// </summary>
 /// <param name="filename">The file to open.</param>
@@ -2197,7 +2264,10 @@ open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
   char head[1024];
   size_t headl = fread (head, 1, sizeof head, f.fp);
   size_t skip;
-  if (!utf8_lisp_source_p (head, headl, &skip))
+  source_encoding source = lisp_source_encoding (head, headl, &skip);
+  // .lc はいつも Shift_JIS で書き出される
+  if (source == source_canonical
+      || (source == source_unspecified && compiled_lisp_file_p (path)))
     return stream;
 
   protect_gc gcpro1 (stream);
@@ -2206,7 +2276,13 @@ open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
     return stream;
   safe_ptr <char> buf = new char [size + 1];
   if (fread (buf, 1, size, f.fp) != static_cast <size_t> (size))
-    file_error (ERROR_READ_FAULT, *pathname);
+    {
+      if (source == source_unspecified)
+        return stream;
+      file_error (ERROR_READ_FAULT, *pathname);
+    }
+  if (source == source_unspecified && !japanese_utf8_text_p (buf, size))
+    return stream;
 
   // CRLF is read as LF, as a file stream in the canonical encoding does.
   long n = 0;
