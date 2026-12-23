@@ -1,3 +1,8 @@
+// TLS のクライアント (Schannel)
+//
+// 0.2.2.253 までの版は、Leon Finker 氏のコード (7/2002) をもとにしていた。
+// 0.2.2.300 で、構造から書き直した (LEGAL.md を参照)。
+
 #include "stdafx.h"
 #include "ed.h"
 #include "safe_ptr.h"
