@@ -38,7 +38,7 @@
 				       (marker-point x))
 				      ((bufferp x)
 				       (unless (deleted-buffer-p x)
-					 (cons (get-buffer-file-name x)
+					 (cons (buffer-persistent-file-name x)
 					       (buffer-name x))))
 				      (t x)))
 			    x))
@@ -52,7 +52,7 @@
 		  (let ((f (cadr x)))
 		    (when f
 		      (setf (cadr x)
-			    (or (and (car f) (get-file-buffer (car f)))
+			    (or (and (car f) (session-find-file-buffer (car f)))
 				(find-buffer (cdr f)))))))
 	      (caddr conf))
 	(cadddr conf)))
@@ -63,7 +63,7 @@
       (mapc #'(lambda (buffer)
 		(when (file-visited-p buffer)
 		  (set-buffer buffer)
-		  (push (list (get-buffer-file-name buffer)
+		  (push (list (buffer-persistent-file-name buffer)
 			      (point)
 			      (cons buffer-mode
 				    (mapcan #'(lambda (mode)
@@ -80,33 +80,95 @@
 				      *buffer-info-variable-list*))
 			info)))
 	    (buffer-list :buffer-bar-order t))
-      (nreverse info))))
+      ;; 開かなかったリモートのファイルも、記録に残す
+      (setq *session-unopened-remote-info*
+	    (remove-if #'(lambda (i) (session-find-file-buffer (car i)))
+		       *session-unopened-remote-info*))
+      (nconc (nreverse info) (reverse *session-unopened-remote-info*)))))
+
+;;; リモートのファイル (lisp/remote.l) は /ssh:... の名前で記録する。読み込むときは、
+;;; 接続してよいかを 1 回だけ確認して開く。
+
+;; 読み込んだセッションにあって、開かなかった (開けなかった) リモートのファイルの
+;; 情報。次にセッションを保存するときに、記録から消えないように書き戻す
+(defvar *session-unopened-remote-info* nil)
+
+(defun session-find-file-buffer (name)
+  "セッションに記録した NAME のファイルを開いているバッファを返す。"
+  (if (remote-file-name-p name)
+      (find name (buffer-list) :key #'buffer-persistent-file-name :test #'equal)
+    (get-file-buffer name)))
+
+(defun session-remote-host (name)
+  "リモートの名前 NAME の、接続先の部分 (/ssh:HOST:) を返す。"
+  (if (string-match "/\\(ssh\\|scp\\|plink\\):[^:/]+:" name)
+      (subseq name (match-beginning 0) (match-end 0))
+    name))
+
+(defun session-confirm-remote (names)
+  "リモートのファイル NAMES を、接続して開いてよいかを確認する。"
+  (let ((max 10))
+    (yes-or-no-p "リモートのファイルが ~D 個あります。接続して開きますか?~%~{~%  ~A~}~@[~%  ...~]"
+		 (length names)
+		 (subseq names 0 (min max (length names)))
+		 (> (length names) max))))
+
+(defun restore-buffer-info-1 (i)
+  "list-buffer-info の 1 つ分の情報 I のファイルを開いて、状態を戻す。"
+  (let ((file (pop i))
+	(point (pop i))
+	(mode (pop i))
+	(minor nil))
+    (when (listp mode)
+      (setq minor (cdr mode))
+      (setq mode (car mode)))
+    (let ((*find-file-auto-mode-function* mode))
+      (find-file file))
+    (goto-char point)
+    (mapc #'(lambda (f) (and (fboundp f) (funcall f))) minor)
+    (mapc #'(lambda (x)
+	      (when (and (car x) (symbolp (car x)))
+		(make-local-variable (car x))
+		(set (car x) (cdr x))))
+	  (pop i))))
 
 (defun restore-buffer-info (info)
-  (let ((obuffer (selected-buffer)))
-    (mapc #'(lambda (i)
-	      (let ((file (pop i)))
-		(when (file-exist-p file)
-		  (handler-case
-		      (let ((point (pop i))
-			    (mode (pop i))
-			    (minor nil))
-			(when (listp mode)
-			  (setq minor (cdr mode))
-			  (setq mode (car mode)))
-			(let ((*find-file-auto-mode-function* mode))
-			  (find-file file))
-			(goto-char point)
-			(mapc #'(lambda (f) (and (fboundp f) (funcall f))) minor)
-			(mapc #'(lambda (x)
-				  (when (and (car x) (symbolp (car x)))
-				    (make-local-variable (car x))
-				    (set (car x) (cdr x))))
-			      (pop i)))
-		    (file-error (c)
-		      (si:*print-condition c))))))
-	  info)
-    (set-buffer obuffer)))
+  (let* ((obuffer (selected-buffer))
+	 (remote (remove-if-not #'remote-file-name-p (mapcar #'car info)))
+	 (connect (and remote (session-confirm-remote remote)))
+	 (failed-hosts nil)
+	 (failed nil))
+    (when connect
+      (require "remote"))
+    (dolist (i info)
+      (let ((file (car i)))
+	(cond ((not (remote-file-name-p file))
+	       (when (file-exist-p file)
+		 (handler-case
+		     (restore-buffer-info-1 i)
+		   (file-error (c)
+		     (si:*print-condition c)))))
+	      ((or (not connect)
+		   ;; つながらなかったホストには、もう一度つなごうとしない
+		   (member (session-remote-host file) failed-hosts :test #'equal))
+	       (when connect
+		 (push file failed))
+	       (push i *session-unopened-remote-info*))
+	      (t
+	       (handler-case
+		   (if (remote-name-exist-p file)
+		       (restore-buffer-info-1 i)
+		     (push file failed))
+		 ((or error quit) ()
+		   (push file failed)
+		   (push i *session-unopened-remote-info*)
+		   (unless (remote-name-connected-p file)
+		     (push (session-remote-host file) failed-hosts))))))))
+    (set-buffer obuffer)
+    (when failed
+      (message-box (format nil "次のリモートのファイルは開けませんでした。~%~{~%  ~A~}"
+			   (reverse failed))
+		   nil '(:exclamation)))))
 
 (defun save-session-info (s)
   (save-current-pseudo-frame)
@@ -178,6 +240,7 @@
   (delete-all-pseudo-frames create-new)
   (delete-other-windows)
   (setq *current-session-file-name* nil)
+  (setq *session-unopened-remote-info* nil)
   (clear-message))
 
 (defun close-session-dialog (&optional noask)

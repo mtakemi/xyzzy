@@ -40800,6 +40800,9 @@ ARG が与えられたとき (SV が non-nil のとき) は
   NOWARN : 指定されたファイルがすでに存在するときの動作
         non-nil   黙って上書きする
         nil       メッセージボックスを表示して確認する
+
+リモートのファイルは /ssh:HOST:PATH などの名前で保存され、復元するときに、接続し
+て開いてよいかを確認します。
 </description>
 <seealso>load-session</seealso>
 <link></link>
@@ -41384,6 +41387,9 @@ write-file で APPEND を non-nil にした場合と同じです。
 <description>
 バッファの内容を FILENAME に書き込みます。
 同時にバッファ名およびバッファに関連付けられたファイルも変更します。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。リモートに同じ
+名前のファイルがあれば、上書きしてよいかを確認します。
 </description>
 <seealso>save-buffer</seealso>
 <seealso>write-file</seealso>
@@ -41405,6 +41411,9 @@ write-file で APPEND を non-nil にした場合と同じです。
   APPEND        : non-nil ならファイルに追加します。
   CHAR-ENCODING : エンコーディングを指定します。
   EOL-CODE      : 改行コードを指定します。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。リモートに同じ
+名前のファイルがあれば、上書きしてよいかを確認します。
 </description>
 <seealso>append-file</seealso>
 <seealso>save-buffer</seealso>
