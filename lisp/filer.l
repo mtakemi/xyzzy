@@ -1706,7 +1706,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 
 (defun filer-buffer-remote-directory ()
   "リモートのファイルのバッファで、接続が残っていれば、そのディレクトリを返す。"
-  (let ((file (and (fboundp 'remote-buffer-remote-file-name)
+  (let ((file (and (fboundp 'remote-buffer-info)
 		   (remote-buffer-remote-file-name))))
     (and file
 	 (*filer-remote-directory-available-p file)

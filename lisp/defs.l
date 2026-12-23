@@ -273,7 +273,7 @@
 
 (export 'shell)
 (autoload 'shell "shell" t)
-(export 'open-terminal)
+(export '(open-terminal *open-terminal-use-windows-terminal*))
 (autoload 'open-terminal "terminal" t)
 
 (export 'hide-ifdef)
