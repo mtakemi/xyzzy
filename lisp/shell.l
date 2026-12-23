@@ -116,7 +116,9 @@
 	       (unless *shell-echo*
 		 (insert cmd "\n"))))
 	(set-marker (process-marker process))
-	(process-send-string process (concatenate 'string cmd *shell-ret*))))))
+	(process-send-string process (concatenate 'string cmd *shell-ret*))
+	(when (shell-remote-p)
+	  (remote-shell-note-input))))))
 
 (defun shell-alternate-send-input ()
   (interactive)

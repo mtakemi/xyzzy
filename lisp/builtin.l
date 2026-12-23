@@ -612,6 +612,8 @@
 (si::defun-builtin hmac-sha-384 (key input-string-or-stream &key binary))
 (si::defun-builtin hmac-sha-512 (key input-string-or-stream &key binary))
 (si::defun-builtin inflate-stream (input-string-or-stream &optional output-stream max-length))
+(si::defun-builtin kbd-macro-running-p ())
+(si::defun-builtin set-kbd-secret-mode (flag))
 (si::defun-builtin *load-library (filename &key :no-suffix :if-does-not-exist :no-message))
 (si::defun-builtin *open-lisp-source (filename))
 (si::defun-builtin *set-readtable-case (readtable case))

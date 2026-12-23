@@ -7,7 +7,8 @@
 
 kbd_queue::kbd_queue ()
      : head (0), tail (0), pending (lChar_EOF), last_ime_status (-1),
-       current_mode (im_normal), kbd_macro (0), delayed_activate (0), in_hook (0),
+       current_mode (im_normal), kbd_macro (0), secret_mode (0), macro_depth (0),
+       delayed_activate (0), in_hook (0),
        last_command_key_index (0), command_key_keeped (0), st_timeout (-1),
        reconv (0), putc_pending (-1), ime_prop (0), unicode_kbd (0), gc_timer (0)
 {
@@ -116,17 +117,20 @@ kbd_queue::peek (int req_mouse_move)
     }
   else
     {
-      if (kbd_macro)
+      if (kbd_macro && !secret_mode)
         c = macro_char ();
       else
         {
           if (head == tail)
             return lChar_EOF;
           c = cc[head];
+          // 最近のキー (get-recent-keys) にも残さない
+          if (secret_mode)
+            cc[head] = '*';
           head = (head + 1) % QUEUE_MAX;
           if (!req_mouse_move && char_mouse_move_p (Char (c)))
             return lChar_EOF;
-          if (save_p () && !(c & LCHAR_MENU) && !char_mouse_move_p (Char (c)))
+          if (save_p () && !secret_mode && !(c & LCHAR_MENU) && !char_mouse_move_p (Char (c)))
             {
               if (nsaved == KBDMACRO_MAX)
                 stop_macro ();
@@ -251,7 +255,7 @@ kbd_queue::sleep_for (DWORD timeout)
 int
 kbd_queue::listen ()
 {
-  if (kbd_macro || pending != lChar_EOF || head != tail)
+  if ((kbd_macro && !secret_mode) || pending != lChar_EOF || head != tail)
     return 1;
   process_events ();
   xsymbol_value (Vquit_flag) = Qnil;
@@ -1301,6 +1305,26 @@ lisp
 Fkbd_macro_saving_p ()
 {
   return boole (app.kbdq.save_p ());
+}
+
+/// <summary>キーボードマクロを実行していれば t を返す。</summary>
+lisp
+Fsi_kbd_macro_running_p ()
+{
+  return boole (app.kbdq.executing_macro_p ());
+}
+
+/// <summary>
+/// 秘密の文字 (パスワードなど) を読んでいる間かどうかを設定する。その間に読んだキーは、
+/// 記録中のキーボードマクロにも最近のキーにも残さない。キーボードマクロの実行中でも、
+/// マクロの続きではなくキーボードから読む。
+/// </summary>
+/// <param name="flag">nil なら元に戻す。</param>
+/// <returns>前の状態。</returns>
+lisp
+Fsi_set_kbd_secret_mode (lisp flag)
+{
+  return boole (app.kbdq.set_secret_mode (flag != Qnil));
 }
 
 lisp

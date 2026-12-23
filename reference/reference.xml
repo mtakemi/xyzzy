@@ -45113,4 +45113,45 @@ xyzzyを終了するときに、PROCESSが動いていれば確認するならt�
 <file>builtin.l</file>
 </chapter>
 
+<chapter>
+<title>si:kbd-macro-running-p</title>
+<type>Function</type>
+<arguments>kbd-macro-running-p</arguments>
+<package>system</package>
+<description>
+キーボードマクロを実行していれば t を返します。マクロの最後のキーで呼ばれた
+コマンドの処理が終わるまでは、実行中とみなします。
+</description>
+<seealso>kbd-macro-saving-p</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:set-kbd-secret-mode</title>
+<type>Function</type>
+<arguments>set-kbd-secret-mode FLAG</arguments>
+<package>system</package>
+<description>
+FLAG が nil でなければ、パスワードなどの秘密の文字を読む状態にします。nil なら元に
+戻します。前の状態を t か nil で返します。
+
+この状態の間に read-char などで読んだキーは、記録中のキーボードマクロにも、
+get-recent-keys で得られる最近のキーにも残りません。キーボードマクロを実行していても、
+マクロの続きではなくキーボードから読みます。
+
+必ず元に戻るように、unwind-protect の中で使ってください。
+
+使用例：
+  (let ((old (si:set-kbd-secret-mode t)))
+    (unwind-protect
+        (read-char *keyboard*)
+      (si:set-kbd-secret-mode old)))
+</description>
+<seealso>get-recent-keys</seealso>
+<seealso>start-save-kbd-macro</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
 </book>
