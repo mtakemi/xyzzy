@@ -46,15 +46,29 @@
 	 (setq *shell-ret* "\n" *shell-echo* nil)))
   (run-hooks '*shell-mode-hook*))
 
+(defun shell-wsl-directory ()
+  "カレントバッファのディレクトリが WSL のディレクトリ (//wsl.localhost/DISTRO/PATH など)
+なら、それを返す。ローカルのシェルのバッファでは、そのままそのシェルを使うので nil。"
+  (let ((dir (default-directory)))
+    (and (not (eq buffer-mode 'shell-mode))
+	 (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/[^/]" dir)
+	 dir)))
+
 (defun shell (&optional local)
   "シェルのバッファを開く。リモートのファイル (/ssh:HOST:PATH など) のバッファでは、
-そのホストのシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルのシェルを開く。"
+そのホストのシェルを開く。WSL のファイル (//wsl.localhost/DISTRO/PATH など) のバッファでは、
+そのディストリビューションのシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルの
+シェルを開く。"
   (interactive "p")
   (let ((vec (and (fboundp 'remote-buffer-directory-vec)
 		  (remote-buffer-directory-vec (selected-buffer)))))
     (when (and vec (not local))
       (require "remote")
       (return-from shell (remote-shell vec)))
+    (let ((wsl (and (not local) (not vec) (shell-wsl-directory))))
+      (when wsl
+	(require "remote")
+	(return-from shell (remote-shell (remote-wsl-vec wsl)))))
     (set-buffer (get-buffer-create "*Shell*"))
     (let ((proc (buffer-process (selected-buffer))))
       (and proc (eq (process-status proc) ':run)
