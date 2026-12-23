@@ -287,11 +287,12 @@
                             u (si:chunk-size u))
        (c:last-win32-error))
      (progn
-       (setf u (si:make-chunk nil 1))
+       ;; 2 文字以上は入らない (大きさは文字数で渡す)
+       (setf u (si:make-chunk nil 2))
        (setf (c:last-win32-error) 0)
        (MultiByteToWideChar 932 0
                             a (si:chunk-size a)
-                            u (si:chunk-size u))
+                            u 1)
        (c:last-win32-error))
      ))
   => 0

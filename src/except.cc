@@ -191,7 +191,8 @@ se_handler (u_int code, EXCEPTION_POINTERS *ep)
 #endif
 
 #ifdef DEBUG
-  if (code == EXCEPTION_IN_PAGE_ERROR)
+  // デバッガーで動かしているときは、例外が起きた場所で止まるようにする
+  if (code == EXCEPTION_IN_PAGE_ERROR || !IsDebuggerPresent ())
     throw Win32Exception (code, ep);
 #else
   throw Win32Exception (code, ep);
