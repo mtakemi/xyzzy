@@ -19,14 +19,15 @@
 	(return nil))
       (sleep-for 0.02))))
 
-(defmacro with-process-tests-process ((var command) &body body)
+(defmacro with-process-tests-process ((var command &optional (pseudo-console t)) &body body)
   `(let ((buffer (create-new-buffer " *process-tests*"))
 	 (,var nil))
      (setq *process-tests-console* "" *process-tests-output* "")
      (unwind-protect
 	 (progn
-	   (setq ,var (make-process ,command :output buffer :pseudo-console t
-				    :show :hide))
+	   (setq ,var (make-process ,command :output buffer
+				    :pseudo-console ,pseudo-console :show :hide
+				    :outcode *encoding-utf8n*))
 	   (set-process-console-filter
 	    ,var #'(lambda (p s) (setq *process-tests-console* (concat *process-tests-console* s))))
 	   (set-process-filter
@@ -144,3 +145,18 @@ set /p のプロンプトは標準出力に出る"
 	  (delete-file f :if-access-denied :force))
 	(delete-directory dir))))
   => ((4 t) (3 nil)))
+
+(deftest pseudo-console-input ()
+  ":pseudo-console :input なら標準入力もコンソールになり、process-send-string で
+送った文字列もコンソールからの入力になる。標準出力はパイプのまま"
+  (with-process-tests-process (p "cmd /c set /p x=input: & call echo got:%x%" :input)
+    (values (process-tests--wait #'(lambda () (string-match "input:" *process-tests-output*)))
+	    (process-send-string p "日本語 abc\r")
+	    (process-tests--wait #'(lambda () (eq (process-status p) :exit)))
+	    (and (string-match "got:日本語 abc\n$" *process-tests-output*) t)
+	    (and (string-match "got:" *process-tests-console*) t)))
+  => t
+  => t
+  => t
+  => t
+  => nil)

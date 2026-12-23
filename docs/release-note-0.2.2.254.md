@@ -124,6 +124,7 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
     標準入出力ではなくコンソールを読み書きするプログラム (ssh のパスワード入力など) とやり取りできます。
     `process-send-console-string`、`set-process-console-filter`、`process-console-filter` もあわせて追加しました。
+    `:pseudo-console` に `:input` を指定すると、標準入力もコンソールになります (`docker exec -it` など)。
 
   * 以下の関数と変数を追加しました
 

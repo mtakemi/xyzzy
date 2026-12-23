@@ -743,6 +743,16 @@ namespace
     void *lpAttributeList;
   };
 
+  /// <summary>make-process の :pseudo-console の値。</summary>
+  enum pseudo_console_mode
+  {
+    PSEUDO_CONSOLE_NONE,
+    /// <summary>コンソールだけを疑似コンソールにする (標準入出力はパイプ)。</summary>
+    PSEUDO_CONSOLE,
+    /// <summary>標準入力も疑似コンソールにする (:input)。</summary>
+    PSEUDO_CONSOLE_INPUT
+  };
+
   /// <summary>疑似コンソールの API の関数ポインタ。</summary>
   struct conpty_api
   {
@@ -827,6 +837,8 @@ protected:
 
   // 疑似コンソール (make-process の :pseudo-console)
   pseudo_console_t p_hpc;
+  // 標準入力もコンソールなら 0 以外 (:pseudo-console :input)。send も疑似コンソールに書く
+  int p_console_stdin;
   dyn_handle p_con_in;
   dyn_handle p_con_out;
   dyn_handle p_con_thread;
@@ -864,7 +876,8 @@ protected:
 
 public:
   NormalProcess (Buffer *bp, lisp pl, lisp marker)
-       : Process (bp, pl, marker), p_hpc (0), p_con_buf (0), p_con_len (0),
+       : Process (bp, pl, marker), p_hpc (0), p_console_stdin (0),
+         p_con_buf (0), p_con_len (0),
          p_con_size (0), p_con_pending (0)
     {InitializeCriticalSection (&p_con_cri);}
   virtual ~NormalProcess ()
@@ -896,6 +909,11 @@ public:
     }
   virtual void send (const char *s, int l) const
     {
+      if (p_console_stdin)
+        {
+          send_console (s, l);
+          return;
+        }
       DWORD nwrite;
       if (!WriteFile (p_out, s, l, &nwrite, 0))
         file_error (GetLastError ());
@@ -1133,6 +1151,7 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
         }
       p_con_in.fix (cin_w.unfix ());
       p_con_out.fix (cout_r.unfix ());
+      p_console_stdin = pseudo_console == PSEUDO_CONSOLE_INPUT;
 
       u_int thread_id;
       HANDLE h = HANDLE (_beginthreadex (0, 0, read_console, this, 0, &thread_id));
@@ -1165,7 +1184,8 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
     file_error (GetLastError ());
 
   char *cmdline = (char *)alloca (128 + xstring_length (command) * 2 + 1);
-  sprintf (cmdline, "xyzzyenv -s%u %u ", show,
+  // c を付けると、xyzzyenv がコンソールを標準入力にしてコマンドを起動する
+  sprintf (cmdline, "xyzzyenv -s%u%s %u ", show, p_console_stdin ? "c" : "",
            static_cast <unsigned> (reinterpret_cast <UINT_PTR> (HANDLE (event))));
   w2s (cmdline + strlen (cmdline), command);
 
@@ -1318,11 +1338,16 @@ Fmake_process (lisp command, lisp keys)
   xprocess_outcode (process) = outcode;
   xprocess_eol_code (process) = eol;
 
+  lisp lpseudo = find_keyword (Kpseudo_console, keys);
+  int pseudo_console = (lpseudo == Qnil ? PSEUDO_CONSOLE_NONE
+                        : lpseudo == Kinput ? PSEUDO_CONSOLE_INPUT
+                        : PSEUDO_CONSOLE);
+
   NormalProcess *pr = new NormalProcess (bp, process, Process::make_process_marker (bp));
   try
     {
       pr->create (command, execdir, env.str (), show,
-                  find_keyword (Kpseudo_console, keys) != Qnil);
+                  pseudo_console);
     }
   catch (nonlocal_jump &)
     {

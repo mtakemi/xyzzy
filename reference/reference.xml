@@ -19291,6 +19291,11 @@ make-auto-detect-encoding と同じです。
                     コンソールへの入力は process-send-console-string で送り
                     ます。疑似コンソールを使えない Windows ではエラーになり
                     ます。
+                    :input なら、標準入力もコンソールにします。標準入力が端末で
+                    ないと使えないプログラム (docker exec -it など) のためのもの
+                    で、process-send-string で送った文字列もコンソールからの入
+                    力になります (:outcode には UTF-8 を指定します)。標準出力は
+                    パイプのままです。
 
 プロセスへの入力はprocess-send-stringを使用します。
 プロセスはバッファに関連付けられ、プロセスの出力がバッファにそのまま出力されます。
