@@ -45154,4 +45154,750 @@ get-recent-keys で得られる最近のキーにも残りません。キーボ�
 <file>builtin.l</file>
 </chapter>
 
+<chapter>
+<title>open-terminal</title>
+<type>Function</type>
+<arguments>open-terminal &amp;optional LOCAL</arguments>
+<package>editor</package>
+<description>
+カレントバッファのファイルのディレクトリで、端末のウィンドウを開きます。
+Windows Terminal があれば Windows Terminal で、なければ普通のコンソールで
+開きます。
+
+リモートのファイル (/ssh: /plink: /docker:) と WSL のファイルのバッファでは、
+接続先のログインシェルを開きます。shell と違って本物の端末なので、vim や
+top のように画面全体を使うプログラムも使えます。
+
+  LOCAL : non-nil なら、必ずローカルの端末を開きます。
+          対話的に呼び出したときは前置引数です。
+
+xyzzy とは別に接続するので、パスワードなどは端末で入力します。xyzzy が覚えて
+いるパスワードは使いません。xyzzy を終了しても端末は残ります。
+</description>
+<seealso>shell</seealso>
+<seealso>run-console</seealso>
+<seealso>*open-terminal-use-windows-terminal*</seealso>
+<section>プロセス</section>
+<file>terminal.l</file>
+</chapter>
+
+<chapter>
+<title>*open-terminal-use-windows-terminal*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+nil なら、open-terminal は Windows Terminal があっても普通のコンソールの
+ウィンドウを開きます。初期値は t です。
+</description>
+<seealso>open-terminal</seealso>
+<section>プロセス</section>
+<file>terminal.l</file>
+</chapter>
+
+<chapter>
+<title>http-request</title>
+<type>Function</type>
+<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :redirect :ssl-verify-mode :timeout :error</arguments>
+<package>editor</package>
+<description>
+HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を返します。
+使う前に (require "http") が必要です。
+
+  METHOD             : "GET" などのメソッド
+  URL                : http:// か https:// で始まる URL
+  :headers           : 送るヘッダーの連想リスト。既定のヘッダーも置き換えられ
+                       ます。値が nil のヘッダーは送りません。
+  :body              : 送る本文の文字列
+  :request-encoding  : 本文を送るときの文字コード (既定は BOM なしの UTF-8)。
+                       :binary なら変換しません。
+  :response-encoding : 受け取った本文の文字コード
+                       :auto   Content-Type の charset に従います。なければ、
+                               テキストは判定し (できなければ UTF-8)、ほかは
+                               バイト列のままにします (既定)。
+                       :binary バイト列のままにします。
+                       文字コード  その文字コードとして変換します。
+  :redirect          : リダイレクトをたどる回数
+                       (既定は *http-max-redirects*)。nil か 0 ならたどりません。
+  :ssl-verify-mode   : :peer なら証明書を検証します (既定)。
+                       :none なら検証しません。
+  :timeout           : 受信を待つ秒数 (既定は *http-timeout*)
+  :error             : non-nil なら、ステータスが 400 以上のときに http-error の
+                       エラーにします。既定では、エラーにせずに返します。
+
+gzip と chunked に対応しています。https から http へのリダイレクトはエラーに
+なります。ほかのホストへのリダイレクトでは、Authorization などの認証の
+ヘッダーを送りません。プロキシ、Cookie の保存、認証には対応していません。
+受信を待っている間は、C-g で中断できます。
+
+例:
+  (require "http")
+  (http-response-status
+   (http-request "PUT" "https://example.com/items/1"
+                 :headers '(("Content-Type" . "application/json"))
+                 :body "{\"name\": \"xyzzy\"}"))
+</description>
+<seealso>http-get</seealso>
+<seealso>http-post</seealso>
+<seealso>http-head</seealso>
+<seealso>http-response</seealso>
+<seealso>http-error</seealso>
+<seealso>connect</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-get</title>
+<type>Function</type>
+<arguments>http-get URL &amp;rest KEYS</arguments>
+<package>editor</package>
+<description>
+URL を GET して、レスポンス (http-response) を返します。
+KEYS は http-request のキーワード引数と同じです。
+使う前に (require "http") が必要です。
+
+例:
+  (require "http")
+  (http-response-body (http-get "https://www.example.com/"))
+</description>
+<seealso>http-request</seealso>
+<seealso>http-post</seealso>
+<seealso>http-head</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-head</title>
+<type>Function</type>
+<arguments>http-head URL &amp;rest KEYS</arguments>
+<package>editor</package>
+<description>
+URL を HEAD して、レスポンス (http-response) を返します。本文は空になります。
+KEYS は http-request のキーワード引数と同じです。
+使う前に (require "http") が必要です。
+</description>
+<seealso>http-request</seealso>
+<seealso>http-get</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-post</title>
+<type>Function</type>
+<arguments>http-post URL BODY &amp;rest KEYS &amp;key :content-type :headers</arguments>
+<package>editor</package>
+<description>
+URL に BODY を POST して、レスポンス (http-response) を返します。
+使う前に (require "http") が必要です。
+
+  :content-type : Content-Type ヘッダーの値
+                  (既定は application/x-www-form-urlencoded)。:headers に
+                  Content-Type があれば、そちらを使います。
+
+ほかのキーワード引数は http-request と同じです。
+
+例:
+  (require "http")
+  (http-post "https://example.com/form" (http-form-encode '(("q" . "日本語"))))
+  (http-post "https://example.com/api" "{\"q\": 1}"
+             :content-type "application/json")
+</description>
+<seealso>http-request</seealso>
+<seealso>http-form-encode</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response</title>
+<type>Misc</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などが返す、HTTP のレスポンスを表す構造体です。
+以下の関数で要素を取り出します。
+
+  http-response-status  : ステータス (200 など)
+  http-response-reason  : 理由 ("OK" など)
+  http-response-headers : ヘッダーの連想リスト
+  http-response-body    : 本文
+  http-response-url     : 最後にリクエストした URL
+</description>
+<seealso>http-request</seealso>
+<seealso>http-response-status</seealso>
+<seealso>http-response-header</seealso>
+<seealso>http-response-body</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-p</title>
+<type>Function</type>
+<arguments>http-response-p OBJECT</arguments>
+<package>editor</package>
+<description>
+OBJECT が http-response なら t を、そうでなければ nil を返します。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-status</title>
+<type>Function</type>
+<arguments>http-response-status RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のステータスを整数で返します (200 など)。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-reason</title>
+<type>Function</type>
+<arguments>http-response-reason RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のステータスの理由を文字列で返します ("OK" など)。
+空のこともあるので、判断には http-response-status を使ってください。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-headers</title>
+<type>Function</type>
+<arguments>http-response-headers RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のヘッダーを、(("content-type" . "text/html") ...) の形の連想リストで
+返します。名前は小文字です。
+</description>
+<seealso>http-response</seealso>
+<seealso>http-response-header</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-header</title>
+<type>Function</type>
+<arguments>http-response-header RESPONSE NAME</arguments>
+<package>editor</package>
+<description>
+RESPONSE のヘッダー NAME の値を返します。なければ nil を返します。
+NAME の大文字と小文字は区別しません。同じ名前のヘッダーが複数あれば、", " で
+つないで返します。
+
+例:
+  (http-response-header response "Content-Type")
+</description>
+<seealso>http-response-headers</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-body</title>
+<type>Function</type>
+<arguments>http-response-body RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE の本文を文字列で返します。文字コードの変換は、http-request の
+:response-encoding で決まります。バイト列のときは、文字コードが 0〜255 の文字の
+文字列です。
+</description>
+<seealso>http-response</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-url</title>
+<type>Function</type>
+<arguments>http-response-url RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE を受け取った URL を返します。リダイレクトをたどったときは、最後に
+リクエストした URL です。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-form-encode</title>
+<type>Function</type>
+<arguments>http-form-encode ALIST &amp;optional ENCODING</arguments>
+<package>editor</package>
+<description>
+連想リスト ((名前 . 値) ...) を、application/x-www-form-urlencoded の文字列に
+します。ENCODING は文字コードで、既定は BOM なしの UTF-8 です。
+
+例:
+  (http-form-encode '(("q" . "日本語") ("n" . 1)))
+  =&gt; "q=%E6%97%A5%E6%9C%AC%E8%AA%9E&amp;n=1"
+</description>
+<seealso>http-url-encode</seealso>
+<seealso>http-post</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-url-encode</title>
+<type>Function</type>
+<arguments>http-url-encode STRING &amp;optional ENCODING</arguments>
+<package>editor</package>
+<description>
+STRING を、URL の一部として使えるようにエンコードします。英数字と - . _ ~ の
+ほかは %XX になります。/ も %2F になるので、URL 全体ではなく、クエリの値などの
+部分ごとに使います。ENCODING は文字コードで、既定は BOM なしの UTF-8 です。
+
+例:
+  (http-url-encode "日本 a/b~")
+  =&gt; "%E6%97%A5%E6%9C%AC%20a%2Fb~"
+</description>
+<seealso>http-form-encode</seealso>
+<seealso>si:www-url-encode</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-error</title>
+<type>Misc</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+HTTP のレスポンスが正しくないとき、大きすぎるとき、https から http に
+リダイレクトされたときや、http-request の :error が non-nil でステータスが
+400 以上のときのエラーです。simple-error の一種です。
+
+例:
+  (handler-case
+      (http-get "https://example.com/none" :error t)
+    (http-error (c)
+      (let ((response (http-error-response c)))
+        (and response (http-response-status response)))))
+</description>
+<seealso>http-error-response</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-error-response</title>
+<type>Function</type>
+<arguments>http-error-response CONDITION</arguments>
+<package>editor</package>
+<description>
+ステータスが 400 以上のために http-error になったとき、そのレスポンス
+(http-response) を返します。ほかの原因の http-error では nil を返します。
+</description>
+<seealso>http-error</seealso>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-user-agent*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などが送る User-Agent ヘッダーです。初期値は "xyzzy-http/1.0" です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-timeout*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで受信を待つ秒数の既定値です。初期値は 60 です。
+nil なら無制限に待ちます。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-max-redirects*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで、リダイレクトをたどる回数の既定値です。初期値は 5 です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-max-response-size*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで受け取る本文の、最大のバイト数です。gzip を展開したあとの
+大きさにも使います。超えると http-error になります。初期値は 104857600
+(100 MB) です。nil なら無制限です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>shell</title>
+<type>Function</type>
+<arguments>shell &amp;optional LOCAL</arguments>
+<package>editor</package>
+<description>
+シェルのバッファを開きます。シェルは *eshell* のプログラムです。
+
+リモートのファイル (/ssh: /plink: /docker:) と WSL のファイルのバッファでは、
+そのファイルのディレクトリで、接続先のシェルを開きます。
+
+  LOCAL : non-nil なら、必ずローカルのシェルを開きます。
+          対話的に呼び出したときは前置引数です。
+
+バッファでは、以下のキーが使えます。
+
+  RET     : 入力した行をシェルに送る (shell-send-input)
+  C-j     : 改行コードを変えて送る (shell-alternate-send-input)
+  C-c C-c : 実行中のコマンドを止める (shell-send-interrupt)
+
+vim や top のように画面全体を使うプログラムは使えません。open-terminal を使って
+ください。
+</description>
+<seealso>open-terminal</seealso>
+<seealso>shell-send-input</seealso>
+<seealso>*eshell*</seealso>
+<seealso>*shell-mode-hook*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-send-input</title>
+<type>Function</type>
+<arguments>shell-send-input</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、入力した行をシェルに送ります。前のプロンプトの行にいる
+ときは、その行のコマンドをもう一度送ります。
+
+リモートのシェルがパスワードを求めているときは、ミニバッファで入力します。
+</description>
+<seealso>shell</seealso>
+<seealso>shell-alternate-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-alternate-send-input</title>
+<type>Function</type>
+<arguments>shell-alternate-send-input</arguments>
+<package>editor</package>
+<description>
+shell-send-input と同じですが、行の終わりに送る文字を LF と CR で入れ替えます。
+</description>
+<seealso>shell-send-input</seealso>
+<seealso>*shell-ret*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-send-interrupt</title>
+<type>Function</type>
+<arguments>shell-send-interrupt</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、実行中のコマンドを止めます。
+リモートのシェルでは C-c を送ります。ローカルのシェルでは kill-subprocess を
+呼びます。
+</description>
+<seealso>shell</seealso>
+<seealso>kill-subprocess</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-mode-hook*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファを開いたときに実行するフックです。初期値は nil です。
+</description>
+<seealso>shell</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-mode-map*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファのキーマップです。
+</description>
+<seealso>shell</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-prompt-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのプロンプトの正規表現です。前に入力した行をもう一度送るときに、
+プロンプトを除いてコマンドを取り出すために使います。
+初期値は "^[^#$%&gt;?\n]*[#$%&gt;?] *" です。
+</description>
+<seealso>shell-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-ret*</title>
+<type>BufferLocal</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、行の終わりに送る文字列です。
+シェルを開くときに *eshell* に合わせて設定されます。
+</description>
+<seealso>shell-alternate-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-echo*</title>
+<type>BufferLocal</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、シェルが入力をそのまま出力するものとして、送った行をバッファから
+消します。シェルを開くときに *eshell* に合わせて設定されます。
+</description>
+<seealso>shell-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+execute-shell-command などでコマンドを実行するときに使うシェルです。
+初期値は "cmd.exe" です。
+</description>
+<seealso>*eshell*</seealso>
+<seealso>*shell-command-option*</seealso>
+<seealso>execute-shell-command</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*eshell*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+shell や run-console で起動するシェルです。初期値は "cmd.exe" です。
+
+例:
+  (setq *eshell* "powershell.exe")
+</description>
+<seealso>*shell*</seealso>
+<seealso>shell</seealso>
+<seealso>run-console</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-command-option*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*shell* にコマンドを渡すときに付けるオプションです。初期値は "/c" です。
+</description>
+<seealso>*shell*</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-chdir-option-alist*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+run-admin-console で起動したシェルを、カレントディレクトリに移動させるための
+オプションの連想リストです。シェルのファイル名をキーにします。値の ~A が
+ディレクトリに置き換わります。
+
+初期値:
+  (("cmd.exe" . "/k cd /d \"~A\"")
+   ("powershell.exe" . "-NoExit -Command \"cd '~A'\""))
+</description>
+<seealso>run-admin-console</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>hide-ifdef</title>
+<type>Function</type>
+<arguments>hide-ifdef</arguments>
+<package>editor</package>
+<description>
+C / C++ のバッファで、#if や #ifdef の条件が成り立たない部分の色を変えて、
+目立たなくします。どこが有効かは、プリプロセッサ (*hide-ifdef-cpp*) を実行して
+調べます。バッファの内容は変わりません。
+</description>
+<seealso>show-ifdef</seealso>
+<seealso>*hide-ifdef-cpp*</seealso>
+<seealso>*hide-ifdef-opt-file*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>show-ifdef</title>
+<type>Function</type>
+<arguments>show-ifdef</arguments>
+<package>editor</package>
+<description>
+hide-ifdef で変えた色を元に戻します。
+hideif.l を読み込んでから (hide-ifdef を使ってから) 使えます。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で使うプリプロセッサのコマンドです。初期値は "cl -E" です。
+</description>
+<seealso>hide-ifdef</seealso>
+<seealso>*hide-ifdef-cpp-flags*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp-flags*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、プリプロセッサに渡すオプションの文字列です。初期値は "" です。
+</description>
+<seealso>*hide-ifdef-cpp*</seealso>
+<seealso>*hide-ifdef-opt-file*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-opt-file*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、プリプロセッサに渡すオプションを書いておくファイルの名前です。
+初期値は ".hide-if" です。ファイルのあるディレクトリに置きます。
+
+内容はシェルに渡るので、初めて使う内容のときは、実行してよいかを確認します。
+</description>
+<seealso>hide-ifdef</seealso>
+<seealso>*hide-ifdef-cpp-flags*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-c++-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、C++ のファイルとして扱うファイル名の正規表現です。
+初期値は "\\.cpp$\\|\\.cxx$\\|\\.cc$" です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-use-grep*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、hide-ifdef で、プリプロセッサの出力を egrep で絞り込みます。
+初期値は nil です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp-error-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef でプリプロセッサが失敗したときに、出力からエラーの行を探す
+正規表現です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
 </book>
