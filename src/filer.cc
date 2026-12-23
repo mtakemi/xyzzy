@@ -159,7 +159,7 @@ FilerView::filename (const filer_data *d) const
 int
 FilerView::remote_directory_p (lisp dir)
 {
-  static const char *const prefix[] = {"/ssh:", "/scp:", "/plink:"};
+  static const char *const prefix[] = {"/ssh:", "/scp:", "/plink:", "/docker:"};
   if (!stringp (dir))
     return 0;
   for (int i = 0; i < numberof (prefix); i++)

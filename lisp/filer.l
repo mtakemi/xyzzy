@@ -103,7 +103,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 (defun filer-remote-name-p (name)
   "NAME がリモートのファイルの名前 (/ssh:HOST:PATH など) なら t を返す。"
   (and (stringp name)
-       (string-match "^/\\(ssh\\|scp\\|plink\\):[^:/]+:" name)
+       (string-match "^/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" name)
        t))
 
 (defun *filer-remote-set-directory (dir base)

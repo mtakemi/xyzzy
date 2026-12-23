@@ -101,7 +101,7 @@
 
 (defun session-remote-host (name)
   "リモートの名前 NAME の、接続先の部分 (/ssh:HOST:) を返す。"
-  (if (string-match "/\\(ssh\\|scp\\|plink\\):[^:/]+:" name)
+  (if (string-match "/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" name)
       (subseq name (match-beginning 0) (match-end 0))
     name))
 

@@ -495,27 +495,27 @@
 (define-key ctl-x-4-map #\f 'find-file-other-window)
 
 
-;; /ssh:[USER@]HOST[#PORT]:PATH (/scp:・/plink: も) という名前のファイルを開くときだけ、
+;; /ssh:[USER@]HOST[#PORT]:PATH (/scp:・/plink:・/docker: も) という名前のファイルを開くときだけ、
 ;; lisp/remote.l を読み込んで ssh でリモートのファイルを開く。
 (defun remote-find-file (filename)
   (when (and (stringp filename)
-	     (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]+:" filename))
+	     (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" filename))
     (require "remote")
     (funcall 'remote-find-file-hook filename)))
 
 (add-hook '*before-find-file-hook* 'remote-find-file)
 
 (defun remote-completion-name-p (string)
-  "STRING が /ssh: (/scp:・/plink: も) で始まるリモートの名前 (ホスト名の途中も含む) なら t を返す。
+  "STRING が /ssh: (/scp:・/plink:・/docker: も) で始まるリモートの名前 (ホスト名の途中も含む) なら t を返す。
 lisp/complete.l の do-completion-internal が、ファイル名の補完を 拡張に回すのに使う。"
   (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]*\\(:\\|$\\)" string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]*\\(:\\|$\\)" string)
        t))
 
 (defun remote-file-name-p (string)
   "STRING がリモートの名前 (/ssh:HOST: など) なら t を返す。lisp/remote.l は読み込まない。"
   (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]+:" string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" string)
        t))
 
 (defun remote-minibuffer-directory (string)
@@ -529,5 +529,5 @@ minibuffer-exit-check が使う。"
   "STRING がリモートのディレクトリの名前 (パスが空か / で終わる) なら t を返す。
 lisp/minibuf.l の minibuffer-exit-check が使う。"
   (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\):[^:/]+:\\(.*/\\)?$" string)
+       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:\\(.*/\\)?$" string)
        t))
