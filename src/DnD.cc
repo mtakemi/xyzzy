@@ -568,6 +568,8 @@ filer_drop_target::check_self (const POINTL &pt)
   safe_STGMEDIUM smedium (medium);
 
   DROPFILES *df = (DROPFILES *)GlobalLock (medium.hGlobal);
+  if (!df)
+    return 0;
 
   char base_path[PATH_MAX];
   *base_path = 0;
@@ -647,6 +649,8 @@ filer_drop_target::process_drop (IDataObject *data_obj, const POINTL &pt,
   safe_STGMEDIUM smedium (medium);
 
   DROPFILES *df = (DROPFILES *)GlobalLock (medium.hGlobal);
+  if (!df)
+    return 0;
 
   char *base_path = 0;
 

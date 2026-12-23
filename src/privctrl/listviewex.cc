@@ -1081,6 +1081,8 @@ ListViewExProc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         listview_item_data *data = get_listview_item_data (hwnd);
         if (data && data->hil_sub)
           ImageList_Destroy (data->hil_sub);
+        if (!data)
+          break;
         if (data->f_in_notify)
           data->f_deleted = 1;
         else

@@ -990,7 +990,7 @@ Fset_buffer_file_name (lisp name, lisp buffer)
   else
     {
       lisp filename = Fmerge_pathnames (name, bp->ldirectory);
-      if (string_equalp (filename, bp->lfile_name))
+      if (stringp (bp->lfile_name) && string_equalp (filename, bp->lfile_name))
         return Qt;
       Fcheck_valid_pathname (filename);
       if (Ffile_directory_p (filename) != Qnil)
