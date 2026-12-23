@@ -105,6 +105,8 @@
 
 (defun rename (filename &optional nowarn)
   (interactive "Frename: " :title0 "ファイル名の変更")
+  (when (remote-file-name-p filename)
+    (error "~A~%リモートの名前には変えられません。emacs-write-file で保存してください" filename))
   (setq filename (namestring filename))
   (when (or (not (file-exist-p filename))
 	    nowarn
@@ -209,6 +211,14 @@
 コピーではなくリモートの名前 (set-buffer-display-file-name で付けた名前)。"
   (or (get-buffer-display-file-name buffer)
       (get-buffer-file-name buffer)))
+
+(defun buffer-persistent-file-name (&optional (buffer (selected-buffer)))
+  "BUFFER のファイルの、記録しておいて後で find-file に渡せる名前を返す。リモートの
+ファイルなら、作業用コピーではなく /ssh:... の名前。"
+  (let ((name (get-buffer-display-file-name buffer)))
+    (if (remote-file-name-p name)
+	name
+      (get-buffer-file-name buffer))))
 
 (defun verify-buffers-file-modtime ()
   (let ((no-query nil))

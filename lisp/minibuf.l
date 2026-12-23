@@ -281,7 +281,7 @@
 	     (when dir
 	       (minibuffer-select-in-filer dir type))
 	     (return-from minibuffer-exit-check t)))
-	 ;; write-file など、リモートの名前に対応していないコマンドでは、補完の一覧を
+	 ;; write-file など、ほかのコマンドではファイラーを使わずに、補完の一覧を
 	 ;; 表示する (lisp/remote.l)
 	 (when (and (not (eq type :directory-name))
 		    (remote-directory-name-p contents))

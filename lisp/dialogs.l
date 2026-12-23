@@ -256,6 +256,13 @@
 
 (defun save-as-dialog ()
   (interactive)
+  ;; リモートのファイルは、Windows のダイアログでは選べないので、ミニバッファで
+  ;; リモートの名前を編集する (ローカルの名前にすれば、ローカルに保存する)
+  (let ((remote (buffer-persistent-file-name)))
+    (when (remote-file-name-p remote)
+      (let ((file (read-file-name "名前を付けて保存: " :default remote)))
+	(add-history file '*minibuffer-file-name-history*)
+	(return-from save-as-dialog (emacs-write-file file)))))
   (multiple-value-bind (file index encoding eol-code)
       (file-name-dialog :save t
 			:default (get-buffer-file-name)

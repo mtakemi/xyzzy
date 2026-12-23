@@ -355,8 +355,9 @@ select_buffer_comparator::compare_buffer (LPARAM p1, LPARAM p2)
           break;
 
         default:
-          n1 = stringp (b1->lfile_name) ? b1->lfile_name : b1->lalternate_file_name;
-          n2 = stringp (b2->lfile_name) ? b2->lfile_name : b2->lalternate_file_name;
+          // リモートのファイルなら、作業用コピーではなく表示している名前で並べる
+          n1 = b1->display_file_name ();
+          n2 = b2->display_file_name ();
           break;
         }
       if (!stringp (n1))
@@ -891,7 +892,8 @@ Ffile_name_dialog (lisp keys)
         *dir = 0;
     }
 
-  if (!*dir)
+  // 作業用コピーを開いているバッファ (lisp/remote.l) では、作業用フォルダを見せない
+  if (!*dir && !selected_buffer ()->display_file_name_p ())
     pathname2cstr (selected_buffer ()->ldirectory, dir);
   map_sl_to_backsl (dir);
 
@@ -946,9 +948,9 @@ Ffile_name_dialog (lisp keys)
   ofn.lpstrFilter = filter;
   ofn.nFilterIndex = filter_index;
 
-  ofn.lpstrInitialDir = dir;
+  ofn.lpstrInitialDir = *dir ? dir : 0;
   int l = strlen (dir);
-  if (!memicmp (dir, buf, l))
+  if (l && !memicmp (dir, buf, l))
     {
       if (buf[l] == '\\')
         l++;

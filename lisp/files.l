@@ -292,7 +292,7 @@
   (interactive "FFind other file: \n0zEncoding: "
     :title0 "Find other file"
     :default0 (and *find-other-file-requires-file-name*
-		   (get-buffer-file-name)))
+		   (buffer-persistent-file-name)))
   (when (kill-buffer (selected-buffer))
     (find-file filename encoding nomsg)))
 
@@ -389,6 +389,10 @@
 (defun write-file (filename &optional nomsg append char-encoding eol-code)
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
+  (when (remote-file-name-p filename)
+    (require "remote")
+    (return-from write-file
+      (remote-write-file filename nomsg append char-encoding eol-code)))
   (setq filename (namestring filename))
   (save-restriction
     (widen)
@@ -400,6 +404,9 @@
 (defun emacs-write-file (filename)
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
+  (when (remote-file-name-p filename)
+    (require "remote")
+    (return-from emacs-write-file (remote-save-buffer-as filename)))
   (and (rename filename)
        (save-buffer)))
 
