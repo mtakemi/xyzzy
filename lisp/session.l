@@ -87,9 +87,9 @@
       (nconc (nreverse info) (reverse *session-unopened-remote-info*)))))
 
 ;;; リモートのファイル (lisp/remote.l) は /ssh:... の名前で記録する。読み込むときは、
-;;; 接続してよいかを 1 回だけ確認して開く。
+;;; 接続してよいかを 1 回だけ確認して開く (session-confirm-remote)。
 
-;; 読み込んだセッションにあって、開かなかった (開けなかった) リモートのファイルの
+;; 読み込んだセッションにあって、「あとで」と答えたか、開けなかったリモートのファイルの
 ;; 情報。次にセッションを保存するときに、記録から消えないように書き戻す
 (defvar *session-unopened-remote-info* nil)
 
@@ -106,12 +106,20 @@
     name))
 
 (defun session-confirm-remote (names)
-  "リモートのファイル NAMES を、接続して開いてよいかを確認する。"
-  (let ((max 10))
-    (yes-or-no-p "リモートのファイルが ~D 個あります。接続して開きますか?~%~{~%  ~A~}~@[~%  ...~]"
-		 (length names)
-		 (subseq names 0 (min max (length names)))
-		 (> (length names) max))))
+  "リモートのファイル NAMES を、接続して開いてよいかを確認する。
+:yes なら開き、:no なら開かずに記録からも外す。:later なら、開かないが記録に残し、次に
+セッションを読み込むときにまた確認する (ダイアログを閉じたときも)。"
+  (let* ((max 10)
+	 (answer (message-box
+		  (format nil "リモートのファイルが ~D 個あります。接続して開きますか?~%~{~%  ~A~}~@[~%  ...~]~%~%「いいえ」を選ぶと、記録から外します (次に保存したときから)。~%「あとで」を選ぶと、記録に残し、次もまた確認します。"
+			  (length names)
+			  (subseq names 0 (min max (length names)))
+			  (> (length names) max))
+		  nil '(:yes-no-cancel :question :button1)
+		  :button3 "あとで(&L)")))
+    (if (member answer '(:yes :no))
+	answer
+      :later)))
 
 (defun restore-buffer-info-1 (i)
   "list-buffer-info の 1 つ分の情報 I のファイルを開いて、状態を戻す。"
@@ -135,7 +143,8 @@
 (defun restore-buffer-info (info)
   (let* ((obuffer (selected-buffer))
 	 (remote (remove-if-not #'remote-file-name-p (mapcar #'car info)))
-	 (connect (and remote (session-confirm-remote remote)))
+	 (answer (and remote (session-confirm-remote remote)))
+	 (connect (eq answer :yes))
 	 (failed-hosts nil)
 	 (failed nil))
     (when connect
@@ -153,7 +162,8 @@
 		   (member (session-remote-host file) failed-hosts :test #'equal))
 	       (when connect
 		 (push file failed))
-	       (push i *session-unopened-remote-info*))
+	       (unless (eq answer :no)
+		 (push i *session-unopened-remote-info*)))
 	      (t
 	       (handler-case
 		   (if (remote-name-exist-p file)
