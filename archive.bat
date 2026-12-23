@@ -5,7 +5,7 @@ rem Run build.bat and bytecompile.bat beforehand.
 rem
 
 setlocal
-cd /d %~dp0
+cd /d %~dp0 || exit /b 1
 
 if "%1"=="" (
   set VERSION=dev
@@ -19,7 +19,11 @@ set DISTROOT=%BASEDIR%\_dist
 set DISTDIR=%DISTROOT%\%APPNAME%
 set DIST_ARCHIVE=%DISTROOT%\%APPNAME%-%VERSION%.zip
 
-cd %BASEDIR%
+set SEVENZIP=7za
+where 7za >nul 2>&1 || set SEVENZIP=7z
+where %SEVENZIP% >nul 2>&1 || (echo 7za.exe or 7z.exe not found in PATH 1>&2 & exit /b 1)
+
+cd %BASEDIR% || exit /b 1
 rd /S /Q %DISTDIR% 2> nul
 del /Q %DIST_ARCHIVE% 2> nul
 
@@ -31,13 +35,13 @@ mkdir %DISTDIR%\docs
 mkdir %DISTDIR%\reference
 mkdir %DISTDIR%\site-lisp
 
-xcopy /F /G /H /R /K /Y *.exe %DISTDIR%
-xcopy /F /G /H /R /K /Y LICENSE %DISTDIR%\docs\
-xcopy /F /G /H /R /K /Y LEGAL.md %DISTDIR%\docs\
-xcopy /F /G /H /R /K /Y /S /E lisp %DISTDIR%\lisp\
-xcopy /F /G /H /R /K /Y /S /E etc %DISTDIR%\etc\
-xcopy /F /G /H /R /K /Y /S /E docs %DISTDIR%\docs\
-xcopy /F /G /H /R /K /Y /S /E reference %DISTDIR%\reference\
+xcopy /F /G /H /R /K /Y *.exe %DISTDIR% || exit /b 1
+xcopy /F /G /H /R /K /Y LICENSE %DISTDIR%\docs\ || exit /b 1
+xcopy /F /G /H /R /K /Y LEGAL.md %DISTDIR%\docs\ || exit /b 1
+xcopy /F /G /H /R /K /Y /S /E lisp %DISTDIR%\lisp\ || exit /b 1
+xcopy /F /G /H /R /K /Y /S /E etc %DISTDIR%\etc\ || exit /b 1
+xcopy /F /G /H /R /K /Y /S /E docs %DISTDIR%\docs\ || exit /b 1
+xcopy /F /G /H /R /K /Y /S /E reference %DISTDIR%\reference\ || exit /b 1
 
-cd %DISTROOT%
-7za a %DIST_ARCHIVE% %DISTDIR%
+cd %DISTROOT% || exit /b 1
+%SEVENZIP% a %DIST_ARCHIVE% %DISTDIR% || exit /b 1
