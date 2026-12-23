@@ -25,8 +25,8 @@
 ;;;   ければ UTF-8)、それ以外はバイト列 (文字コードが 0〜255 の文字の文字列) の
 ;;;   ままにする。:binary ならいつもバイト列、文字コードを渡せばそれで変換する。
 ;;; - リクエストの本文は :request-encoding (既定は BOM なしの UTF-8) にして送る。
-;;; - 証明書は既定で検証する (:ssl-verify-mode :peer)。TLS は Windows の SChannel
-;;;   なので、TLS 1.2 まで。
+;;; - 証明書は既定で検証する (:ssl-verify-mode :peer)。TLS は 1.2 と 1.3 を使う
+;;;   (Windows の SChannel。TLS 1.3 は Windows 11 から)。
 ;;; - プロキシ・Cookie の保存・認証 (Basic など) には対応していない
 ;;;   (ヘッダーは :headers で渡せる)。
 ;;; - 受信を待つ間も xyzzy は止まらない (ソケットの待ち方による)。C-g で中断できる。
@@ -442,7 +442,7 @@ ERROR が non-nil なら、ステータスが 400 以上のときに http-error 
 		 (setq url next)
 		 (incf count)))
 	      ((and error (>= status 400))
-	       (error 'http-error :format-string "~A~%~D ~A"
+	       (error 'http-error :format-string "~A~%~D ~A" :response response
 		      :format-arguments (list url status (http-response-reason response))))
 	      (t
 	       (return response)))))))

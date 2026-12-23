@@ -300,11 +300,11 @@ RESPONSES の要素は文字列か、ポート番号を受け取って文字列�
     (values
      ;; たどらなければ 302 をそのまま返す
      (http-response-status (http-get (format nil "http://127.0.0.1:~D/" port) :redirect nil))
-     ;; :error t なら 400 以上はエラー
+     ;; :error t なら 400 以上はエラーで、レスポンスも取り出せる
      (handler-case (http-get (format nil "http://127.0.0.1:~D/" port) :error t)
-       (http-error () :http-error))))
+       (http-error (c) (http-response-status (http-error-response c))))))
   => 302
-  => :http-error)
+  => 404)
 
 (deftest http-timeout-local ()
   "応答がなければ :timeout 秒でエラーになる"
