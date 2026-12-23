@@ -456,8 +456,6 @@
 	     'calendar)
 	    (:item :tag-command "ハノイの塔(&H)"
 	     'hanoi)
-	    (:item :tag-command "五目(&G)"
-	     'gomoku)
 	    (:item :tag-command "ライフ(&L)"
 	     'life)
 	    (:item :tag-command "C曲線(&C)"

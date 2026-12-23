@@ -32,7 +32,7 @@
     (values (every #'(lambda (e) (= (length (car e)) 64)) entries)
 	    (sort (mapcar #'cdr entries) #'string<)))
   => t
-  => ("etc/den8util.dll" "etc/dxflush.dxa" "etc/extract.exe" "etc/gendic.exe" "etc/gendicnm.exe"
+  => ("etc/den8util.dll" "etc/extract.exe"
       "etc/jdwrap.exe" "etc/libxpi.lib" "etc/libxpi64.lib" "etc/tail-f.exe"
       "src/zlib/Debug/zlib.lib" "src/zlib/Debug/zlib.pdb"
       "src/zlib/Release/zlib.lib" "src/zlib/Release/zlib.pdb"

@@ -219,9 +219,6 @@
 (autoload 'c-curve "ccurve" t)
 (autoload 'dragon-curve "ccurve" t)
 
-(export 'gomoku)
-(autoload 'gomoku "gomoku" t)
-
 (export 'view-nifty-log)
 (autoload 'view-nifty-log "niftylog" t)
 
