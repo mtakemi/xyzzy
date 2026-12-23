@@ -149,6 +149,9 @@ protected:
   enum wait_type {wait_read, wait_write, wait_connect};
   int wait_ready (wait_type, const timeval *, const char *) const;
 
+  /// <summary>ソケットから受信しなくても読めるデータがあれば true。</summary>
+  virtual bool pending_input_p () const {return false;}
+
   void sflush_buf (int);
   int srefill ();
 
@@ -165,7 +168,7 @@ public:
   int sgets (char *, size_t);
   void sungetc (int c);
   int no_hang_p () const
-    {return s_rbuf.b_cnt > 0 || readablep (0);}
+    {return s_rbuf.b_cnt > 0 || pending_input_p () || readablep (0);}
 
   void set_eof_error_p (int f) {s_eof_error_p = f;}
   const int eof_error_p () const {return s_eof_error_p;}
