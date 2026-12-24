@@ -156,6 +156,14 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     Windows Terminal がなければ普通のコンソールで開きます (`*open-terminal-use-windows-terminal*` を `nil` にしたときも)。
     xyzzy とは別に接続するので、パスワードは端末で入力します。
 
+  * パスワードなどを入力し、期限つきで覚える関数を追加しました
+
+    `read-secret-string` は、入力した文字を `*` で表示し、キーボードマクロにも最近のキーにも残しません。
+    `secret-put` と `secret-get` などは、メモリの中だけに覚えます。拡張 (tramp など) が使います。
+
+    覚えておく時間は `*secret-cache-expiry*` (初期値は 2 時間)、覚えるかどうかは `*secret-cache*` で変更できます。
+    `M-x clear-secrets` で、すべて忘れます。
+
   * 終了時の「サブプロセスが走っています」の確認に、動いているプロセスの名前を表示するようにしました
 
   * HTTP / HTTPS のクライアントを追加しました

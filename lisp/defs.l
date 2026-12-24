@@ -273,6 +273,16 @@
 (export '(open-terminal *open-terminal-use-windows-terminal*))
 (autoload 'open-terminal "terminal" t)
 
+;; パスワードなどの入力と記憶。secret.l を読み込む前に .xyzzy で設定できるようにする
+(export '(read-secret-string secret-get secret-put secret-forget secret-keys
+	  clear-secrets *secret-cache* *secret-cache-expiry* *clear-secrets-hook*))
+(autoload 'read-secret-string "secret")
+(autoload 'secret-get "secret")
+(autoload 'secret-put "secret")
+(autoload 'secret-forget "secret")
+(autoload 'secret-keys "secret")
+(autoload 'clear-secrets "secret" t)
+
 (export 'hide-ifdef)
 (autoload 'hide-ifdef "hideif" t)
 

@@ -24339,6 +24339,176 @@ RECURSIVE-P は、与えることはできますが使用されません。
 </chapter>
 
 <chapter>
+<title>read-secret-string</title>
+<type>Function</type>
+<arguments>read-secret-string PROMPT &amp;key :show :caption</arguments>
+<package>editor</package>
+<description>
+パスワードなどの文字列をキーボードから読みます。入力した文字は * で表示し、
+キーボードマクロにも最近のキーにも残しません。読んだ文字列は覚えません。
+
+  PROMPT   : プロンプト
+  :show    : non-nil なら、入力した文字を普通に表示して、残します。
+             ユーザー名などに使います。
+  :caption : ファイラーが開いているときはダイアログで聞きます。その題名です。
+
+C-h で 1 文字、C-u ですべて消し、RET で終わります。C-g でやめると quit します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>read-string</seealso>
+<seealso>secret-put</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-put</title>
+<type>Function</type>
+<arguments>secret-put GROUP KEY VALUE</arguments>
+<package>editor</package>
+<description>
+パスワードなどの文字列 VALUE を、メモリに覚えます。ファイルには保存しません。
+覚えたら t を、*secret-cache* が nil なら覚えずに nil を返します。
+
+  GROUP : 使う側を区別するキーワードです。キーが重ならないようにするためのもので、
+          ほかの Lisp から読めなくするものではありません。
+  KEY   : 文字列
+
+間違ったパスワードを使い続けないように、認証に成功してから覚えてください。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<seealso>secret-forget</seealso>
+<seealso>*secret-cache*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-get</title>
+<type>Function</type>
+<arguments>secret-get GROUP KEY</arguments>
+<package>editor</package>
+<description>
+secret-put で覚えた文字列を返します。覚えていないか、期限が切れていれば nil を
+返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>secret-keys</seealso>
+<seealso>*secret-cache-expiry*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-forget</title>
+<type>Function</type>
+<arguments>secret-forget GROUP KEY</arguments>
+<package>editor</package>
+<description>
+secret-put で覚えた文字列を 1 つ忘れます。覚えていたら t を返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>clear-secrets</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-keys</title>
+<type>Function</type>
+<arguments>secret-keys GROUP</arguments>
+<package>editor</package>
+<description>
+GROUP で覚えているもののキーを、リストで返します。覚えている文字列は返しません。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>clear-secrets</title>
+<type>Function</type>
+<arguments>clear-secrets</arguments>
+<package>editor</package>
+<description>
+覚えているパスワードなどを、すべて忘れます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-forget</seealso>
+<seealso>*clear-secrets-hook*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*secret-cache*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+nil なら、パスワードなどを覚えません。初期値は t です。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>*secret-cache-expiry*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*secret-cache-expiry*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+パスワードなどを覚えておく秒数です。初期値は 7200 (2 時間) です。
+nil なら、xyzzy を終了するまで覚えておきます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<seealso>*secret-cache*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*clear-secrets-hook*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+clear-secrets で、すべて忘れたあとに呼ぶフックです。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>clear-secrets</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
 <title>read</title>
 <type>Function</type>
 <arguments>read &amp;optional INPUT-STREAM EOF-ERROR-P EOF-VALUE RECURSIVE-P</arguments>
