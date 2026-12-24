@@ -151,21 +151,22 @@ nil なら無制限。")
 
 ;;; 文字コード
 
-(defun http-string-to-bytes (string encoding)
-  "STRING を ENCODING にしたバイト列 (文字コードが 0〜255 の文字の文字列) を返す。
-convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめられていることが
-あるので、1 バイトずつに分ける。"
-  (let ((s (convert-encoding-from-internal encoding string)))
-    (if (every #'(lambda (c) (< (char-code c) 256)) s)
-	s
+(defun http-split-bytes (string)
+  "STRING の 2 バイトがまとめられている文字を、1 バイトずつに分ける。
+convert-encoding-from-internal や si:inflate-stream の結果は、2 バイトが Shift_JIS の
+1 文字に見えると、まとめられていることがある。"
+  (if (string-match "[\X100-\Xffff]" string)
       (with-output-to-string (o)
-	(dotimes (i (length s))
-	  (let ((code (char-code (char s i))))
-	    (if (> code 255)
-		(progn
-		  (write-char (code-char (ash code -8)) o)
-		  (write-char (code-char (logand code 255)) o))
-	      (write-char (char s i) o))))))))
+	(dotimes (i (length string))
+	  (let ((code (char-code (char string i))))
+	    (when (> code 255)
+	      (write-char (code-char (ash code -8)) o))
+	    (write-char (code-char (logand code 255)) o))))
+    string))
+
+(defun http-string-to-bytes (string encoding)
+  "STRING を ENCODING にしたバイト列 (文字コードが 0〜255 の文字の文字列) を返す。"
+  (http-split-bytes (convert-encoding-from-internal encoding string)))
 
 (defun http-content-type-charset (content-type)
   (when (and content-type
@@ -333,7 +334,7 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 	(unless (<= 100 status 199)
 	  (return (values status reason (nreverse headers))))))))
 
-(defun http-read-response (stream method &key (response-encoding :auto))
+(defun http-read-response (stream method &key (response-encoding :auto) (decode-content t))
   "STREAM から HTTP のレスポンスを読み、http-response を返す (url は設定しない)。"
   (multiple-value-bind (status reason headers)
       (http-read-status-and-headers stream)
@@ -353,16 +354,18 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 			  (t
 			   (http-read-to-end stream))))
 	     (coding (header "content-encoding")))
-	(when (and coding (plusp (length bytes))
+	(when (and decode-content coding (plusp (length bytes))
 		   (string-matchp "^[ \t]*\\(x-\\)?gzip[ \t]*$" coding))
-	  (setq bytes (si:inflate-stream bytes nil *http-max-response-size*)))
+	  (setq bytes (http-split-bytes
+		       (si:inflate-stream bytes nil *http-max-response-size*))))
 	(make-http-response :status status :reason reason :headers headers
 			    :body (http-decode-body bytes (header "content-type")
 						    response-encoding))))))
 
 ;;; 送受信
 
-(defun http-request-1 (method url headers body ssl-verify-mode response-encoding timeout)
+(defun http-request-1 (method url headers body ssl-verify-mode response-encoding timeout
+			      &optional (decode-content t))
   (multiple-value-bind (scheme host port path) (values-list (http-parse-url url))
     (let ((stream (connect host port :encoding :binary
 			   :ssl (string= scheme "https")
@@ -378,7 +381,8 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 	      (princ body stream))
 	    (finish-output stream)
 	    (let ((response (http-read-response stream method
-						:response-encoding response-encoding)))
+						:response-encoding response-encoding
+						:decode-content decode-content)))
 	      (setf (http-response-url response) url)
 	      response))
 	;; 閉じるときのエラー (相手が先に切断したときなど) で、受け取った
@@ -397,6 +401,7 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
 (defun http-request (method url &key headers body
 			    (request-encoding *encoding-utf8n*)
 			    (response-encoding :auto)
+			    (decode-content t)
 			    (redirect *http-max-redirects*)
 			    (ssl-verify-mode :peer)
 			    (timeout *http-timeout*)
@@ -404,7 +409,8 @@ convert-encoding-from-internal の結果は 2 バイトが 1 文字にまとめ�
   "METHOD (\"GET\" など) で URL にリクエストを送り、http-response を返す。
 HEADERS は ((名前 . 値) ...)。BODY は送る本文の文字列で、REQUEST-ENCODING に
 して送る (:binary なら変換しない)。RESPONSE-ENCODING は :auto :binary か
-文字コード。REDIRECT はリダイレクトをたどる回数 (nil か 0 ならたどらない)。
+文字コード。DECODE-CONTENT が nil なら、Content-Encoding: gzip の本文を展開しない。
+REDIRECT はリダイレクトをたどる回数 (nil か 0 ならたどらない)。
 ERROR が non-nil なら、ステータスが 400 以上のときに http-error にする。"
   (let ((method (string-upcase (string method)))
 	(bytes (and body (if (eq request-encoding :binary)
@@ -415,7 +421,7 @@ ERROR が non-nil なら、ステータスが 400 以上のときに http-error 
       (error "メソッドの名前が正しくありません: ~S" method))
     (loop
       (let* ((response (http-request-1 method url headers bytes ssl-verify-mode
-				       response-encoding timeout))
+				       response-encoding timeout decode-content))
 	     (status (http-response-status response))
 	     (location (http-response-header response "location")))
 	(cond ((and (member status '(301 302 303 307 308))

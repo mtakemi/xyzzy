@@ -166,7 +166,17 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     `http-get`、`http-post`、`http-head`、`http-request` があります。
     リダイレクト、gzip、chunked に対応し、サーバー証明書は既定で検証します。
     受け取る大きさは 100 MB までです (`*http-max-response-size*` で変更できます)。
+    `:decode-content` を `nil` にすると、gzip の本文を展開せずに返します。
     プロキシ、Cookie の保存、認証には対応していません。
+
+  * [NetInstaller] を同梱しました
+
+    `M-x netinstaller` で、拡張を一覧から選んでインストール・更新・削除できます。
+    https のサイトと GitHub のリポジトリに対応し、zip は書庫 DLL がなくても展開できます。lzh などには書庫 DLL が必要です。
+    プロキシにはまだ対応していません。
+
+    以前から NetInstaller を使っている場合は、site-lisp/ni を削除してください。残っていると、以前のものが読み込まれることがあります。
+    登録したサイトやインストールの記録は、そのまま使えます。
 
   * 64bit 版の書庫 DLL に対応しました (64bit 版のみ)
 
@@ -287,4 +297,5 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
   [QuickTour - XyzzyWiki]: http://xyzzy.s53.xrea.com/wiki/index.php?QuickTour
   [64bit 版への移行ガイド]: x64-migration.md
+  [NetInstaller]: netinstaller.md
   [xyzzy-022/xyzzy]: https://github.com/xyzzy-022/xyzzy

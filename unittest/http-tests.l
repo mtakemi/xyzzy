@@ -116,6 +116,20 @@
 			       #xc9 #xe7 #x02 #x00 #x20 #x30 #x3a #x36 #x06 #x00 #x00 #x00))))
   => "hello\n")
 
+(deftest http-read-response-gzip-binary ()
+  ":binary なら 1 文字が 1 バイト。:decode-content が nil なら展開しない"
+  (let* ((body (http-tests--bytes #x1f #x8b #x08 0 0 0 0 0 0 #xff
+				  1 5 0 #xfa #xff #x82 #xa0 #xe3 #x81 #x82 0 0 0 0 5 0 0 0))
+	 (text (format nil "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Encoding: x-gzip\r\nContent-Length: ~D\r\n\r\n~A"
+		       (length body) body)))
+    (flet ((get (&rest keys)
+	     (with-input-from-string (s text)
+	       (http-response-body (apply #'ed::http-read-response s "GET" :response-encoding :binary keys)))))
+      (values (map 'list #'char-code (get))
+	      (string= body (get :decode-content nil)))))
+  => (#x82 #xa0 #xe3 #x81 #x82)
+  => t)
+
 (deftest http-read-response-encodings ()
   (flet ((body (type bytes &optional (encoding :auto))
 	   (with-input-from-string

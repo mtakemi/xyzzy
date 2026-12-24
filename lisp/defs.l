@@ -307,6 +307,12 @@
 (export 'compare-windows)
 (autoload 'compare-windows "comparew" t)
 
+;; NetInstaller。.xyzzy で (require "ni/setup") と書いてもよい
+(export '(netinstaller ni-autoload ni-toggle))
+(autoload 'netinstaller "netinst/setup" t)
+(autoload 'ni-autoload "netinst/setup" t)
+(autoload 'ni-toggle "netinst/setup" t)
+
 (export 'version-up-xyzzy)
 (autoload 'version-up-xyzzy "verup" t)
 

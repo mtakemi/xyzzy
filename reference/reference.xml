@@ -45384,7 +45384,7 @@ BUFFER を省くと、カレントバッファを調べます。
 <chapter>
 <title>http-request</title>
 <type>Function</type>
-<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :redirect :ssl-verify-mode :timeout :error</arguments>
+<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :decode-content :redirect :ssl-verify-mode :timeout :error</arguments>
 <package>editor</package>
 <description>
 HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を返します。
@@ -45403,6 +45403,8 @@ HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を�
                                バイト列のままにします (既定)。
                        :binary バイト列のままにします。
                        文字コード  その文字コードとして変換します。
+  :decode-content    : nil なら、Content-Encoding が gzip の本文を展開せずに返しま
+                       す (既定は t)。.tar.gz などをそのまま保存するときに使います。
   :redirect          : リダイレクトをたどる回数
                        (既定は *http-max-redirects*)。nil か 0 ならたどりません。
   :ssl-verify-mode   : :peer なら証明書を検証します (既定)。
@@ -46084,6 +46086,59 @@ hide-ifdef でプリプロセッサが失敗したときに、出力からエラ
 <seealso>hide-ifdef</seealso>
 <section>テキスト</section>
 <file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>netinstaller</title>
+<type>Function</type>
+<arguments>netinstaller</arguments>
+<package>editor</package>
+<description>
+拡張 (パッケージ) を、一覧から選んでインストール・更新・削除する画面を開きます。
+
+最初はサイトが登録されていないので、a でパッケージの一覧の URL かファイルを登録
+します。パッケージは何でもできるプログラムなので、信頼できるサイトだけを登録して
+ください。
+
+キーの一覧や、パッケージの配布の仕方は docs/netinstaller.md を参照してください。
+</description>
+<seealso>ni-autoload</seealso>
+<seealso>ni-toggle</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>ni-autoload</title>
+<type>Function</type>
+<arguments>ni-autoload</arguments>
+<package>editor</package>
+<description>
+netinstaller でインストールしたパッケージの設定 (site-lisp/ni-autoload の下の *.l)
+をすべて読み込みます。.xyzzy に書いておきます。
+
+読み込めないものがあっても残りを読み込み、最後にまとめて表示します。
+
+例:
+  (ni-autoload)
+</description>
+<seealso>netinstaller</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>ni-toggle</title>
+<type>Function</type>
+<arguments>ni-toggle</arguments>
+<package>editor</package>
+<description>
+netinstaller の画面と、元の画面を切り替えます。netinstaller を開いていなければ、
+開きます。
+</description>
+<seealso>netinstaller</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
 </chapter>
 
 </book>
