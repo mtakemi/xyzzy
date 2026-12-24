@@ -9,8 +9,7 @@
 ;
 ; by HATTORI Masashi
 ;
-; 送受信は本体の lisp/http.l が行う (https、リダイレクト、証明書の検証も)。
-; プロキシには、本体が対応していないので、まだ対応していない。
+; 送受信は本体の lisp/http.l が行う (https、リダイレクト、証明書の検証、プロキシも)。
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "netinst/defs")
@@ -48,13 +47,22 @@
 (defun http-gzip-file-p (name)
   (string-matchp "\\.\\(t?gz\\|taz\\)$" name))
 
+(defun ni-proxy ()
+  "使うプロキシを、*http-proxy* の形式で返す。"
+  (if (and *http-proxy-host* *http-proxy-port*)
+      (format nil "http://~@[~A@~]~A:~A"
+	      (and *http-proxy-user* *http-proxy-pass*
+		   (concat (http-url-encode *http-proxy-user*) ":"
+			   (http-url-encode *http-proxy-pass*)))
+	      *http-proxy-host* *http-proxy-port*)
+    *http-proxy*))
+
 (defun http-get-to-file (url file &optional force)
   "URL を取得して FILE に保存し、t を返す。FORCE が nil で FILE があれば、更新されて
 いるときだけ取得し、更新されていなければ nil を返す。失敗すればエラーにし、FILE は
 変えない。"
-  (when (and *http-proxy-host* *http-proxy-port*)
-    (ni-message "プロキシには対応していないので、直接接続します"))
-  (let ((headers (list (cons "User-Agent" *ni-user-agent*)
+  (let ((*http-no-proxy* (append *http-direct-connect-list* *http-no-proxy*))
+	(headers (list (cons "User-Agent" *ni-user-agent*)
 		       (cons "Accept-Language" *http-accept-language*)
 		       (cons "Accept-Encoding" "identity"))))
     (when (and (not force) (file-exist-p file))
@@ -64,6 +72,7 @@
     (let* ((response (http-get url
 			       :headers headers
 			       :response-encoding :binary
+			       :proxy (ni-proxy)
 			       ;; .tgz そのものを Content-Encoding: gzip で返すサーバーが
 			       ;; ある。展開すると、書庫でなくなりハッシュも合わなくなる
 			       :decode-content (not (or (http-gzip-file-p url)

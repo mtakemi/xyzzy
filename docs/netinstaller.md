@@ -37,8 +37,19 @@ zip と https には、ほかに必要なものはありません。zip 以外�
 | 7z | 7-zip64.dll |
 | rar | unrar64j.dll と unrar64.dll |
 
-プロキシにはまだ対応していません。
+### プロキシ
 
+.xyzzy に次のように書きます。
+
+```lisp
+(setq *http-proxy* "http://proxy.example.com:8080")
+```
+
+認証 (Basic) が要るときは `"http://ユーザー名:パスワード@proxy.example.com:8080"` とします。英数字以外の文字は `%40` (`@`) のように書いてください。プロキシを通さないホストは `*http-no-proxy*` で指定します。
+
+以前の `ni::*http-proxy-host*`、`ni::*http-proxy-port*`、`ni::*http-proxy-user*`、`ni::*http-proxy-pass*`、`ni::*http-direct-connect-list*` も使えます。`(require "ni/setup")` より後に書いてください。
+
+Windows の設定の取得と、NTLM などの認証には対応していません。
 
 ### キー
 

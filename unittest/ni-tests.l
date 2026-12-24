@@ -271,6 +271,26 @@
   => t => nil
   => ("a.tgz" "list.l"))
 
+(deftest ni-proxy ()
+  "以前の NetInstaller の設定が、なければ本体の設定が使われる"
+  (let ((*http-proxy* "http://main:1") (used nil))
+    (values
+     (ni::ni-proxy)
+     (let ((ni::*http-proxy-host* "old") (ni::*http-proxy-port* 8080))
+       (ni::ni-proxy))
+     (let ((ni::*http-proxy-host* "old") (ni::*http-proxy-port* 8080)
+	   (ni::*http-proxy-user* "u") (ni::*http-proxy-pass* "p@s:s"))
+       (ni::ni-proxy))
+     (let ((ni::*http-direct-connect-list* '("example.com")))
+       (with-fake-functions
+	   ((http-get (url &rest keys)
+	      (setq used (list (getf keys :proxy) (and (ed::http-no-proxy-p "www.example.com") t)))
+	      (ed::make-http-response :status 304 :body "")))
+	 (ni::http-get-to-file "http://h/" (merge-pathnames "ni-none" (si:system-root)) t))
+       used)))
+  => "http://main:1" => "http://old:8080" => "http://u:p%40s%3As@old:8080"
+  => ("http://main:1" t))
+
 ;;; zip
 
 (deftest ni-zip-crc32 ()

@@ -97,10 +97,13 @@
 (defvar *ni-user-agent*
   (format nil "~A for xyzzy Ver-~A" *prog-name* *version*))
 
-
-;; プロキシにはまだ対応していない (設定してあれば、その旨を表示して直接接続する)
+;; プロキシ。本体の *http-proxy* と *http-no-proxy* を使うのがよい。これらは、以前の
+;; NetInstaller の設定をそのまま使えるように残していて、設定してあれば優先する
 (defvar *http-proxy-host* nil)
 (defvar *http-proxy-port* nil)
+(defvar *http-proxy-user* nil)
+(defvar *http-proxy-pass* nil)
+(defvar *http-direct-connect-list* nil)	; プロキシを通さないホスト
 
 (defvar *app-cols* nil)
 (defvar *app-cols-name* '(("name" . "Name")

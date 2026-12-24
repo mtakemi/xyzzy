@@ -317,6 +317,9 @@
 (export 'compare-windows)
 (autoload 'compare-windows "comparew" t)
 
+;; http.l を読み込む前に .xyzzy で設定できるようにする
+(export '(*http-proxy* *http-no-proxy*))
+
 ;; NetInstaller。.xyzzy で (require "ni/setup") と書いてもよい
 (export '(netinstaller ni-autoload ni-toggle))
 (autoload 'netinstaller "netinst/setup" t)

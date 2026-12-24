@@ -45554,7 +45554,7 @@ BUFFER を省くと、カレントバッファを調べます。
 <chapter>
 <title>http-request</title>
 <type>Function</type>
-<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :decode-content :redirect :ssl-verify-mode :timeout :error</arguments>
+<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :decode-content :redirect :ssl-verify-mode :timeout :proxy :error</arguments>
 <package>editor</package>
 <description>
 HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を返します。
@@ -45580,12 +45580,13 @@ HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を�
   :ssl-verify-mode   : :peer なら証明書を検証します (既定)。
                        :none なら検証しません。
   :timeout           : 受信を待つ秒数 (既定は *http-timeout*)
+  :proxy             : 使うプロキシ (既定は *http-proxy*)。nil なら使いません。
   :error             : non-nil なら、ステータスが 400 以上のときに http-error の
                        エラーにします。既定では、エラーにせずに返します。
 
 gzip と chunked に対応しています。https から http へのリダイレクトはエラーに
 なります。ほかのホストへのリダイレクトでは、Authorization などの認証の
-ヘッダーを送りません。プロキシ、Cookie の保存、認証には対応していません。
+ヘッダーを送りません。Cookie の保存と、サーバーの認証には対応していません。
 受信を待っている間は、C-g で中断できます。
 
 例:
@@ -46309,6 +46310,54 @@ netinstaller の画面と、元の画面を切り替えます。netinstaller を
 <seealso>netinstaller</seealso>
 <section>その他</section>
 <file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>*http-proxy*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで使うプロキシです。初期値は nil で、プロキシを使いません。
+netinstaller でも使います。.xyzzy で、(require "http") より前に設定できます。
+
+  "http://ホスト:ポート"
+  "http://ユーザー名:パスワード@ホスト:ポート"
+
+ユーザー名とパスワードの英数字以外の文字は、%XX の形で書きます (例: @ は %40)。
+認証は Basic だけに対応しています。Windows の設定は使いません。
+
+ユーザー名とパスワードは、プロキシとの間では暗号化されずに送られます。
+https の URL では、パスや内容はプロキシに見えず、サーバーの証明書も検証します。
+
+例:
+  (setq *http-proxy* "http://proxy.example.com:8080")
+</description>
+<seealso>*http-no-proxy*</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-no-proxy*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*http-proxy* を設定しても、プロキシを通さずに直接つなぐホストのリストです。
+初期値は ("localhost" "127") です。
+
+  "example.com"  example.com と、www.example.com など
+  "192.168"      192.168. で始まる IP アドレス
+  "*"            すべて
+
+例:
+  (setq *http-no-proxy* '("localhost" "127" "192.168" "example.co.jp"))
+</description>
+<seealso>*http-proxy*</seealso>
+<section>入出力</section>
+<file>http.l</file>
 </chapter>
 
 </book>

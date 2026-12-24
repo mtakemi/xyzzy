@@ -329,3 +329,108 @@ RESPONSES の要素は文字列か、ポート番号を受け取って文字列�
 	  (socket-error () :timeout))
       (close server)))
   => :timeout)
+
+;;; プロキシ
+
+(deftest http-parse-proxy ()
+  (mapcar #'ed::http-parse-proxy
+	  '("http://Proxy.example.com:8080" "proxy:3128/" "HTTP://proxy" "http://user:pass@proxy:8080"
+	    "user@proxy:1"
+	    ;; p@ss:w/d と、UTF-8 の日本語
+	    "http://user:p%40ss%3Aw%2Fd@proxy:8080" "http://%E3%81%82:%@proxy:8080"))
+  => (("proxy.example.com" 8080 nil) ("proxy" 3128 nil) ("proxy" 80 nil)
+      ("proxy" 8080 "Basic dXNlcjpwYXNz")
+      ("proxy" 1 "Basic dXNlcjo=")
+      ("proxy" 8080 "Basic dXNlcjpwQHNzOncvZA==")
+      ("proxy" 8080 "Basic 44GCOiU=")))
+
+(deftest http-parse-proxy-long-password ()
+  "長いパスワードでも、ヘッダーに改行が入らない"
+  (find #\LFD (third (ed::http-parse-proxy
+		      (concat "http://u:" (make-sequence 'string 200 :initial-element #\a) "@proxy:1"))))
+  => nil)
+
+(deftest http-parse-proxy-errors ()
+  "正しくなければエラーにし、メッセージにパスワードを含めない"
+  (mapcar #'(lambda (proxy)
+	      (handler-case (progn (ed::http-parse-proxy proxy) :ok)
+		(error (c) (if (string-match "secret" (si:*condition-string c)) :leaked :error))))
+	  '("" 1 "https://proxy:1" "socks5://proxy:1" "http://u:secret@" "http://u:secret/x@proxy:1"
+	    "http://proxy:1/path" "http://proxy:x" "http://u:secret\r\nX: 1@proxy:1"))
+  => (:error :error :error :error :error :error :error :error :error))
+
+(deftest http-no-proxy-p ()
+  (let ((*http-no-proxy* '("localhost" "127" "Example.com" ".corp" "*.lan" "192.168." "10.1.2.3" "")))
+    (mapcar #'(lambda (host) (and (ed::http-no-proxy-p host) t))
+	    '("LOCALHOST" "127.0.0.1" "example.com" "www.example.com" "a.corp" "a.lan" "192.168.1.2" "10.1.2.3"
+	      "notexample.com" "example.com.evil" "192.169.1.1" "1921.168.0.1" "10.1.2.30" "1270.0.0.1")))
+  => (t t t t t t t t nil nil nil nil nil nil))
+
+(deftest http-no-proxy-all ()
+  (let ((*http-no-proxy* '("*")))
+    (ed::http-no-proxy-p "example.com"))
+  => t)
+
+(defun http-tests--header (name request)
+  "REQUEST (*http-tests-requests* の要素) のヘッダー NAME の値のリスト"
+  (mapcan #'(lambda (h)
+	      (and (string-matchp (concat "^" name ": *\\(.*\\)$") h)
+		   (list (match-string 1))))
+	  (copy-list (second request))))
+
+(deftest http-proxy-http ()
+  "http はプロキシに URL 全体を送る。リダイレクト先でも使う"
+  (with-http-tests-server (port (list "HTTP/1.1 302 Found\r\nLocation: http://b.test:8080/y\r\nContent-Length: 0\r\n\r\n"
+				      "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"))
+    ;; let* では、http-get を呼ぶときに *http-proxy* の新しい値が見えない
+    (let ((*http-proxy* (format nil "http://user:pass@127.0.0.1:~D" port)))
+     (let ((r (http-get "http://a.test/x?q=1")))
+      (values (http-response-body r) (http-response-url r)
+	      (mapcar #'(lambda (req) (list (first req) (http-tests--header "Host" req)
+					    (http-tests--header "Proxy-Authorization" req)))
+		      (reverse *http-tests-requests*))))))
+  => "ok" => "http://b.test:8080/y"
+  => (("GET http://a.test/x?q=1 HTTP/1.1" ("a.test") ("Basic dXNlcjpwYXNz"))
+      ("GET http://b.test:8080/y HTTP/1.1" ("b.test:8080") ("Basic dXNlcjpwYXNz"))))
+
+(deftest http-proxy-not-used ()
+  "*http-no-proxy* のホストには直接つなぎ、プロキシの認証の情報を送らない"
+  (with-http-tests-server (port (list "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+				      "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
+    (let ((url (format nil "http://127.0.0.1:~D/x" port)))
+      (let ((*http-proxy* "http://user:pass@127.0.0.1:1"))
+	(http-get url :headers '(("Proxy-Authorization" . "Basic eA==")))
+	(let ((*http-no-proxy* nil))
+	  (http-get url :proxy nil)))
+      (mapcar #'(lambda (req) (list (first req) (http-tests--header "Proxy-Authorization" req)))
+	      *http-tests-requests*)))
+  => (("GET /x HTTP/1.1" nil) ("GET /x HTTP/1.1" nil)))
+
+(deftest http-proxy-connect-refused ()
+  "https は CONNECT を送る。断られたら http-error にし、パスワードを表示しない"
+  (with-http-tests-server (port (list "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"x\"\r\n\r\n"
+				      "HTTP/1.0 403 Forbidden\r\n\r\n<html>"
+				      "garbage\r\n"))
+    (let ((*http-proxy* (format nil "http://user:pass@127.0.0.1:~D" port)))
+      (flet ((try (url)
+	       (handler-case (progn (http-get url :headers '(("Cookie" . "c=1") ("User-Agent" . "ua"))) :ok)
+		 (http-error (c) (si:*condition-string c)))))
+	(let ((e1 (try "https://a.test/secret"))
+	      (e2 (try "https://a.test:8443/"))
+	      (e3 (try "https://a.test/")))
+	  (values (and (string-match "407" e1) (not (string-match "pass" e1)))
+		  (and (string-match "403.*a\\.test:8443" e2) t)
+		  (and (string-match "garbage" e3) t)
+		  ;; プロキシには、パスも Cookie も見せない
+		  (car (last *http-tests-requests*)))))))
+  => t => t => t
+  => ("CONNECT a.test:443 HTTP/1.1"
+      ("Host: a.test:443" "User-Agent: ua" "Proxy-Authorization: Basic dXNlcjpwYXNz")
+      ""))
+
+(deftest http-proxy-variables-before-loading ()
+  ".xyzzy で (require \"http\") より前に設定できる"
+  (eval-in-another-xyzzy
+   '(progn (setq *http-proxy* "proxy:1") (require "http") *http-proxy*)
+   :options "-q")
+  => "proxy:1")

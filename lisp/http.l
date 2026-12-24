@@ -27,7 +27,9 @@
 ;;; - リクエストの本文は :request-encoding (既定は BOM なしの UTF-8) にして送る。
 ;;; - 証明書は既定で検証する (:ssl-verify-mode :peer)。TLS は 1.2 と 1.3 を使う
 ;;;   (Windows の SChannel。TLS 1.3 は Windows 11 から)。
-;;; - プロキシ・Cookie の保存・認証 (Basic など) には対応していない
+;;; - *http-proxy* を設定すると、プロキシを通す (認証は、なしか Basic)。https は
+;;;   CONNECT でつないだ上で TLS を始めるので、プロキシには内容が見えない。
+;;; - Cookie の保存と、サーバーの認証 (Basic など) には対応していない
 ;;;   (ヘッダーは :headers で渡せる)。
 ;;; - 受信を待つ間も xyzzy は止まらない (ソケットの待ち方による)。C-g で中断できる。
 
@@ -41,6 +43,7 @@
 	  http-response-header http-form-encode http-url-encode
 	  http-error http-error-response
 	  *http-user-agent* *http-timeout* *http-max-redirects*
+	  *http-proxy* *http-no-proxy*
 	  *http-max-response-size*))
 
 (defvar *http-user-agent* "xyzzy-http/1.0"
@@ -51,6 +54,14 @@
 
 (defvar *http-max-redirects* 5
   "リダイレクトをたどる回数の既定値。")
+
+(defvar *http-proxy* nil
+  "プロキシ。\"http://ホスト:ポート\"。認証が要るなら \"http://ユーザー名:パスワード@ホスト:ポート\"
+とし、ユーザー名とパスワードの英数字以外の文字は %XX (UTF-8) で書く。nil なら使わない。")
+
+(defvar *http-no-proxy* '("localhost" "127")
+  "プロキシを通さないホストのリスト。\"example.com\" は www.example.com なども含む。
+\"192.168\" は 192.168. で始まるアドレス。\"*\" はすべて。")
 
 (defvar *http-max-response-size* (* 100 1024 1024)
   "受け取る本文の最大のバイト数 (展開したあとも)。超えたら http-error にする。
@@ -310,7 +321,10 @@ convert-encoding-from-internal や si:inflate-stream の結果は、2 バイト�
 1xx (100 Continue など) は読み飛ばす。"
   (loop
     (let ((line (http-read-line stream)))
-      (unless (and line (string-match "^HTTP/[0-9.]+[ \t]+\\([0-9][0-9][0-9]\\)[ \t]*\\(.*\\)$" line))
+      (unless line
+	(error 'http-error :format-string "レスポンスが届く前に、接続が閉じられました"
+	       :format-arguments nil))
+      (unless (string-match "^HTTP/[0-9.]+[ \t]+\\([0-9][0-9][0-9]\\)[ \t]*\\(.*\\)$" line)
 	(error 'http-error :format-string "HTTP のレスポンスではありません: ~A"
 	       :format-arguments (list line)))
       (let ((status (parse-integer (match-string 1)))
@@ -362,18 +376,116 @@ convert-encoding-from-internal や si:inflate-stream の結果は、2 バイト�
 			    :body (http-decode-body bytes (header "content-type")
 						    response-encoding))))))
 
+;;; プロキシ
+
+(defun http-percent-decode (string)
+  "STRING の %XX をバイトにする。ほかの文字は UTF-8 のバイト列にする。"
+  (let ((s (http-string-to-bytes string *encoding-utf8n*))
+	(i 0))
+    (with-output-to-string (o)
+      (while (< i (length s))
+	(if (and (char= (char s i) #\%)
+		 (< (+ i 2) (length s))
+		 (digit-char-p (char s (+ i 1)) 16)
+		 (digit-char-p (char s (+ i 2)) 16))
+	    (progn
+	      (write-char (code-char (parse-integer s :start (+ i 1) :end (+ i 3) :radix 16)) o)
+	      (incf i 3))
+	  (progn
+	    (write-char (char s i) o)
+	    (incf i)))))))
+
+(defun http-parse-proxy (proxy)
+  "PROXY を (HOST PORT AUTHORIZATION) に分ける。AUTHORIZATION は Proxy-Authorization
+ヘッダーの値で、認証しないなら nil。"
+  ;; パスワードが書かれていることがあるので、エラーに PROXY を含めない
+  (unless (and (stringp proxy)
+	       (string-matchp "^\\(http://\\)?\\(\\([^@/ \t\r\n]*\\)@\\)?\\([-_.A-Za-z0-9]+\\)\\(:\\([0-9]+\\)\\)?/?$" proxy))
+    (error "プロキシの指定が正しくありません (\"http://ホスト:ポート\" の形で指定してください)"))
+  (let ((account (match-string 3))
+	(host (match-string 4))
+	(port (match-string 6)))
+    (when (and account (not (find #\: account)))
+      (setq account (concat account ":")))
+    (list (string-downcase host)
+	  (if port (parse-integer port) 80)
+	  (and account
+	       (concat "Basic "
+		       (remove #\LFD (si:base64-encode (http-percent-decode account))))))))
+
+(defun http-no-proxy-p (host)
+  "HOST が *http-no-proxy* にあれば t を返す。"
+  (let ((host (string-downcase host)))
+    (dolist (x *http-no-proxy* nil)
+      ;; "*.example.com" と ".example.com" は "example.com" と同じ
+      (let ((x (string-trim "." (substitute-string (string-downcase x) "^\\*\\." ""))))
+	(when (cond ((string= x "") nil)
+		    ((string= x "*") t)
+		    ((string= x host) t)
+		    ((string-match "^[0-9.]+$" x)
+		     (string-match (concat "^" (regexp-quote x) "\\.") host))
+		    (t
+		     (string-match (concat "\\." (regexp-quote x) "$") host)))
+	  (return t))))))
+
+(defun http-header-value (name headers)
+  (cdr (assoc name headers :test #'string-equal)))
+
+(defun http-connect-tunnel (stream host port headers authorization)
+  "プロキシにつないだ STREAM で CONNECT を送り、HOST の PORT までつないでもらう。"
+  (let ((target (format nil "~A:~D" host port)))
+    (princ (http-request-string "CONNECT" "http" host port target
+				(list (cons "Host" target)
+				      (cons "User-Agent"
+					    (or (http-header-value "User-Agent" headers)
+						*http-user-agent*))
+				      (cons "Accept" nil)
+				      (cons "Accept-Encoding" nil)
+				      (cons "Connection" nil)
+				      (cons "Proxy-Authorization" authorization))
+				nil)
+	   stream)
+    (finish-output stream)
+    (multiple-value-bind (status reason)
+	(http-read-status-and-headers stream)
+      (unless (<= 200 status 299)
+	(error 'http-error
+	       :format-string (if (= status 407)
+				  "プロキシの認証に失敗しました (~D ~A)。*http-proxy* のユーザー名とパスワードを確かめてください"
+				"プロキシが接続を断りました (~D ~A): ~A")
+	       :format-arguments (list status reason target))))))
+
 ;;; 送受信
 
 (defun http-request-1 (method url headers body ssl-verify-mode response-encoding timeout
-			      &optional (decode-content t))
+			      &optional (decode-content t) proxy)
   (multiple-value-bind (scheme host port path) (values-list (http-parse-url url))
-    (let ((stream (connect host port :encoding :binary
-			   :ssl (string= scheme "https")
-			   :ssl-verify-mode ssl-verify-mode)))
+    (let* ((ssl (string= scheme "https"))
+	   (proxy (and proxy (not (http-no-proxy-p host))
+		       (http-parse-proxy proxy)))
+	   (authorization (and proxy
+			       (or (third proxy)
+				   (http-header-value "Proxy-Authorization" headers))))
+	   (stream (if proxy
+		       (connect (first proxy) (second proxy) :encoding :binary)
+		     (connect host port :encoding :binary
+			      :ssl ssl :ssl-verify-mode ssl-verify-mode))))
       (unwind-protect
 	  (progn
 	    (when timeout
 	      (socket-stream-set-timeout stream timeout))
+	    (when (and proxy ssl)
+	      (http-connect-tunnel stream host port headers authorization)
+	      (ssl-do-handshake stream host :ssl-verify-mode ssl-verify-mode)
+	      (when timeout
+		(socket-stream-set-timeout stream timeout)))
+	    ;; プロキシの認証の情報は、プロキシだけに送る
+	    (setq headers (remove "Proxy-Authorization" headers
+				  :key #'car :test #'string-equal))
+	    (when (and proxy (not ssl))
+	      (setq path (format nil "http://~A~:[:~D~;~*~]~A"
+				 host (http-default-port-p scheme port) port path))
+	      (push (cons "Proxy-Authorization" authorization) headers))
 	    (princ (http-request-string method scheme host port path headers
 					(and body (length body)))
 		   stream)
@@ -405,12 +517,14 @@ convert-encoding-from-internal や si:inflate-stream の結果は、2 バイト�
 			    (redirect *http-max-redirects*)
 			    (ssl-verify-mode :peer)
 			    (timeout *http-timeout*)
+			    (proxy *http-proxy*)
 			    error)
   "METHOD (\"GET\" など) で URL にリクエストを送り、http-response を返す。
 HEADERS は ((名前 . 値) ...)。BODY は送る本文の文字列で、REQUEST-ENCODING に
 して送る (:binary なら変換しない)。RESPONSE-ENCODING は :auto :binary か
 文字コード。DECODE-CONTENT が nil なら、Content-Encoding: gzip の本文を展開しない。
 REDIRECT はリダイレクトをたどる回数 (nil か 0 ならたどらない)。
+PROXY はプロキシ (*http-proxy* と同じ形式。nil なら使わない)。
 ERROR が non-nil なら、ステータスが 400 以上のときに http-error にする。"
   (let ((method (string-upcase (string method)))
 	(bytes (and body (if (eq request-encoding :binary)
@@ -421,7 +535,7 @@ ERROR が non-nil なら、ステータスが 400 以上のときに http-error 
       (error "メソッドの名前が正しくありません: ~S" method))
     (loop
       (let* ((response (http-request-1 method url headers bytes ssl-verify-mode
-				       response-encoding timeout decode-content))
+				       response-encoding timeout decode-content proxy))
 	     (status (http-response-status response))
 	     (location (http-response-header response "location")))
 	(cond ((and (member status '(301 302 303 307 308))
