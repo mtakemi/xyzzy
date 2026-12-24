@@ -60,7 +60,7 @@ struct Chunk
   Chunk *c_next;
   Char *c_text;
   u_char *c_breaks;
-  short c_used;
+  int c_used;	// 正規表現で文字列を調べるときは、文字列の長さが入る (regex.cc)
   short c_nlines;
   short c_nbreaks;
   short c_first_eol;

@@ -244,3 +244,13 @@
   => t
   => 3
   => nil)
+
+(deftest string-match-long-string ()
+  "32767 文字を超える文字列でも、後ろのほうまで調べられる (Debug 版では異常終了した)"
+  (let ((s (concat (make-sequence 'string 70000 :initial-element #\a) "xyz\nend")))
+    (list (string-match "xyz" s)
+	  (string-match "^end$" s)
+	  (string-match "a+x" s 69990)
+	  (string-match "nothing" s)
+	  (and (string-looking-at "xyz" s :start 70000) t)))
+  => (70000 70004 69990 nil t))
