@@ -2594,6 +2594,7 @@ static symbols ed[] =
   MAKE_SYMBOL2 (*filer-remote-set-directory),
   MAKE_SYMBOL2 (*filer-remote-list-directory),
   MAKE_SYMBOL2 (*filer-remote-directory-available-p),
+  MAKE_SYMBOL2 (*remote-file-prefixes*),
   MAKE_SYMBOL2 (*filer-chdir-hook*),
   DEFVAR2 (*filer-chdir-primary-p*),
   DEFUN3 (filer-viewer, 0, 0, 0),

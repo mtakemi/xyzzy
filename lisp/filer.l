@@ -97,31 +97,33 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 
 ;;; リモートのディレクトリ (/ssh:HOST:DIR/ など)
 ;;;
-;;; リモートの名前を使うときだけ lisp/remote.l を読み込む。
+;;; リモートのファイルの操作は、拡張 (lisp/remote.l) が行う。
 ;;; *filer-remote-... の 3 つの関数は src/filer.cc から呼ばれる。
 
 (defun filer-remote-name-p (name)
   "NAME がリモートのファイルの名前 (/ssh:HOST:PATH など) なら t を返す。"
-  (and (stringp name)
-       (string-match "^/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" name)
-       t))
+  (and (remote-file-name-match name "[^:/]+:" t) t))
+
+(defun filer-remote-operation (operation files &rest args)
+  "FILES (ローカルのファイルもあってよい) の操作 OPERATION を、ARGS を引数にして行う。"
+  (with-set-buffer
+    (apply #'remote-files-operation operation files args)))
 
 (defun *filer-remote-set-directory (dir base)
   "BASE にいるファイラーで DIR に移ったときのディレクトリの名前を返す。"
-  (require "remote")
   (with-set-buffer
-    (remote-filer-set-directory dir base)))
+    (remote-files-operation :filer-set-directory
+			    (list (if (remote-completion-name-p dir) dir (or base dir)))
+			    dir base)))
 
 (defun *filer-remote-list-directory (dir)
   "リモートのディレクトリの一覧を返す。"
-  (require "remote")
   (with-set-buffer
-    (remote-filer-list-directory dir)))
+    (remote-file-operation :filer-list-directory dir)))
 
 (defun *filer-remote-directory-available-p (dir)
   "接続が残っていて、すぐに一覧を読めるリモートのディレクトリなら t を返す。"
-  (require "remote")
-  (remote-filer-connected-p dir))
+  (remote-file-operation :filer-connected-p dir))
 
 (defvar *filer-remote-result* nil
   "リモートのファイルの操作で飛ばしたファイルがあれば、それを知らせる文字列。")
@@ -177,16 +179,13 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	 (file-directory-p file))
 	((filer-directory-name-p file) t)
 	(t
-	 (require "remote")
-	 (with-set-buffer
-	   (remote-filer-directory-p file)))))
+	 (filer-remote-operation :filer-directory-p (list file) file))))
 
 (defun filer-merge-pathnames (name dir)
   (if (or (filer-remote-name-p name)
 	  (filer-remote-name-p dir))
-      (progn
-	(require "remote")
-	(remote-filer-expand name dir))
+      (remote-files-operation :filer-merge-pathnames (list (if (remote-file-name-p name) name dir))
+			      name dir)
     (merge-pathnames name dir)))
 
 (defun filer-directory-part (file)
@@ -649,10 +648,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 			      (yes-or-no-p "選択されたファイルを~%~A~%に~Aしますかい?"
 					   to (if mv "移動" "コピー"))))
 		 (if (filer-any-remote-p from to)
-		     (progn
-		       (require "remote")
-		       (with-set-buffer
-			 (remote-filer-copy (nreverse files) to (length from) mv)))
+		     (filer-remote-operation :filer-copy (cons to files)
+					     (nreverse files) to (length from) mv)
 		   (funcall fn (nreverse files) to (length from)))))))
       (filer-clear-all-marks))
     (filer-message-done)))
@@ -702,9 +699,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	  (setq new-file (filer-merge-pathnames new-file (filer-get-directory)))
 	  (filer-subscribe-to-reload (filer-directory-part new-file))
 	  (cond ((filer-any-remote-p old-file new-file)
-		 (require "remote")
-		 (with-set-buffer
-		   (remote-filer-copy-as old-file new-file)))
+		 (filer-remote-operation :filer-copy-as (list old-file new-file)
+					 old-file new-file))
 		(*filer-use-shell-file-operation*
 		 (filer-do-copy-by-shell old-file new-file))
 		(t
@@ -835,10 +831,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	    (declare (special if-access-denied
 			      delete-non-empty-directory))
 	    (if (filer-remote-name-p (filer-get-directory))
-		(progn
-		  (require "remote")
-		  (with-set-buffer
-		    (remote-filer-delete marks)))
+		(filer-remote-operation :filer-delete marks marks)
 	      (filer-do-delete marks))))
 	(filer-message-done)))))
 
@@ -982,13 +975,12 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		   (let ((f (filer-get-current-file)))
 		     (and f (list f))))))
     (when (and marks (filer-remote-name-p (car marks)))
-      (require "remote")
       ;; .. は対象にしない
       (when (and (filer-current-file-dot-dot-p)
 		 (null (filer-get-mark-files)))
 	(return-from filer-modify-attributes nil))
       (filer-subscribe-to-reload (filer-get-directory) t)
-      (when (with-set-buffer (remote-filer-modify-mode marks))
+      (when (filer-remote-operation :filer-modify-attributes marks marks)
 	(filer-message-done))
       (return-from filer-modify-attributes t))
     (when marks
@@ -1034,10 +1026,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	    (setq newdir (filer-merge-pathnames newdir curdir))
 	    (filer-subscribe-to-reload curdir)
 	    (if (filer-remote-name-p newdir)
-		(progn
-		  (require "remote")
-		  (with-set-buffer
-		    (remote-filer-make-directory newdir)))
+		(filer-remote-operation :filer-make-directory (list newdir) newdir)
 	      (create-directory newdir))
 	    (when (cdr (assoc 'move data))
 	      (filer-set-directory newdir))))))))
@@ -1293,10 +1282,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 	      (message "~A から ~A へリネーム..." (car x) (cdr x))
 	      (do-events)
 	      (if (filer-any-remote-p (car x) (cdr x))
-		  (progn
-		    (require "remote")
-		    (with-set-buffer
-		      (remote-filer-rename (car x) (cdr x))))
+		  (filer-remote-operation :filer-rename (list (car x) (cdr x))
+					  (car x) (cdr x))
 		(rename-file (car x) (cdr x)))
 	      (filer-subscribe-to-reload (filer-directory-part (cdr x))))
 	  files)
@@ -1315,10 +1302,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 (defun filer-find-files (directory masks)
   "DIRECTORY の下から、名前が MASKS に一致するファイルとディレクトリを探す。"
   (if (filer-remote-name-p directory)
-      (progn
-	(require "remote")
-	(with-set-buffer
-	  (remote-grep-find-files directory masks)))
+      (filer-remote-operation :filer-find-files (list directory) directory masks)
     (directory directory
 	       :absolute t :recursive t
 	       :wild masks)))
@@ -1712,9 +1696,8 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 
 (defun filer-buffer-remote-directory ()
   "リモートのファイルのバッファで、接続が残っていれば、そのディレクトリを返す。"
-  (let ((file (and (fboundp 'remote-buffer-info)
-		   (remote-buffer-remote-file-name))))
-    (and file
+  (let ((file (buffer-persistent-file-name)))
+    (and (filer-remote-name-p file)
 	 (*filer-remote-directory-available-p file)
 	 (*filer-remote-set-directory (filer-directory-part file) nil))))
 

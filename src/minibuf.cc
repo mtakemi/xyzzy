@@ -289,7 +289,7 @@ read_filename (const Char *prompt, long prompt_length, lisp type,
       defalt = bp->ldirectory;
       // *minibuffer-default-directory-function* が関数なら、バッファと補完の
       // 種類を渡して呼び、文字列を返したらそれを既定のディレクトリにする
-      // (lisp/remote.l がリモートのファイルのバッファで /ssh:HOST:DIR/ を返す)
+      // (リモートのファイルを扱う拡張が、リモートのファイルのバッファで /ssh:HOST:DIR/ を返す)
       lisp fn = symbol_value (Vminibuffer_default_directory_function, bp);
       if (fn != Qnil && fn != Qunbound)
         {

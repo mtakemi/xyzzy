@@ -174,10 +174,8 @@
 	  (if (and (member type '(:file-name :exist-file-name
 				  :file-name-list :directory-name))
 		   (remote-completion-name-p string))
-	      ;; /ssh:HOST:PATH はリモートで補完する (lisp/remote.l)
-	      (progn
-		(require "remote")
-		(funcall 'remote-do-completion string type word))
+	      ;; /ssh:HOST:PATH などは、拡張が補完する (lisp/remote.l)
+	      (remote-file-operation :complete string type word)
 	    (*do-completion string type word compl))
 	(cond ((stringp result)
 	       (cond ((eq string result)

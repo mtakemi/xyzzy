@@ -2617,7 +2617,7 @@ Fsi_file_operation (lisp operation, lisp from_names, lisp to_names, lisp keys)
   return Qt;
 }
 
-// Shift_JIS で表せない名前のファイルを扱う関数 (lisp/remote.l が使う)。
+// Shift_JIS で表せない名前のファイルを扱う関数 (リモートのファイルを扱う拡張が使う)。
 // ほかのファイルの関数は ANSI 版の API を使うので、このような名前を扱えない。
 
 static WCHAR *

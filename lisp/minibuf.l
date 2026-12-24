@@ -274,15 +274,14 @@
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
 	 ;; リモートのディレクトリなら、ローカルと同じようにファイラーで選ばせる
-	 ;; (lisp/remote.l)
 	 (when (and (eq type :file-name-list)
 		    (remote-file-name-p contents))
-	   (let ((dir (remote-minibuffer-directory contents)))
+	   (let ((dir (remote-file-operation :minibuffer-directory contents)))
 	     (when dir
 	       (minibuffer-select-in-filer dir type))
 	     (return-from minibuffer-exit-check t)))
 	 ;; write-file など、ほかのコマンドではファイラーを使わずに、補完の一覧を
-	 ;; 表示する (lisp/remote.l)
+	 ;; 表示する
 	 (when (and (not (eq type :directory-name))
 		    (remote-directory-name-p contents))
 	   (completion-message

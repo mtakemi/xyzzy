@@ -1064,7 +1064,7 @@ Buffer::display_identification () const
 /// バッファの一覧・印刷のヘッダーに表示する名前を NAME にする (nil なら戻す)。
 /// IDENTIFICATION を渡すと、%b でバッファ名の前に付ける。いまのファイル名に
 /// 対する設定として覚え、ファイル名が変わったら使わない。
-/// get-buffer-file-name は変わらない。lisp/remote.l がリモートの名前を表示するのに使う。
+/// get-buffer-file-name は変わらない。リモートのファイルを扱う拡張 (lisp/remote.l) が、リモートの名前を表示するのに使う。
 /// </summary>
 lisp
 Fset_buffer_display_file_name (lisp name, lisp buffer, lisp identification)

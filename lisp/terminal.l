@@ -5,7 +5,7 @@
 ;;; terminal.l --- 編集しているファイルの場所で、端末のウィンドウを開く
 ;;;
 ;;; M-x open-terminal を実行すると、カレントバッファのファイルのディレクトリで
-;;; Windows Terminal を開く。リモートのファイル (/ssh:・/plink:・/docker:) と WSL の
+;;; Windows Terminal を開く。リモートのファイル (lisp/remote.l の拡張が扱うもの) と WSL の
 ;;; ファイルでは、接続先のログインシェルを開く。M-x shell と違って本物の端末なので、
 ;;; vim や top のように画面全体を使うプログラムも使える。
 ;;;
@@ -19,61 +19,16 @@
 
 (in-package "editor")
 
-(require "remote")
-
 (export '(open-terminal *open-terminal-use-windows-terminal*))
 
 (defvar *open-terminal-use-windows-terminal* t
   "nil なら、Windows Terminal があっても普通のコンソールのウィンドウを開く。")
 
-;; ディレクトリに移ってログインシェルを起動する (移れなければホームディレクトリの
-;; まま)。wt.exe は引用符を組み立て直すので、" を使わない
-(defun terminal-shell-script (path &optional find-shell)
-  "FIND-SHELL なら、SHELL が設定されていないとき /etc/passwd から探す。"
-  (concat "cd 2>/dev/null; cd -- " (remote-shell-quote path) "; "
-	  (if find-shell
-	      (concat ": ${SHELL:=$(sed -n s/^$(id -un 2>/dev/null):.*://p /etc/passwd 2>/dev/null)}; "
-		      "[ -x ${SHELL:-/none} ] || SHELL=sh; "
-		      "case $SHELL in */nologin|*/false) SHELL=sh;; esac; export SHELL; ")
-	    "")
-	  "exec ${SHELL:-sh} -l"))
-
-(defun terminal-remote-command (vec)
-  "ssh や plink で、リモートに実行させるコマンドを返す。"
-  (let ((script (terminal-shell-script (remote-remote-path vec)))
-	(sudo-user (sixth vec)))
-    (concat "exec "
-	    (if sudo-user
-		(format nil "sudo -H -u ~A -- " (remote-shell-quote sudo-user))
-	      "")
-	    "sh -c " (remote-shell-quote script))))
-
-(defun terminal-command (vec)
-  "VEC の接続先で端末を使うコマンドを、引数のリストで返す。"
-  (multiple-value-bind (method user host port path) (values-list vec)
-    (when (string-match "^-" host)
-      (error "~A~%- で始まるホスト名は使えません" (remote-make-file-name vec)))
-    (cond ((remote-wsl-p vec)
-	   (list (wsl-program) "-d" host "--cd" path))
-	  ((remote-docker-p vec)
-	   (append (list (remote-docker-program) "exec" "-it" "-e" "TERM=xterm-256color")
-		   (and user (list "-u" user))
-		   (list host "sh" "-c"
-			 (terminal-shell-script (remote-remote-path vec) t))))
-	  ((remote-plink-p vec)
-	   (append (list (remote-plink-program) "-ssh")
-		   *remote-plink-arguments*
-		   (list "-t")
-		   (and user (list "-l" user))
-		   (and port (list "-P" (format nil "~D" port)))
-		   (list host (terminal-remote-command vec))))
-	  (t
-	   (append (list (remote-ssh-program))
-		   *remote-ssh-arguments*
-		   (list "-t")
-		   (and user (list "-l" user))
-		   (and port (list "-p" (format nil "~D" port)))
-		   (list "--" host (terminal-remote-command vec)))))))
+(defun terminal-wsl-command (dir)
+  "WSL のディレクトリ DIR のシェルを端末で使うコマンドを、引数のリストで返す。"
+  (multiple-value-bind (distro path)
+      (wsl-split-file-name dir)
+    (list (wsl-program) "-d" distro "--cd" path)))
 
 (defun terminal-windows-terminal ()
   (and *open-terminal-use-windows-terminal*
@@ -115,17 +70,18 @@ C:\\ のとき以外は除く。"
 ファイルなら、接続先のシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルの
 端末を開く。"
   (interactive "p")
-  (let* ((remote (remote-buffer-directory-vec (selected-buffer)))
-	 (vec (and (not local)
-		   (or remote (remote-wsl-vec (default-directory)))))
+  (let* ((remote (remote-buffer-directory))
+	 (target (and (not local) (or remote (default-directory))))
+	 (command (cond ((null target) nil)
+			((wsl-file-name-p target) (terminal-wsl-command target))
+			(remote (remote-file-operation :terminal-command remote))))
 	 ;; 作業用コピーのフォルダでは開かない
 	 (dir (if remote (user-homedir-pathname) (default-directory)))
-	 (command-line (if vec
-			   (terminal-command-line (terminal-command vec) nil)
-			 (terminal-command-line nil (terminal-local-directory dir)))))
+	 (command-line (terminal-command-line command
+					      (and (null command) (terminal-local-directory dir)))))
     (if command-line
 	(call-process command-line :no-std-handles t :show :show
-		      :exec-directory (if vec (user-homedir-pathname) dir))
+		      :exec-directory (if command (user-homedir-pathname) dir))
       (let ((*launch-app-directory* dir))
 	(declare (special *launch-app-directory*))
 	(run-console)))

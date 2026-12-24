@@ -59,6 +59,32 @@
 探さない。なければ nil。"
   (find-program-in name (program-search-directories)))
 
+(defun quote-command-argument (string)
+  "STRING が CommandLineToArgvW などで 1 つの引数として分けられるように囲む。"
+  (if (and (plusp (length string))
+	   (not (find-if #'(lambda (c) (find c " \t\"")) string)))
+      string
+    (with-output-to-string (o)
+      (write-char #\" o)
+      (let ((backslashes 0))
+	(dotimes (i (length string))
+	  (let ((c (char string i)))
+	    (cond ((char= c #\\)
+		   (incf backslashes))
+		  ((char= c #\")
+		   (dotimes (j (1+ (* backslashes 2)))
+		     (write-char #\\ o))
+		   (write-char c o)
+		   (setq backslashes 0))
+		  (t
+		   (dotimes (j backslashes)
+		     (write-char #\\ o))
+		   (write-char c o)
+		   (setq backslashes 0)))))
+	(dotimes (j (* backslashes 2))
+	  (write-char #\\ o)))
+      (write-char #\" o))))
+
 (defun cmd-shell-p ()
   (and (string-matchp "\\(^\\|[\\/]\\)cmd\\(\\.exe\\)?$" *shell*) t))
 

@@ -57,6 +57,22 @@
 なら t を返す。"
   (and (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/[^/]" filename) t))
 
+(defun wsl-split-file-name (filename)
+  "WSL のファイルの名前 FILENAME を、ディストリビューションの名前と、その中のパスに分けて、
+多値で返す。"
+  (when (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/\\([^/]+\\)\\(/.*\\)?$" filename)
+    (values (match-string 2) (or (match-string 3) "/"))))
+
+(defun wsl-program ()
+  "wsl.exe のフルパスを返す。"
+  ;; 32bit 版の xyzzy からは System32 が SysWOW64 に見えるので Sysnative を探す
+  (dolist (dir (list (merge-pathnames "Sysnative/" (get-windows-directory))
+		     (get-system-directory))
+	       (error "wsl.exe が見つかりません"))
+    (let ((file (merge-pathnames "wsl.exe" dir)))
+      (when (file-exist-p file)
+	(return (map-slash-to-backslash file))))))
+
 (defun set-linux-default-eol-code (buffer)
   "BUFFER に改行がない (新しいファイルも) なら、改行コードを *remote-default-eol-code* に
 する。改行のあるファイルの改行コードと、フックなどで *default-eol-code* から変えたものは
@@ -478,10 +494,9 @@ find-file-default-encoding にする。"
     (when buffer-read-only
       (error "書き込み禁止バッファです"))
     (when (remote-file-name-p filename)
-      (require "remote")
       (return-from read-file
-	(remote-call-with-temporary-copy
-	 filename #'(lambda (temp) (read-file temp encoding nomsg)))))
+	(remote-file-operation
+	 :call-with-local-copy filename #'(lambda (temp) (read-file temp encoding nomsg)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
       (error "~aはデバイスファイルです" filename))
@@ -510,10 +525,9 @@ find-file-default-encoding にする。"
   (let ((*expected-fileio-encoding* (or encoding *expected-fileio-encoding*)))
     (declare (special *expected-fileio-encoding*))
     (when (remote-file-name-p filename)
-      (require "remote")
       (return-from insert-file
-	(remote-call-with-temporary-copy
-	 filename #'(lambda (temp) (insert-file temp encoding)))))
+	(remote-file-operation
+	 :call-with-local-copy filename #'(lambda (temp) (insert-file temp encoding)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
       (error "~aはデバイスファイルです" filename))
@@ -557,9 +571,8 @@ find-file-default-encoding にする。"
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
   (when (remote-file-name-p filename)
-    (require "remote")
     (return-from write-file
-      (remote-write-file filename nomsg append char-encoding eol-code)))
+      (remote-file-operation :write-file filename nomsg append char-encoding eol-code)))
   (setq filename (namestring filename))
   (when (and (null eol-code) (not append) (wsl-file-name-p filename))
     (setq eol-code (new-buffer-linux-eol-code)))
@@ -582,8 +595,7 @@ find-file-default-encoding にする。"
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
   (when (remote-file-name-p filename)
-    (require "remote")
-    (return-from emacs-write-file (remote-save-buffer-as filename)))
+    (return-from emacs-write-file (remote-file-operation :save-buffer-as filename)))
   (let ((eol-code (and (wsl-file-name-p (namestring filename))
 		       (new-buffer-linux-eol-code)))
 	(encoding (and (interactive-p) (new-buffer-default-encoding))))
@@ -671,41 +683,3 @@ find-file-default-encoding にする。"
 (define-key ctl-x-map #\i 'insert-file)
 (define-key ctl-x-map #\C-w 'write-file)
 (define-key ctl-x-4-map #\f 'find-file-other-window)
-
-
-;; /ssh:[USER@]HOST[#PORT]:PATH (/scp:・/plink:・/docker: も) という名前のファイルを開くときだけ、
-;; lisp/remote.l を読み込んで ssh でリモートのファイルを開く。
-(defun remote-find-file (filename)
-  (when (and (stringp filename)
-	     (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" filename))
-    (require "remote")
-    (funcall 'remote-find-file-hook filename)))
-
-(add-hook '*before-find-file-hook* 'remote-find-file)
-
-(defun remote-completion-name-p (string)
-  "STRING が /ssh: (/scp:・/plink:・/docker: も) で始まるリモートの名前 (ホスト名の途中も含む) なら t を返す。
-lisp/complete.l の do-completion-internal が、ファイル名の補完を 拡張に回すのに使う。"
-  (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]*\\(:\\|$\\)" string)
-       t))
-
-(defun remote-file-name-p (string)
-  "STRING がリモートの名前 (/ssh:HOST: など) なら t を返す。lisp/remote.l は読み込まない。"
-  (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" string)
-       t))
-
-(defun remote-minibuffer-directory (string)
-  "ミニバッファに入力したリモートの名前 STRING がディレクトリなら、ファイラーに
-渡す名前を返す。まだ接続していなければ接続する。lisp/minibuf.l の
-minibuffer-exit-check が使う。"
-  (require "remote")
-  (remote-filer-minibuffer-directory string))
-
-(defun remote-directory-name-p (string)
-  "STRING がリモートのディレクトリの名前 (パスが空か / で終わる) なら t を返す。
-lisp/minibuf.l の minibuffer-exit-check が使う。"
-  (and (stringp string)
-       (string-match "\\(^\\|^[A-Za-z]:\\|/\\)/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:\\(.*/\\)?$" string)
-       t))

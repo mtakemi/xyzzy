@@ -52,15 +52,16 @@
 ;; 公開している関数と変数を、すべてリファレンスに書いておく Lisp ライブラリ。
 ;; 新しいライブラリを作ったら足す。
 (defvar *reference-tests-libraries*
-  '("hideif" "http" "process" "shell" "terminal"
-))
+  '("hideif" "http" "process" "remote" "shell" "terminal"))
+
+(defun reference-tests--library-file (library)
+  (merge-pathnames (concat "../../lisp/" library ".l") *reference-tests-file*))
 
 (defun reference-tests--exported-names (library)
   "lisp/LIBRARY.l の export に書かれている名前を返す"
   (let ((*package* (find-package "editor"))
 	(names nil))
-    (with-open-file (in (merge-pathnames (concat "../../lisp/" library ".l")
-					 *reference-tests-file*)
+    (with-open-file (in (reference-tests--library-file library)
 			:encoding :binary)
       (let (form)
 	(while (setq form (read in nil nil))

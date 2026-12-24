@@ -45237,7 +45237,7 @@ get-recent-keys で得られる最近のキーにも残りません。キーボ�
 Windows Terminal があれば Windows Terminal で、なければ普通のコンソールで
 開きます。
 
-リモートのファイル (/ssh: /plink: /docker:) と WSL のファイルのバッファでは、
+リモートのファイル (/ssh: など) と WSL のファイルのバッファでは、
 接続先のログインシェルを開きます。shell と違って本物の端末なので、vim や
 top のように画面全体を使うプログラムも使えます。
 
@@ -45266,6 +45266,99 @@ nil なら、open-terminal は Windows Terminal があっても普通のコン�
 <seealso>open-terminal</seealso>
 <section>プロセス</section>
 <file>terminal.l</file>
+</chapter>
+
+<chapter>
+<title>register-remote-file-handler</title>
+<type>Function</type>
+<arguments>register-remote-file-handler METHODS HANDLER</arguments>
+<package>editor</package>
+<description>
+/方式:場所:パス (/ssh:HOST:PATH など) という名前のファイルを扱う関数を登録します。
+ファイルを開く・保存する、ファイル名の補完、ファイラー、Grep、シェルなどが、この
+形の名前を渡されると、登録した関数を呼びます。
+
+  METHODS : 方式の名前のリストです。名前には、小文字の英字で始まる 2 文字以上の、
+            小文字の英数字と - と _ を使えます。
+            すでに登録してある方式は、置き換えます。
+  HANDLER : 操作の名前 (キーワード) と、その引数で呼ばれる関数 (シンボル) です。
+
+操作の一覧は、lisp/remote.l の先頭のコメントにあります。
+
+使用例:
+  (register-remote-file-handler '("foo") 'foo-file-handler)
+  (defun foo-file-handler (operation &amp;rest args)
+    (case operation
+      (:find-file (foo-find-file (car args)))
+      ;; 関係のないものには nil を返す
+      ((:buffer-directory :shell-buffer-p :wsl-shell) nil)
+      (t (error "使えない操作です: ~S" operation))))
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>remote-file-name-p</seealso>
+<seealso>remote-file-operation</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-file-name-p</title>
+<type>Function</type>
+<arguments>remote-file-name-p STRING</arguments>
+<package>editor</package>
+<description>
+STRING が、register-remote-file-handler で登録した方式のファイルの名前
+(/ssh:HOST:PATH など) なら t を返します。接続はしません。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<seealso>remote-file-operation</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-file-operation</title>
+<type>Function</type>
+<arguments>remote-file-operation OPERATION NAME &amp;rest ARGS</arguments>
+<package>editor</package>
+<description>
+NAME の方式に登録した関数を、OPERATION、NAME、ARGS を引数にして呼び、その値を
+返します。登録がなければエラーになります。
+
+使用例:
+  ;; リモートにファイルがあるか調べる
+  (remote-file-operation :file-exist-p "/ssh:host:/etc/hosts")
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<seealso>remote-file-name-p</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-buffer-directory</title>
+<type>Function</type>
+<arguments>remote-buffer-directory &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前
+(/ssh:HOST:DIR/ など) を返します。そうでなければ nil を返します。
+BUFFER を省くと、カレントバッファを調べます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
 </chapter>
 
 <chapter>
@@ -45670,7 +45763,7 @@ http-request などで受け取る本文の、最大のバイト数です。gzip
 <description>
 シェルのバッファを開きます。シェルは *eshell* のプログラムです。
 
-リモートのファイル (/ssh: /plink: /docker:) と WSL のファイルのバッファでは、
+リモートのファイル (/ssh: など) と WSL のファイルのバッファでは、
 そのファイルのディレクトリで、接続先のシェルを開きます。
 
   LOCAL : non-nil なら、必ずローカルのシェルを開きます。

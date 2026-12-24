@@ -52,7 +52,7 @@
 		  (let ((f (cadr x)))
 		    (when f
 		      (setf (cadr x)
-			    (or (and (car f) (session-find-file-buffer (car f)))
+			    (or (and (car f) (find-persistent-file-buffer (car f)))
 				(find-buffer (cdr f)))))))
 	      (caddr conf))
 	(cadddr conf)))
@@ -82,7 +82,7 @@
 	    (buffer-list :buffer-bar-order t))
       ;; 開かなかったリモートのファイルも、記録に残す
       (setq *session-unopened-remote-info*
-	    (remove-if #'(lambda (i) (session-find-file-buffer (car i)))
+	    (remove-if #'(lambda (i) (find-persistent-file-buffer (car i)))
 		       *session-unopened-remote-info*))
       (nconc (nreverse info) (reverse *session-unopened-remote-info*)))))
 
@@ -92,18 +92,6 @@
 ;; 読み込んだセッションにあって、「あとで」と答えたか、開けなかったリモートのファイルの
 ;; 情報。次にセッションを保存するときに、記録から消えないように書き戻す
 (defvar *session-unopened-remote-info* nil)
-
-(defun session-find-file-buffer (name)
-  "セッションに記録した NAME のファイルを開いているバッファを返す。"
-  (if (remote-file-name-p name)
-      (find name (buffer-list) :key #'buffer-persistent-file-name :test #'equal)
-    (get-file-buffer name)))
-
-(defun session-remote-host (name)
-  "リモートの名前 NAME の、接続先の部分 (/ssh:HOST:) を返す。"
-  (if (string-match "/\\(ssh\\|scp\\|plink\\|docker\\):[^:/]+:" name)
-      (subseq name (match-beginning 0) (match-end 0))
-    name))
 
 (defun session-confirm-remote (names)
   "リモートのファイル NAMES を、接続して開いてよいかを確認する。
@@ -147,11 +135,12 @@
 	 (connect (eq answer :yes))
 	 (failed-hosts nil)
 	 (failed nil))
-    (when connect
-      (require "remote"))
     (dolist (i info)
       (let ((file (car i)))
-	(cond ((not (remote-file-name-p file))
+	(cond ((remote-file-unknown-name-p file)
+	       ;; 拡張を読み込んでいないだけかもしれないので、記録に残す
+	       (push i *session-unopened-remote-info*))
+	      ((not (remote-file-name-p file))
 	       (when (file-exist-p file)
 		 (handler-case
 		     (restore-buffer-info-1 i)
@@ -159,21 +148,21 @@
 		     (si:*print-condition c)))))
 	      ((or (not connect)
 		   ;; つながらなかったホストには、もう一度つなごうとしない
-		   (member (session-remote-host file) failed-hosts :test #'equal))
+		   (member (remote-file-host file) failed-hosts :test #'equal))
 	       (when connect
 		 (push file failed))
 	       (unless (eq answer :no)
 		 (push i *session-unopened-remote-info*)))
 	      (t
 	       (handler-case
-		   (if (remote-name-exist-p file)
+		   (if (remote-file-operation :file-exist-p file)
 		       (restore-buffer-info-1 i)
 		     (push file failed))
 		 ((or error quit) ()
 		   (push file failed)
 		   (push i *session-unopened-remote-info*)
-		   (unless (remote-name-connected-p file)
-		     (push (session-remote-host file) failed-hosts))))))))
+		   (unless (remote-file-operation :connected-p file)
+		     (push (remote-file-host file) failed-hosts))))))))
     (set-buffer obuffer)
     (when failed
       (message-box (format nil "次のリモートのファイルは開けませんでした。~%~{~%  ~A~}"

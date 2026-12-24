@@ -51,14 +51,15 @@
 
 (defun gresreg-remote-files (pattern file dir)
   "リモートの DIR から、PATTERN が見つかるファイルの名前のリストを返す。"
-  (require "remote")
-  (remote-grep-matching-files
-   (remote-grep-source pattern *gresreg-regexp-search* *gresreg-case-fold-search*
-		      file dir *gresreg-subdir*)
-   (grep-scanner (if *gresreg-regexp-search*
-		     (compile-regexp pattern *gresreg-case-fold-search*)
-		   pattern)
-		 *gresreg-case-fold-search* *gresreg-word-search*)))
+  (let ((dirs (if (consp dir) dir (list dir))))
+    (remote-files-operation
+     :grep-matching-files dirs
+     (remote-files-operation :grep-source dirs pattern *gresreg-regexp-search*
+			     *gresreg-case-fold-search* file dir *gresreg-subdir*)
+     (grep-scanner (if *gresreg-regexp-search*
+		       (compile-regexp pattern *gresreg-case-fold-search*)
+		     pattern)
+		   *gresreg-case-fold-search* *gresreg-word-search*))))
 
 (defun gresreg-process (pattern replacement file dir query save)
   (let* ((remote (grep-remote-p dir))
@@ -88,7 +89,7 @@
 		      (message "Processing ~a..." f)
 		      ;; 書き込めないファイルなどがあっても、残りを続ける
 		      (handler-case
-			  (setq count (+ count (gresreg-file f (remote-find-buffer f)
+			  (setq count (+ count (gresreg-file f (find-persistent-file-buffer f)
 							     pattern replacement query save)))
 			(error (c)
 			  (push (format nil "~A" c) failed))))

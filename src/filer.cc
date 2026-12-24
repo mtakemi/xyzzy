@@ -159,14 +159,16 @@ FilerView::filename (const filer_data *d) const
 int
 FilerView::remote_directory_p (lisp dir)
 {
-  static const char *const prefix[] = {"/ssh:", "/scp:", "/plink:", "/docker:"};
   if (!stringp (dir))
     return 0;
-  for (int i = 0; i < numberof (prefix); i++)
+  // リモートのファイルを扱う拡張が登録した名前の先頭 (lisp/remote.l)
+  for (lisp p = xsymbol_value (Vremote_file_prefixes); consp (p); p = xcdr (p))
     {
-      int l = strlen (prefix[i]);
-      if (xstring_length (dir) >= l
-          && string_equalp (xstring_contents (dir), l, prefix[i], l))
+      lisp prefix = xcar (p);
+      if (stringp (prefix)
+          && xstring_length (dir) >= xstring_length (prefix)
+          && string_equalp (xstring_contents (dir), xstring_length (prefix),
+                            xstring_contents (prefix), xstring_length (prefix)))
         return 1;
     }
   return 0;

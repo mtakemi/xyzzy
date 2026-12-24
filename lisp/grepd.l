@@ -39,7 +39,7 @@
 	    (member (pathname-name path) *grep-ignored-directories*
 		    :test #'string-equal))))
 
-;;; リモートのディレクトリ (/ssh:HOST:DIR/ など) は lisp/remote.l が扱う
+;;; リモートのディレクトリ (/ssh:HOST:DIR/ など) の検索は、拡張 (lisp/remote.l) が手伝う
 
 ;; リモートの Grep の結果にあるファイルの名前。lisp/errors.l が、開けるかどうかを
 ;; 調べるのに使う
@@ -52,19 +52,14 @@
 (defun grep-default-directory ()
   "ダイアログの初期ディレクトリを返す。リモートのファイルのバッファでは、作業用コピーでは
 なくリモートのディレクトリ。"
-  (let ((vec (and (fboundp 'remote-buffer-directory-vec)
-		  (remote-buffer-directory-vec (selected-buffer)))))
-    (if vec
-	(remote-make-file-name vec)
-      (default-directory))))
+  (or (remote-buffer-directory) (default-directory)))
 
 (defun grep-directory-name (dir)
   "ダイアログで入力した DIR を、検索するディレクトリの名前にする。"
   (cond ((null dir) (grep-default-directory))
 	((remote-file-name-p dir)
 	 ;; C:/foo//ssh:... のように、前に余分なものがあってもよい
-	 (require "remote")
-	 (remote-make-file-name (remote-dissect-file-name dir)))
+	 (remote-file-operation :expand-file-name dir))
 	(t (namestring dir))))
 
 (defun grep-directory-p (name)
@@ -308,9 +303,9 @@
 	      (stop-async-grep))
 	  (quit)))
       (when (grep-remote-p dir)
-	(require "remote")
-	(setq source (remote-grep-source pattern *grep-regexp-search*
-					*grep-case-fold-search* file dir *grep-subdir*)))
+	(setq source (remote-files-operation :grep-source (if (consp dir) dir (list dir))
+					     pattern *grep-regexp-search*
+					     *grep-case-fold-search* file dir *grep-subdir*)))
       (when *grep-regexp-search*
 	(setq pattern (compile-regexp pattern *grep-case-fold-search*)))
       (let ((temp (create-new-buffer "*grep temp*"))

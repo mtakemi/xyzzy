@@ -24,9 +24,8 @@
   (define-key *shell-mode-map* '(#\C-c #\C-c) 'shell-send-interrupt))
 
 (defun shell-remote-p ()
-  "リモートのシェル (lisp/remote.l) のバッファなら t を返す。"
-  (and (fboundp 'remote-shell-buffer-p)
-       (remote-shell-buffer-p (selected-buffer))))
+  "リモートや WSL のシェル (lisp/remote.l の拡張が作ったもの) のバッファなら t を返す。"
+  (and (remote-call-handlers :shell-buffer-p (selected-buffer)) t))
 
 (defun shell-mode ()
   (setq mode-name "Shell")
@@ -60,21 +59,20 @@
 そのディストリビューションのシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルの
 シェルを開く。"
   (interactive "p")
-  (let ((vec (and (fboundp 'remote-buffer-directory-vec)
-		  (remote-buffer-directory-vec (selected-buffer)))))
-    (when (and vec (not local))
-      (require "remote")
-      (return-from shell (remote-shell vec)))
-    (let ((wsl (and (not local) (not vec) (shell-wsl-directory))))
-      (when wsl
-	(require "remote")
-	(return-from shell (remote-shell (remote-wsl-vec wsl)))))
+  (let* ((remote (remote-buffer-directory))
+	 (dir (and (not local) (or remote (shell-wsl-directory)))))
+    (when dir
+      (if (wsl-file-name-p dir)
+	  ;; 扱う拡張がなければ、ローカルのシェルを開く
+	  (when (remote-call-handlers :wsl-shell dir)
+	    (return-from shell t))
+	(return-from shell (remote-file-operation :shell dir))))
     (set-buffer (get-buffer-create "*Shell*"))
     (let ((proc (buffer-process (selected-buffer))))
       (and proc (eq (process-status proc) ':run)
 	   (return-from shell t)))
     ;; 作業用コピーのフォルダでは始めない
-    (when vec
+    (when remote
       (set-default-directory (user-homedir-pathname))))
   (goto-char (point-max))
   (shell-mode)
@@ -86,7 +84,7 @@
 
 (defun shell-send-input ()
   (interactive)
-  (when (and (shell-remote-p) (remote-shell-answer-prompt))
+  (when (and (shell-remote-p) (remote-call-handlers :shell-answer-prompt))
     (return-from shell-send-input t))
   (let ((process (buffer-process (selected-buffer)))
 	start end prompt)
@@ -118,7 +116,7 @@
 	(set-marker (process-marker process))
 	(process-send-string process (concatenate 'string cmd *shell-ret*))
 	(when (shell-remote-p)
-	  (remote-shell-note-input))))))
+	  (remote-call-handlers :shell-note-input))))))
 
 (defun shell-alternate-send-input ()
   (interactive)
@@ -129,5 +127,5 @@
 (defun shell-send-interrupt ()
   (interactive)
   (if (shell-remote-p)
-      (remote-shell-send-interrupt)
+      (remote-call-handlers :shell-interrupt)
     (kill-subprocess)))
