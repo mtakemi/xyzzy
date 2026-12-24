@@ -52,6 +52,8 @@
   `(app-value "time" ,app))
 (defmacro app-site (app)
   `(app-value "site" ,app))
+(defmacro app-site-src (app)
+  `(app-value "site-src" ,app))
 (defmacro app-author (app)
   `(app-value "author" ,app))
 (defmacro app-depends (app)

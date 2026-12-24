@@ -243,11 +243,21 @@
 	(t
 	 nil)))
 
+(defun app-same-name-p (a b)
+  ;; インストールの記録のファイル名になるので、大文字と小文字を区別しない
+  (string-equal (app-name a) (app-name b)))
+
 (defun app-equal-p (a b)
-  (and (equal (app-name a)
-	      (app-name b))
-       (equal (app-site a)
-	      (app-site b))))
+  "同じサイトの同じパッケージなら t を返す。サイトは登録した URL で見分ける。
+サイト名は一覧に書かれたもので、ほかのサイトを名乗れるので使わない。"
+  (and (app-same-name-p a b)
+       (equal (app-site-src a) (app-site-src b))
+       (or (app-site-src a)
+	   (equal (app-site a) (app-site b)))))
+
+(defun app-same-name-installed (app)
+  "APP と同じ名前の、インストール済みのパッケージを返す (サイトは問わない)。"
+  (find-if #'(lambda (x) (app-same-name-p x app)) *install-data*))
 
 (defun app-marked-p (app)
   (find-if #'(lambda (x)
@@ -476,7 +486,7 @@
   (let ((notice (app-notice app)))
     (when (and (stringp notice)
 	       (string-match "[^ \t\n　]" notice))
-      (ni-msgbox "~A ~A~%~%~A"
+      (ni-msgbox "~A ~A をインストールしました。パッケージの作者からの説明:~%~%~A"
 		 (app-name app)
 		 (app-version app)
 		 notice))))
@@ -571,6 +581,7 @@
   '(("name"        . "名称      ")
     ("version"     . "バージョン")
     ("site"        . "サイト名  ")
+    ("site-src"    . "一覧の場所")
     ("author"      . "作者      ")
     ("src"         . "置場所    ")
     ("time"        . "更新日時  ")

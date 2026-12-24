@@ -30,38 +30,70 @@
 
 ;;; 保存先の確認
 
+(defun safe-name-p (name)
+  "NAME (フォルダかファイルの名前 1 つ) を、そのままの名前で作れるなら t を返す。"
+  (and
+   ;; Windows は末尾のピリオドと空白を除くので、. .. ... も含む
+   (not (string-match "[. ]$" name))
+   ;; 装置の名前。拡張子や、その前の空白があっても装置になる
+   (not (string-matchp "^\\(con\\|prn\\|aux\\|nul\\|conin\\$\\|conout\\$\\|clock\\$\\|com[0-9]\\|lpt[0-9]\\) *\\(\\.\\|$\\)" name))
+   ;; NETINS~1 のような短い名前は、別の名前のファイルを指す
+   (not (and (string-match "^\\([^.]*\\)~[0-9]+\\(\\.[^.]*\\)?$" name)
+	     (<= (or (match-beginning 2) (length name)) 8)))))
+
 (defun safe-path-p (path)
   "PATH (区切りは /) が、下のフォルダのファイルを指す相対パスなら t を返す。
 書庫や一覧に書かれた名前で、意図した場所の外に書かないために使う。"
   (and (stringp path)
+       ;; Shift_JIS にない文字は、ファイル名にすると別の 2 バイトに化ける。/ や \ に
+       ;; なるものもあるので (U+7BD2 は /t)、ここで断らないと下の検査が無意味になる
+       (si:shift-jis-string-p path)
        ;; 空の名前と、/ で始まるか終わるもの (絶対パスとフォルダ)
        (string/= path "")
        (not (string-match "^/\\|//\\|/$" path))
-       ;; : はドライブ名と代替データストリーム
        (not (find #\\ path))
-       (not (string-match "[\x1-\x1f:*?\"<>|]" path))
-       (every #'(lambda (name)
-		  ;; Windows は末尾のピリオドと空白を除くので、. .. ... も含む
-		  (and (not (string-match "[. ]$" name))
-		       (not (string-matchp "^\\(con\\|prn\\|aux\\|nul\\|com[0-9]\\|lpt[0-9]\\)\\(\\.\\|$\\)" name))))
-	      (split-string path "/" t))))
+       ;; 制御文字 (NUL を含む) と、使えない記号。: はドライブ名と代替データストリーム
+       (not (find-if #'(lambda (c) (or (< (char-code c) 32) (= (char-code c) 127))) path))
+       (not (string-match "[:*?\"<>|]" path))
+       (every #'safe-name-p (split-string path "/" t))))
 
 (defun check-install-path (path)
   "インストール先 PATH を確かめて返す。正しくなければエラーにする。"
   (let ((path (map-backslash-to-slash path)))
     (unless (safe-path-p path)
-      (ni-error "インストール先が正しくないので、中止しました: ~A" path))
-    (when (string-matchp "^\\.netinst/" path)
+      (ni-error "インストール先が正しくないので、中止しました: ~A" (display-text path)))
+    (when (string-matchp "^\\.netinst\\(/\\|$\\)" path)
       (ni-error "NetInstaller のデータは置き換えられません: ~A" path))
     (when (string-matchp "^site-lisp/ni/" path)
       (ni-error "NetInstaller は xyzzy に同梱しているので、インストールできません: ~A" path))
+    (when (string-matchp "^lisp/" path)
+      (ni-error "xyzzy 本体のフォルダ (lisp) にはインストールできません: ~A" path))
+    ;; 何もしなくても、次に起動したときに読み込まれるファイル
+    (when (string-matchp "^\\(.*/\\)?\\(\\.xyzzy\\|_xyzzy\\|siteinit\\.lc?\\)$" path)
+      (ni-error "起動時に自動で読み込まれるファイルは、インストールできません: ~A" path))
     path))
 
 (defun system-file-p (path)
   "xyzzy 本体のファイル (上書きすると起動しなくなることがある) なら t を返す。"
   (and (or (string-matchp "^lisp/" path)
-	   (string-matchp "^xyzzy[^/]*$" path))
+	   (string-matchp "^xyzzy\\(cli\\|env\\)?\\.\\(exe\\|wxp\\|ini\\|bug\\)" path))
        (file-exist-p (install-path path))))
+
+(defun install-path-warning (path)
+  "インストール先 PATH が注意の要る場所なら、その説明を返す。"
+  (cond ((file-exist-p (install-path path))
+	 "上書き")
+	;; xyzzy.exe と同じフォルダの DLL は、Windows や xyzzy が読み込むことがある
+	((string-matchp "^[^/]+\\.\\(dll\\|exe\\|com\\|bat\\|cmd\\|local\\|manifest\\|config\\|ini\\|ocx\\|l\\|lc\\)$" path)
+	 "xyzzy.exe と同じフォルダのプログラムや設定")
+	;; site-lisp は lisp より先に探される
+	((and (string-matchp "^site-lisp/\\(.*\\)\\.lc?$" path)
+	      (let ((name (match-string 1)))
+		(or (file-exist-p (install-path (concat "lisp/" name ".l")))
+		    (file-exist-p (install-path (concat "lisp/" name ".lc"))))))
+	 "同梱の Lisp の代わりに読み込まれる")
+	((string-matchp "^\\(usr\\|home\\)/" path)
+	 "利用者の設定のフォルダ")))
 
 (defun safe-file-name (name)
   "NAME を、*src-directory* などに置くファイルの名前にする。使えない文字は %XX にする。"
@@ -72,8 +104,16 @@
     ;; 空の名前と、nul などの Windows の予約名
     (if (safe-path-p name) name (concat "_" name))))
 
+(defun safe-download-name (name)
+  "NAME を、取得した書庫の名前にする。同じフォルダに置くインストールの記録
+(名前.files) と重ならないようにする。"
+  (let ((name (safe-file-name name)))
+    (if (string-matchp "\\.files$" name)
+	(concat name "_")
+      name)))
+
 (defun app-src-file (app)
-  (merge-pathnames (safe-file-name (or (app-file app) (app-name app)))
+  (merge-pathnames (safe-download-name (or (app-file app) (app-name app)))
 		   *src-directory*))
 
 ;;; インストール済みのパッケージの記録
@@ -114,20 +154,40 @@
   (let (result)
     (dolist (x *install-data* result)
       ;; 名前が同じなら、同じ記録を使っている
-      (unless (equal (app-name x) (app-name app))
+      (unless (app-same-name-p x app)
 	(setq result (nconc (installed-paths x) result))))))
 
 (defun path-member (path list)
   (member path list :test #'string-equal))
 
 (defun modify-installed-site-name (old new)
-  (let ((old-name (site-name old))
-	(new-name (site-name new))
+  ;; サイトは URL で見分ける。記録にあるサイト名は表示に使うだけ
+  (let ((new-name (site-name new))
 	(updated nil))
     (dolist (app *install-data*)
-      (when (equal old-name (app-site app))
+      (when (and (equal (site-src old) (app-site-src app))
+		 (not (equal new-name (app-site app))))
 	(setf (app-site app) new-name)
 	(setq updated t)))
+    (when updated
+      (save-install-data))))
+
+(defun install-data-add-site-src (sites)
+  "サイトの URL の記録がない (以前の NetInstaller の) インストール済みのパッケージに、
+登録済みの SITES から URL を補う。同じ名前のサイトが複数あれば、決められないので
+補わない。"
+  (let ((updated nil))
+    (setq *install-data*
+	  (mapcar #'(lambda (app)
+		      (let ((found (and (null (app-site-src app))
+					(remove-if-not #'(lambda (s) (equal (site-name s) (app-site app)))
+						       sites))))
+			(if (and found (null (cdr found)) (site-src (car found)))
+			    (progn
+			      (setq updated t)
+			      (cons (cons "site-src" (site-src (car found))) app))
+			  app)))
+		  *install-data*))
     (when updated
       (save-install-data))))
 
@@ -148,14 +208,14 @@
 (defun install-register (app files)
   (log-output "register ~A ~A" (app-name app) (app-version app))
   (write-installed-files app files)
-  (setq *install-data* (cons app (remove-if #'(lambda (x) (app-equal-p x app))
+  (setq *install-data* (cons app (remove-if #'(lambda (x) (app-same-name-p x app))
 					    *install-data*)))
   (save-install-data))
 
 (defun install-unregister (app)
   (log-output "unregister ~A ~A" (app-name app) (app-version app))
   (delete-installed-file app)
-  (setq *install-data* (remove-if #'(lambda (x) (app-equal-p x app))
+  (setq *install-data* (remove-if #'(lambda (x) (app-same-name-p x app))
 				  *install-data*))
   (save-install-data))
 
@@ -279,10 +339,12 @@
 				      (add-last-slash (app-archive-root app)))
 				     ((app-github app)
 				      (archive-common-root names))))
-			 (pairs (install-strip-root names root)))
+			 (pairs (install-strip-root names root))
+			 (originals (make-hash-table :test #'equal)))
+		    (dolist (pair pairs)
+		      (setf (gethash (cdr pair) originals) (car pair)))
 		    (mapcar #'(lambda (x)
-				(cons (car (rassoc (car x) pairs :test #'string=))
-				      (cdr x)))
+				(cons (gethash (car x) originals) (cdr x)))
 			    (install-map-names (mapcar #'cdr pairs)
 					       (app-install-files app))))
 		(mapcar #'(lambda (name) (cons name name)) names)))
@@ -292,7 +354,7 @@
     (mapcar #'(lambda (x)
 		;; 展開するときの名前にもなるので、書庫での名前も確かめる
 		(unless (safe-path-p (car x))
-		  (ni-error "書庫に正しくないファイル名があるので、中止しました: ~A" (car x)))
+		  (ni-error "書庫に正しくないファイル名があるので、中止しました: ~A" (display-text (car x))))
 		(let ((path (check-install-path (cdr x))))
 		  (when (gethash path seen)
 		    (ni-error "インストール先が重複しています: ~A" path))
@@ -400,22 +462,25 @@ directory-namestring は絶対パスにするので使わない。"
     (delete-tree (stage-directory))))
 
 (defun install-overwrite-check (map olds)
-  "このパッケージのものではないファイルを上書きしてよいか確認する。"
-  (let (exists)
+  "上書きや、注意の要る場所へのインストールをしてよいか確認する。前の版から
+あったものは確認しない。"
+  (let (warnings)
     (dolist (x map)
       (let ((path (cdr x)))
-	(when (and (file-exist-p (install-path path))
-		   (not (path-member path olds)))
+	(unless (path-member path olds)
 	  (when (system-file-p path)
 	    (ni-error "xyzzy 本体のファイルは置き換えられません: ~A" path))
-	  (push path exists))))
-    (or (null exists)
-	(yes-or-no-p "以下のファイルが上書きされます。~%xyzzy に同梱のファイルを古いもので上書きしないように、確かめてください。~%続行しますか？~%~%~{ ~A~%~}"
-		     (nreverse exists)))))
+	  (let ((warning (install-path-warning path)))
+	    (when warning
+	      (push (format nil "~A (~A)" path warning) warnings))))))
+    (or (null warnings)
+	(yes-or-no-p "次のファイルに注意してください。~%心当たりがなければ、続行しないでください。~%~%~{ ~A~%~}~@[ ほか ~D 個~%~]~%続行しますか？"
+		     (subseq (reverse warnings) 0 (min 20 (length warnings)))
+		     (and (> (length warnings) 20) (- (length warnings) 20))))))
 
 (defun install-app-do (app &optional check-crc)
   "取得済みの APP をインストールする。成功すれば t、しなければ nil とメッセージを返す。"
-  (let ((cur (app-installed-p app))
+  (let ((cur (app-same-name-installed app))
 	(stage (stage-directory)))
     (log-output "going to install ~A" (app-name app))
     (handler-case
@@ -492,28 +557,50 @@ directory-namestring は絶対パスにするので使わない。"
 	   (file-exist-p file)
 	   (string-equal hash (funcall func file))))))
 
+(defun install-trust-check (app)
+  "取得する前に、入手先に注意が要れば確認する。インストールしてよければ t を返す。"
+  (let ((site-src (app-site-src app))
+	(same (app-same-name-installed app)))
+    (and (or (null same)
+	     (app-equal-p same app)
+	     (yes-or-no-p "~A は、別のサイトから入れたものがあります。置き換えますか？~%~%今: ~A~%新: ~A"
+			  (app-name app)
+			  (display-text (or (app-site-src same) (app-site same) "不明"))
+			  (display-text (or site-src "不明"))))
+	 (or (null site-src)
+	     (not (url-http-p site-src))
+	     (url-https-p site-src)
+	     (member site-src *accepted-http-sites* :test #'equal)
+	     (when (yes-or-no-p "このサイトは https ではないので、一覧もハッシュも、途中で書き換えられていても分かりません。~%~%~A~%~%続行しますか？"
+				(display-text site-src))
+	       (push site-src *accepted-http-sites*)
+	       t)))))
+
 (defun install-app-fetch (app)
   "APP の書庫を取得し、ハッシュを確かめる。インストールしてよければ t を返す。"
   (let ((src (map-backslash-to-slash (or (app-src app) "")))
 	(file (app-src-file app))
-	(hash (app-hash app)))
+	(hash (app-hash app))
+	;; ローカルのファイルや共有フォルダは、ローカルの一覧からだけ使う。ほかの一覧から
+	;; 使うと、//server/share を読みにいって、Windows の認証の情報を渡してしまう
+	(local (url-local-p (or (app-site-src app) ""))))
     ;; すでに取得したものを使う
     (when (app-hash-match-p app)
       (return-from install-app-fetch t))
     (unless (or hash
-		(url-local-p src)
+		(and local (url-local-p src))
 		(yes-or-no-p "~A の一覧にはハッシュがないので、取得したファイルが改ざんされていないか確かめられません。~%~%~A~%~%続行しますか？"
-			     (app-name app) src))
+			     (app-name app) (display-text src)))
       (return-from install-app-fetch nil))
     (log-output "going to fetch ~A" src)
     (cond ((url-http-p src)
 	   (http-get-to-file src file t))
-	  ((url-local-p src)
+	  ((and local (url-local-p src))
 	   (unless (path-equal src file)
 	     (ensure-directory (directory-namestring file))
 	     (copy-file src file :if-exists :overwrite)))
 	  (t
-	   (ni-error "取得できません: ~A" src)))
+	   (ni-error "この場所からは取得できません: ~A" (display-text src))))
     (when (and hash
 	       (not (app-hash-match-p app)))
       (unless (path-equal src file)
@@ -523,6 +610,8 @@ directory-namestring は絶対パスにするので使わない。"
     t))
 
 (defun install-app (app)
+  (unless (install-trust-check app)
+    (return-from install-app nil))
   (handler-case
       (unless (install-app-fetch app)
 	(return-from install-app nil))

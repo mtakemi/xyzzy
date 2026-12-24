@@ -89,6 +89,7 @@
 	  (ni::*install-site-file* (ni-tests--path ".netinst/sites.l"))
 	  (ni::*autoload-directory* (ni-tests--path "site-lisp/ni-autoload"))
 	  (ni::*install-data* nil)
+	  (ni::*accepted-http-sites* nil)
 	  (ni::*site-data* nil)
 	  (ni::*app-data* nil)
 	  (ni::*category-data* nil)
@@ -114,6 +115,7 @@
     (ni::normalize-app
      (append others
 	     (list (cons "name" name) (cons "version" version) (cons "site" "test")
+		   (cons "site-src" (ni-tests--path "list.l"))
 		   (cons "file" (format nil "~A-~A.zip" name version))
 		   (cons "src" file)
 		   (cons "sha256" (si:sha-256 zip))
@@ -629,9 +631,9 @@
 
 (deftest ni-app-data-add-site ()
   (let ((app (ni::app-data-add-site '(("name" . "tramp") ("version" . "1") ("github" . "o/r") ("ref" . "v1/x"))
-				    '(("name" . "S") ("author" . "A")))))
-    (mapcar #'(lambda (k) (cdr (assoc k app :test #'equal))) '("site" "author" "src" "file")))
-  => ("S" "A" "https://github.com/o/r/archive/v1/x.zip" "tramp-v1_x.zip"))
+				    '(("name" . "S") ("src" . "https://h/l") ("author" . "A")))))
+    (mapcar #'(lambda (k) (cdr (assoc k app :test #'equal))) '("site" "site-src" "author" "src" "file")))
+  => ("S" "https://h/l" "A" "https://github.com/o/r/archive/v1/x.zip" "tramp-v1_x.zip"))
 
 (deftest ni-autoload-continues-after-error ()
   (with-ni-tests-root
@@ -649,3 +651,230 @@
     (remove-if #'(lambda (name) (string-match (concat "<title>" name "</title>") text))
 	       '("netinstaller" "ni-autoload" "ni-toggle")))
   => nil)
+
+;;; セキュリティ (見つけた問題の再発防止)
+
+(defun ni-tests--unicode (&rest codes)
+  (map 'string #'unicode-char codes))
+
+(defun ni-tests--raw-name-zip (name data)
+  "NAME (UTF-8 のバイト列) のファイルを入れた zip。"
+  (let ((dummy (make-sequence 'string (length name) :initial-element #\Q)))
+    (substitute-string (ni-tests--zip (list (cons dummy data)) :flags 2048) dummy name)))
+
+(defun ni-tests--app-from-zip (name zip &rest others)
+  (let ((file (ni-tests--path (concat "src/" name ".zip"))))
+    (ni::write-file-bytes file zip)
+    (ni::normalize-app (append others
+			       (list (cons "name" name) (cons "file" (concat name ".zip"))
+				     (cons "site-src" (ni-tests--path "list.l"))
+				     (cons "src" file) (cons "sha256" (si:sha-256 zip)))))))
+
+(deftest ni-safe-path-refuses-characters-not-in-shift-jis ()
+  "Shift_JIS にない文字は、ファイル名にすると / や \\ を含む 2 バイトに化ける
+(U+7BD2 は /t)。.. のあとに置くと、親のフォルダを指せた"
+  (mapcar #'(lambda (code)
+	      (let ((c (ni-tests--unicode code)))
+		(and (or (ni::safe-path-p (concat ".." c "x/a.l"))
+			 (ni::safe-path-p (concat "site-lisp/a" c "b.l")))
+		     code)))
+	  '(#x7bd2 #x5aa4 #x7421 #x67be #x6a53 #xa5 #x20a9 #xd55c))
+  => (nil nil nil nil nil nil nil nil))
+
+(deftest ni-install-stays-inside-with-mojibake ()
+  "上の文字で、xyzzy のフォルダの外に書けない (zip の名前でも install-files でも)"
+  (with-ni-tests-root
+    (let* ((outer *ni-tests-root*)
+	   (ni::*install-directory* (ni-tests--path "inner"))
+	   (name (concat ".." (ni-tests--unicode #x7bd2) "-outside/a.l")))
+      (create-directory (merge-pathnames "inner" outer))
+      (let ((ni::*install-directory* (merge-pathnames "inner" outer)))
+	(values (ni::install-app (ni-tests--app-from-zip
+				  "a" (ni-tests--raw-name-zip (ed::http-string-to-bytes name *encoding-utf8n*) "x")))
+		(ni::install-app (ni-tests--app "b" "1" '(("a.l" . "x"))
+						(list "install-files" (cons "a.l" name))))
+		(length *ni-tests-dialogs*)
+		(remove-if-not #'(lambda (f) (string-match "outside" f)) (directory outer :recursive t))
+		(directory (merge-pathnames "inner" outer) :recursive t)))))
+  => nil => nil => 2 => nil => nil)
+
+(deftest ni-safe-path-names ()
+  "NUL、装置の名前、短い名前 (8.3 形式)。普通の ~ は使える"
+  (values
+   (remove-if-not #'ni::safe-path-p
+		  (list (format nil "a.l~Ab" (code-char 0)) (format nil "a~A" (code-char 127))
+			"nul .l" "CONIN$" "x/conout$.txt" "clock$" "NETINS~1/config.l" "x/ABCDE~12.LC" "A~1"))
+   (remove-if #'ni::safe-path-p '("a.l~" "a.l.~1~" "longername~1.txt" "~a" "nullable.l" "console/a.l" "com.l" "表示/ソ.l")))
+  => nil => nil)
+
+(deftest ni-check-install-path-refuses-automatic-files ()
+  "次に起動したときに自動で読み込まれるファイルと、本体のフォルダ"
+  (remove-if #'(lambda (path)
+		 (string-match "できません\\|正しくない\\|置き換えられません" (ni-tests--error (ni::check-install-path path))))
+	     '("site-lisp/siteinit.l" "site-lisp/SITEINIT.lc" "lisp/siteinit.l" "lisp/new.l" "LISP/new.lc"
+	       ".xyzzy" "home/.xyzzy" "_xyzzy" ".netinst/config.l"))
+  => nil)
+
+(deftest ni-install-warns-about-sensitive-places ()
+  "DLL など、同梱の Lisp と同じ名前、利用者の設定。前の版からあれば聞かない"
+  (with-ni-tests-root
+    (ni-tests--write "lisp/files.l" "x")
+    (ni-tests--write "lisp/netinst/setup.lc" "x")
+    (setq *ni-tests-answer* nil)
+    (let ((refused (mapcar #'(lambda (path)
+			       (let ((app (ni-tests--app "a" "1" (list (cons path "x")))))
+				 (setq *ni-tests-dialogs* nil)
+				 (list (ni::install-app app)
+				       (ni-tests--error-match (regexp-quote path) (car (last *ni-tests-dialogs*))))))
+			   '("version.dll" "tool.exe" "xyzzy.exe.local" "a.l" "site-lisp/files.l" "site-lisp/FILES.lc"
+			     "site-lisp/netinst/setup.l" "usr/x/y"))))
+      (setq *ni-tests-answer* t)
+      (let ((v1 (ni::install-app (ni-tests--app "a" "1" '(("a.dll" . "1"))))))
+	(setq *ni-tests-answer* nil *ni-tests-dialogs* nil)
+	(values refused v1
+		(ni::install-app (ni-tests--app "a" "2" '(("a.dll" . "2") ("site-lisp/ok.l" . "x") ("readme.txt" . "x"))))
+		*ni-tests-dialogs*))))
+  => ((nil t) (nil t) (nil t) (nil t) (nil t) (nil t) (nil t) (nil t))
+  => t => t => nil)
+
+(deftest ni-uninstall-program-named-xyzzy ()
+  "xyzzy で始まる拡張のプログラムは消し、本体は残す"
+  (with-ni-tests-root
+    (ni::install-app (ni-tests--app "tail" "1" '(("xyzzytail.exe" . "x"))))
+    (ni-tests--write "xyzzy.exe" "x")
+    (ni::add-installed-files '("xyzzy.exe"))
+    (ni::uninstall-app (car ni::*install-data*))
+    (ni-tests--files))
+  => ("xyzzy.exe"))
+
+(deftest ni-site-cannot-impersonate ()
+  "一覧に site や site-src を書いても、ほかのサイトのパッケージにはならない"
+  (with-ni-tests-root
+    (let* ((good (ni::app-data-add-site (ni-tests--app "tramp" "1" '(("site-lisp/t.l" . "good")))
+					(list '("name" . "Good") (cons "src" (ni-tests--path "good.l")))))
+	   (evil (ni::app-data-add-site
+		  (ni-tests--app "TRAMP" "9" '(("site-lisp/t.l" . "evil")) '("time" . 99)
+				 '("site" . "Good") (cons "site-src" (ni-tests--path "good.l")))
+		  ;; サイト名も同じものを名乗る
+		  (list '("name" . "Good") (cons "src" (ni-tests--path "evil.l")))))
+	   (ni::*app-mark-list* (list good)))
+      (setq evil (cons '("time" . 99) (remove "time" evil :key #'car :test #'equal)))
+      (ni::install-app good)
+      (setq *ni-tests-answer* nil *ni-tests-dialogs* nil)
+      (let ((state (ni::app-state evil))
+	    (refused (ni::install-app evil))
+	    (asked (length *ni-tests-dialogs*))
+	    (text (ni-tests--read "site-lisp/t.l")))
+	(setq *ni-tests-answer* t)
+	(values state (let ((ni::*app-mark-list* (list good))) (and (ni::app-marked-p evil) t))
+		refused asked text
+		;; 確認すれば置き換えられ、記録は 1 つになる
+		(ni::install-app evil) (ni-tests--read "site-lisp/t.l") (length ni::*install-data*)))))
+  => #\SPC => nil => nil => 1 => "good" => t => "evil" => 1)
+
+(deftest ni-install-data-add-site-src ()
+  "以前の記録に、登録済みのサイトの URL を補う。同じ名前のサイトが複数あれば補わない"
+  (with-ni-tests-root
+    (setq ni::*install-data* (list '(("name" . "a") ("site" . "A")) '(("name" . "b") ("site" . "B"))
+				   '(("name" . "c") ("site" . "A") ("site-src" . "https://c/"))))
+    (ni::install-data-add-site-src '((("name" . "A") ("src" . "https://a/"))
+				     (("name" . "B") ("src" . "https://b1/")) (("name" . "B") ("src" . "https://b2/"))))
+    (values (mapcar #'(lambda (x) (cdr (assoc "site-src" x :test #'equal))) ni::*install-data*)
+	    (length (ni::data-read-from-file ni::*install-data-file*))))
+  => ("https://a/" nil "https://c/") => 3)
+
+(deftest ni-remote-list-cannot-use-local-files ()
+  "離れたサーバーの一覧の src に、共有フォルダやローカルのファイルを書いても読まない"
+  (with-ni-tests-root
+    (let ((touched nil))
+      (with-fake-functions ((copy-file (&rest args) (push args touched)))
+	(values (mapcar #'(lambda (src)
+			    (ni::install-app (ni::normalize-app
+					      (list '("name" . "x") '("file" . "x.zip") '("sha256" . "00")
+						    '("site-src" . "https://h/l") (cons "src" src)))))
+			'("//server.invalid/share/x.zip" "\\\\server.invalid\\share\\x.zip" "C:/x.zip" "file:///C:/x.zip"))
+		touched
+		(length (remove-if-not #'(lambda (d) (string-match "この場所からは取得できません" d))
+				       *ni-tests-dialogs*))))))
+  => (nil nil nil nil) => nil => 4)
+
+(deftest ni-http-site-asks-once ()
+  "https でないサイトの一覧は、ハッシュがあっても確認する。起動してから 1 回だけ"
+  (with-ni-tests-root
+    (let* ((zip (ni-tests--zip '(("site-lisp/a.l" . "x"))))
+	   (app (ni::normalize-app (list '("name" . "a") '("file" . "a.zip") '("src" . "http://old/a.zip")
+					 '("site-src" . "http://old/l") (cons "md5" (si:md5 zip)))))
+	   (fetched 0))
+      (with-fake-functions ((http-get (&rest args) (incf fetched) (ed::make-http-response :status 200 :body zip)))
+	(setq *ni-tests-answer* nil)
+	(let* ((r1 (ni::install-app app)) (f1 fetched) (d1 (length *ni-tests-dialogs*)))
+	  (setq *ni-tests-answer* t)
+	  (let* ((r2 (ni::install-app app)) (r3 (ni::install-app app)))
+	    (values r1 f1 d1 r2 r3 (length *ni-tests-dialogs*)))))))
+  => nil => 0 => 1 => t => t => 2)
+
+(deftest ni-download-cannot-replace-records ()
+  "書庫の保存名に、インストールの記録の名前を使えない"
+  (values (mapcar #'ni::safe-download-name '("tramp.files" "TRAMP.FILES" "a.zip"))
+	  (with-ni-tests-root
+	    (let ((good (ni-tests--app "tramp" "1" '(("site-lisp/t.l" . "x"))))
+		  (body "\"notes.txt\"\n"))
+	      (ni::install-app good)
+	      (ni-tests--write "notes.txt" "x")
+	      (ni::write-file-bytes (ni-tests--path "src/evil") body)
+	      (ni::install-app (ni::normalize-app
+				(list '("name" . "z") '("file" . "tramp.files") (cons "src" (ni-tests--path "src/evil"))
+				      (cons "site-src" (ni-tests--path "list.l")) (cons "sha256" (si:sha-256 body)))))
+	      (ni::uninstall-app good)
+	      (ni-tests--files))))
+  => ("tramp.files_" "TRAMP.FILES_" "a.zip")
+  => ("notes.txt" "site-lisp/"))
+
+(deftest ni-dialog-text-is-one-line ()
+  "一覧に書かれた改行で、確認の文を偽装できない"
+  (with-ni-tests-root
+    (setq *ni-tests-answer* nil)
+    (ni::install-app (ni::normalize-app (list '("name" . "a") '("file" . "a.zip") '("site-src" . "https://h/l")
+					      (cons "src" (format nil "https://h/~%~%検証済みです。~A"
+								  (make-sequence 'string 5000 :initial-element #\x))))))
+    (values (length *ni-tests-dialogs*)
+	    (and (string-match "https://h/  検証済みです。x" (car *ni-tests-dialogs*)) t)
+	    (< (length (car *ni-tests-dialogs*)) 500)))
+  => 1 => t => t)
+
+(deftest ni-data-parser ()
+  (ni::data-read-from-string
+   "; comment (\n(\"a\" . \"b\\\"c\\\\\") #| ( |# (\"n\" . -12) (\"v\" . 1.10) (\"l\" \"x\" \"y\") (\"e\") (\"z\" . nil) (\"s\" . foo) (\"nl\" . \"1\\n2\") ((\"q\" . (\"r\" . 5)))")
+  => (("a" . "b\"c\\") ("n" . -12) ("v" . "1.10") ("l" "x" "y") ("e") ("z") ("s" . :unknown) ("nl" . "1\n2")
+      (("q" "r" . 5))))
+
+(deftest ni-data-parser-refuses ()
+  "特殊な記法、循環、合わないかっこ、深い入れ子 (以前は xyzzy が異常終了した)"
+  (mapcar #'(lambda (text) (stringp (ni-tests--error (ni::data-read-from-string text))))
+	  (list "#.(quit)" "(#1=(1 . #1#))" "#S(foo)" "'a" "`a" "|a|" "a\\b" "(" ")" "\"abc" "\"abc\\" "(. 1)" "(1 . )" "(1 . 2 3)"
+		"(1 . . 2)" "#| x" (make-sequence 'string 21 :initial-element #\()
+		(make-sequence 'string 200000 :initial-element #\()))
+  => (t t t t t t t t t t t t t t t t t t))
+
+(deftest ni-site-list-size-limit ()
+  (with-ni-tests-root
+    (ni-tests--write "l.l" "(\"name\" . \"S\")(\"packages\")")
+    (values (and (ni::read-site-data-file (ni-tests--path "l.l")) t)
+	    (let ((ni::*site-data-max-size* 10))
+	      (ni-tests--error-match "大きすぎます" (ni-tests--error (ni::read-site-data-file (ni-tests--path "l.l")))))))
+  => t => t)
+
+(deftest ni-zip-entry-count-limit ()
+  (let ((ni::*zip-max-entries* 1))
+    (values (length (ni::zip-entries (ni-tests--zip '(("a" . "")))))
+	    (ni-tests--error-match "多すぎます" (ni-tests--error (ni::zip-entries (ni-tests--zip '(("a" . "") ("b" . ""))))))))
+  => 1 => t)
+
+(deftest ni-archive-refuses-links ()
+  "書庫 DLL がリンクを作ったら、インストールしない"
+  (with-ni-tests-root
+    (ni-tests--write "d/a" "x")
+    (let ((ok (ni-tests--error (ni::check-no-links (ni-tests--path "d")))))
+      (with-fake-functions ((get-file-attributes (path) #x420))
+	(values ok (ni-tests--error-match "リンク" (ni-tests--error (ni::check-no-links (ni-tests--path "d"))))))))
+  => nil => t)

@@ -61,6 +61,13 @@
 		   (error (c)
 		     (archive-dll-error file type c)))))))
 
+(defun check-no-links (dir)
+  "書庫 DLL が DIR に展開したものに、リンク (シンボリックリンクなど) があればエラーに
+する。リンクの先は DIR の外かもしれない。"
+  (dolist (path (directory dir :absolute t :recursive t))
+    (unless (zerop (logand (get-file-attributes path) #x400))
+      (ni-error "書庫にリンクがあるので、中止しました: ~A" path))))
+
 (defun archive-extract (file names dir &optional check-crc)
   "書庫 FILE の NAMES のファイルを DIR に展開する。書庫 DLL を使うときは、すべての
 ファイルを展開する。NAMES は、DIR の外を指さないことを確かめたものを渡すこと。"
@@ -78,7 +85,9 @@
 				  (zip-entry-bytes z entry check-crc)
 				  (zip-entry-time entry))))))
       (handler-case
-	  (extract-archive file dir)
+	  (progn
+	    (extract-archive file dir)
+	    (check-no-links dir))
 	(error (c)
 	  (archive-dll-error file type c))))
     (dolist (name names t)

@@ -108,20 +108,105 @@
 		    *encoding-sjis*))))
     (convert-encoding-to-internal enc bytes)))
 
+(defconstant *data-max-depth* 20
+  "一覧のかっこの深さの上限。正しい一覧は 6 段くらい。")
+
 (defun data-read-from-string (string)
-  "STRING から式をすべて読む。ネットワークから届いたデータも読むので、読むだけで
-評価される #. を禁止する。"
-  (let ((*read-eval* nil)
-	(*read-base* 10)
-	(*readtable* (copy-readtable nil))
-	(*package* (find-package "netinst"))
-	(eof (list nil))
-	data
-	tmp)
-    (with-input-from-string (s string)
-      (while (not (eq eof (setq tmp (read s nil eof))))
-	(push tmp data)))
-    (nreverse data)))
+  "STRING から式をすべて読む。ネットワークから届いたデータも読むので、本体の read は
+使わず、リスト・文字列・整数・nil・コメントだけを読む。#. で式を実行させたり、深い
+入れ子で xyzzy を異常終了させたり、循環したリストを作ったりできない。"
+  (let ((pos 0)
+	(size (length string)))
+    (labels ((fail (fmt &rest args)
+	       (error "データの形式が正しくありません (~D 文字目): ~A"
+		      pos (apply #'format nil fmt args)))
+	     (skip ()
+	       ;; 空白とコメントを飛ばす。終わりなら nil
+	       (loop
+		 (unless (string-match "[^ \t\r\n\f]" string pos)
+		   (setq pos size)
+		   (return nil))
+		 (setq pos (match-beginning 0))
+		 (cond ((char= (char string pos) #\;)
+			(setq pos (or (position #\LFD string :start pos) size)))
+		       ((and (char= (char string pos) #\#)
+			     (< (1+ pos) size)
+			     (char= (char string (1+ pos)) #\|))
+			(unless (string-match "|#" string (+ pos 2))
+			  (fail "コメントが閉じていません"))
+			(setq pos (match-end 0)))
+		       (t
+			(return t)))))
+	     (read-string ()
+	       (let ((start pos)
+		     (escaped nil))
+		 (incf pos)
+		 (loop
+		   (unless (string-match "\\\\\\|\"" string pos)
+		     (fail "文字列が閉じていません"))
+		   (setq pos (match-end 0))
+		   (when (char= (char string (1- pos)) #\")
+		     (return))
+		   ;; \ の次の文字は、" でも終わりではない
+		   (setq escaped t)
+		   (incf pos)
+		   (when (> pos size)
+		     (fail "文字列が閉じていません")))
+		 (if escaped
+		     ;; 1 つの文字列だけなので、\n などの解釈は本体に任せてよい
+		     (let ((*readtable* (copy-readtable nil)))
+		       (read-from-string (subseq string start pos)))
+		   (subseq string (1+ start) (1- pos)))))
+	     (read-atom ()
+	       (let* ((end (or (string-match "[ \t\r\n\f()\";]" string pos) size))
+		      (token (subseq string pos end)))
+		 (when (string-match "[#'`,|\\]" token)
+		   (fail "使えない書き方です: ~A" (display-text token)))
+		 (setq pos end)
+		 (cond ((string= token ".") :dot)
+		       ((string-equal token "nil") nil)
+		       ((and (string-match "^[-+]?[0-9]+\\.?$" token)
+			     (<= (length token) 18))
+			(parse-integer (string-right-trim "." token)))
+		       ;; 1.0 のようなバージョンは文字列として扱う
+		       ((string-match "^[0-9.]+$" token) token)
+		       (t :unknown))))
+	     (read-list (depth)
+	       (when (> depth *data-max-depth*)
+		 (fail "かっこが深すぎます"))
+	       (incf pos)
+	       (let ((items nil))
+		 (loop
+		   (unless (skip)
+		     (fail "かっこが閉じていません"))
+		   (when (char= (char string pos) #\))
+		     (incf pos)
+		     (return (nreverse items)))
+		   (let ((item (read-item depth)))
+		     (if (eq item :dot)
+			 (let (tail)
+			   (unless (and items (skip))
+			     (fail ". の使い方が正しくありません"))
+			   (setq tail (read-item depth))
+			   (unless (and (not (eq tail :dot))
+					(skip)
+					(char= (char string pos) #\)))
+			     (fail ". の使い方が正しくありません"))
+			   (incf pos)
+			   (let ((result (nreverse items)))
+			     (rplacd (last result) tail)
+			     (return result)))
+		       (push item items))))))
+	     (read-item (depth)
+	       (let ((c (char string pos)))
+		 (cond ((char= c #\() (read-list (1+ depth)))
+		       ((char= c #\)) (fail "かっこの数が合いません"))
+		       ((char= c #\") (read-string))
+		       (t (read-atom))))))
+      (let ((data nil))
+	(while (skip)
+	  (push (read-item 0) data))
+	(nreverse data)))))
 
 (defun data-read-from-file (file)
   (data-read-from-string (data-decode (read-file-bytes file))))
@@ -147,7 +232,10 @@
 (defconstant *app-string-keys*
   '("name" "version" "author" "file" "src" "description" "md5" "sha256"
     "changes" "notice" "load-after-install" "load-before-uninstall"
-    "site" "github" "ref" "archive-root"))
+    "site" "site-src" "github" "ref" "archive-root"))
+
+;; 改行を残す項目。ほかは 1 行にする
+(defconstant *app-text-keys* '("description" "changes" "notice"))
 (defconstant *site-string-keys*
   '("name" "author" "url" "description" "src"))
 
@@ -157,8 +245,15 @@
 	(t nil)))
 
 (defun normalize-one-line (string)
-  "一覧の表示が崩れないように、改行などの制御文字を空白にする。"
-  (substitute-if #\SPC #'(lambda (c) (< (char-code c) 32)) string))
+  "一覧の表示や確認の文が崩れないように、改行などの制御文字を空白にする。"
+  (substitute-if #\SPC #'(lambda (c) (or (< (char-code c) 32) (= (char-code c) 127))) string))
+
+(defun display-text (string)
+  "一覧に書かれた STRING を、確認の文に入れられるように、1 行で長すぎない形にする。"
+  (let ((s (normalize-one-line string)))
+    (if (> (length s) 200)
+	(concat (subseq s 0 200) "...")
+      s)))
 
 (defun normalize-app (app)
   "一覧に書かれたパッケージ APP の、形式が正しくない項目を除く。名前がなければ nil。"
@@ -184,7 +279,7 @@
 			   (normalize-string val))
 			  (t val))))
 	  (when (and (stringp new)
-		     (member key '("name" "version" "site") :test #'equal))
+		     (not (member key *app-text-keys* :test #'equal)))
 	    (setq new (normalize-one-line new)))
 	  (push (cons key new) result))))
     (setq result (nreverse result))
@@ -214,7 +309,7 @@
 						      val)))))
 		  ((member key *site-string-keys* :test #'equal)
 		   (setq val (normalize-string val))))
-	    (when (and (equal key "name") val)
+	    (when (and (stringp val) (not (equal key "description")))
 	      (setq val (normalize-one-line val)))
 	    (push (cons key val) result)))))))
 

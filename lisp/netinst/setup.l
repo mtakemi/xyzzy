@@ -40,6 +40,7 @@
 (defun init ()
   (make-data-directories)
   (log-init)
+  (setq *accepted-http-sites* nil)
   (install-recover)
   (load-install-data)
   (load-site-data)

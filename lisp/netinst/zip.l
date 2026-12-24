@@ -21,6 +21,9 @@
 (defvar *zip-max-total-size* (* 200 1024 1024)
   "zip を展開した大きさの合計の上限 (バイト)。")
 
+(defvar *zip-max-entries* 10000
+  "zip に入っているファイルの数の上限。")
+
 (defstruct zip-entry
   name						; 区切りは /。フォルダは / で終わる
   flags
@@ -87,6 +90,8 @@
 	 entries)
     (when (or (= count #xffff) (= p #xffffffff))
       (zip-error "ZIP64 には対応していません"))
+    (when (> count *zip-max-entries*)
+      (zip-error "ファイルが多すぎます (~D 個まで)" *zip-max-entries*))
     (unless (and (zerop (zip-u16 z (+ end 4)))
 		 (= count (zip-u16 z (+ end 8))))
       (zip-error "分割された書庫には対応していません"))

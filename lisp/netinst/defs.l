@@ -189,3 +189,6 @@
 			"Text Processing"
 			"Utilities"
 			))
+
+(defvar *accepted-http-sites* nil
+  "https でなくてもインストールしてよいと、起動してから確認したサイトの URL。")

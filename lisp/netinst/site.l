@@ -107,13 +107,19 @@
 	    (progn
 	      (when (and (not force) (file-exist-p file))
 		(copy-file file new :if-exists :overwrite))
-	      (when (http-get-to-file src new force)
+	      (when (let ((*http-max-response-size* *site-data-max-size*))
+		      (http-get-to-file src new force))
 		(read-site-data-file new)
 		(rename-file new file :if-exists :overwrite)))
 	  (delete-file new :if-does-not-exist :skip))))))
 
+(defvar *site-data-max-size* (* 4 1024 1024)
+  "サイトの一覧の大きさの上限 (バイト)。")
+
 (defun read-site-data-file (file)
   "サイトの一覧 FILE を読む。一覧でなければエラーにする。"
+  (when (> (file-length file) *site-data-max-size*)
+    (ni-error "パッケージの一覧が大きすぎます (~D バイトまで): ~A" *site-data-max-size* file))
   (or (normalize-site (handler-case
 			  (data-read-from-file file)
 			(error (c)
@@ -152,6 +158,7 @@
     (setq *app-data*
 	  (sort *app-data* #'app-newer-p))
     (setq *site-data* (reverse sites))
+    (install-data-add-site-src *site-data*)
     (category-parse)
     (save-site-data)))
 
@@ -383,10 +390,13 @@
 
 (defun app-data-add-site (app site)
   "一覧の APP に、省略された項目を SITE などから補ったものを返す。"
+  ;; どのサイトのものかは、一覧に書かれていても使わない (ほかのサイトを名乗れる)
+  (setq app (list* (cons "site" (site-name site))
+		   (cons "site-src" (site-src site))
+		   (remove-if #'(lambda (x) (member (car x) '("site" "site-src") :test #'equal))
+			      app)))
   (unless (app-author app)
     (push (cons "author" (site-author site)) app))
-  (unless (app-site app)
-    (push (cons "site" (site-name site)) app))
   (when (app-github app)
     (unless (app-src app)
       (push (cons "src" (github-archive-url (app-github app) (app-ref app))) app))
