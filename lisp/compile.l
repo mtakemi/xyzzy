@@ -207,20 +207,17 @@
 		     ed:*expected-fileio-encoding*)))
 	    (declare (special ed:*expected-fileio-encoding*))
 	    (ed:insert-file-contents filename t)
-	    (compile-file-1 filename (ed:make-buffer-stream buffer)
-			    (cadr (assoc (ed:buffer-fileio-encoding) ed:*character-set-alist*
-					 :key #'symbol-value)))))
+	    (compile-file-1 filename (ed:make-buffer-stream buffer))))
       (when buffer
 	(ed:delete-buffer buffer)))))
 
-(defun compile-file-1 (filename is &optional encoding)
+(defun compile-file-1 (filename is)
   (setq filename (namestring filename))
+  ;; .lc は、ソースの文字コードに関係なく、いつも Shift_JIS (:canonical) で書き出す
   (with-open-file (os (compile-file-pathname filename)
 		      :direction :output
 		      :if-exists :supersede
 		      :if-does-not-exist :create)
-    (when encoding
-      (format os ";;; -*- Mode: Lisp; Encoding: ~A; -*-~%" encoding))
     (let ((*macro-environment* nil)
 	  (*special-variables* nil)
 	  (*constant-variables* nil)
