@@ -124,6 +124,8 @@ template <class T, u_int F>
 T *
 ldata <T, F>::lalloc ()
 {
+  static_assert (LDATA_NOBJS (T) >= 2, "lisp object too large for an LDATA page");
+  static_assert (sizeof (T) >= sizeof (ldata_free_rep), "lisp object too small for the LDATA free list");
   return (T *)l_ld.do_alloc (F, sizeof (T));
 }
 

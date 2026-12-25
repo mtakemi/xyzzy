@@ -22,7 +22,7 @@
 # define M_PI 3.141592653589793
 #endif
 
-const char Application::ToplevelClassName[] = "�@";
+const char Application::ToplevelClassName[] = "　";
 const char Application::FrameClassName[] = "  ";
 const char Application::ClientClassName[] = "   ";
 const char Application::ModelineClassName[] = "    ";
@@ -558,7 +558,7 @@ init_command_line (int ac)
 void
 report_out_of_memory ()
 {
-  MessageBox (0, "���������s�����Ă��܂�", TitleBarString, MB_OK | MB_ICONHAND);
+  MessageBox (0, "メモリが不足しています", TitleBarString, MB_OK | MB_ICONHAND);
 }
 
 static inline int
@@ -739,7 +739,7 @@ copy_handle (DWORD f, int fd)
                        0, 0, DUPLICATE_SAME_ACCESS))
     {
       _close (fd);
-      _open_osfhandle (long (n), _O_TEXT | (fd ? 0 : _O_RDONLY));
+      _open_osfhandle (intptr_t (n), _O_TEXT | (fd ? 0 : _O_RDONLY));
       SetStdHandle (f, n);
     }
 }
@@ -950,6 +950,10 @@ WinMain (HINSTANCE hinst, HINSTANCE, LPSTR, int cmdshow)
           catch (nonlocal_jump &)
             {
               print_condition (nonlocal_jump::data ());
+              // 起動時に読み込む Lisp が失敗したことを、呼び出し元に知らせる
+              // (kill-xyzzy で終わるときは Qexit_this_level)
+              if (nonlocal_jump::data ()->type != Qexit_this_level)
+                app.exit_code = 1;
             }
 
           if (init_ok)

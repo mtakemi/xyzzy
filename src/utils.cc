@@ -139,7 +139,7 @@ find_last_slash (const char *p)
 }
 
 long
-log2 (u_long x)
+bit_length (u_long x)
 {
   long l;
   for (l = 0; x; x >>= 1, l++)
@@ -421,52 +421,6 @@ draw_vline (HDC hdc, int y1, int y2, int x, COLORREF c)
   SetBkColor (hdc, oc);
 }
 
-#if 0
-void
-paint_button_off (HDC hdc, const RECT &r)
-{
-  HGDIOBJ open = SelectObject (hdc, CreatePen (PS_SOLID, 0, sysdep.btn_highlight));
-  MoveToEx (hdc, r.left, r.bottom - 1, 0);
-  LineTo (hdc, r.left, r.top);
-  LineTo (hdc, r.right - 1, r.top);
-  DeleteObject (SelectObject (hdc, open));
-
-  open = SelectObject (hdc, sysdep.hpen_black);
-  LineTo (hdc, r.right - 1, r.bottom - 1);
-  LineTo (hdc, r.left - 1, r.bottom - 1);
-  SelectObject (hdc, open);
-
-  open = SelectObject (hdc, CreatePen (PS_SOLID, 0, sysdep.btn_shadow));
-  MoveToEx (hdc, r.left + 1, r.bottom - 2, 0);
-  LineTo (hdc, r.right - 2, r.bottom - 2);
-  LineTo (hdc, r.right - 2, r.top);
-  DeleteObject (SelectObject (hdc, open));
-}
-
-void
-paint_button_on (HDC hdc, const RECT &r)
-{
-  HGDIOBJ open = SelectObject (hdc, sysdep.hpen_black);
-  MoveToEx (hdc, r.left, r.bottom - 1, 0);
-  LineTo (hdc, r.left, r.top);
-  LineTo (hdc, r.right - 1, r.top);
-  SelectObject (hdc, open);
-
-  open = SelectObject (hdc, CreatePen (PS_SOLID, 0, sysdep.btn_highlight));
-  LineTo (hdc, r.right - 1, r.bottom - 1);
-  LineTo (hdc, r.left - 1, r.bottom - 1);
-  DeleteObject (SelectObject (hdc, open));
-
-  open = SelectObject (hdc, CreatePen (PS_SOLID, 0, sysdep.btn_shadow));
-  MoveToEx (hdc, r.left + 1, r.bottom - 3, 0);
-  LineTo (hdc, r.left + 1, r.top + 1);
-  LineTo (hdc, r.right - 2, r.top + 1);
-  DeleteObject (SelectObject (hdc, open));
-
-  SetPixel (hdc, r.left + 1, r.bottom - 2, sysdep.btn_face);
-  SetPixel (hdc, r.right -2, r.top + 1, sysdep.btn_face);
-}
-#else
 void
 paint_button_off (HDC hdc, const RECT &r)
 {
@@ -484,7 +438,6 @@ paint_button_on (HDC hdc, const RECT &r)
   draw_vline (hdc, r.top, r.bottom, r.right - 1, sysdep.btn_highlight);
   draw_hline (hdc, r.left, r.right, r.bottom - 1, sysdep.btn_highlight);
 }
-#endif
 
 frameDC::frameDC (HWND hwnd, int flags)
      : f_hwnd (hwnd)

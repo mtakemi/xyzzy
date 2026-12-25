@@ -1,3 +1,4 @@
+;;; -*- Encoding: utf-8 -*-
 (require "foreign")
 
 (c:define-dll-entry
@@ -286,11 +287,12 @@
                             u (si:chunk-size u))
        (c:last-win32-error))
      (progn
-       (setf u (si:make-chunk nil 1))
+       ;; 2 æ–‡å­—ä»¥ä¸Šã¯å…¥ã‚‰ãªã„ (å¤§ãã•ã¯æ–‡å­—æ•°ã§æ¸¡ã™)
+       (setf u (si:make-chunk nil 2))
        (setf (c:last-win32-error) 0)
        (MultiByteToWideChar 932 0
                             a (si:chunk-size a)
-                            u (si:chunk-size u))
+                            u 1)
        (c:last-win32-error))
      ))
   => 0
@@ -319,7 +321,7 @@
 
 
 (c:define-dll-entry
-  c:u_int64 ; ‚Ù‚ñ‚Æ‚Í div_t ‚¾‚ª\‘¢‘Ì‚Ì–ß‚è’l‚Í–¢ƒTƒ|[ƒg
+  c:u_int64 ; ã»ã‚“ã¨ã¯ div_t ã ãŒæ§‹é€ ä½“ã®æˆ»ã‚Šå€¤ã¯æœªã‚µãƒãƒ¼ãƒˆ
   (div :convention :cdecl)
   (c:int c:int)
   "msvcrt")
@@ -385,13 +387,13 @@
   (c:expand-c-vaargs '((c:int 123)
                        (c:double 1.23)
                        (c:string 0)))
-  => ((:int32 123) (:double 1.23) (:int32 0)))
+  => ((:int32 123) (:double 1.23) (#+win64 :int64 #-win64 :int32 0)))  ; string ã¯ãƒã‚¤ãƒ³ã‚¿
 
 (deftest vaargs-macro ()
   (c:c-vaargs (c:int 123)
             (c:double 1.23)
             (c:string 0))
-  => ((:int32 123) (:double 1.23) (:int32 0)))
+  => ((:int32 123) (:double 1.23) (#+win64 :int64 #-win64 :int32 0)))  ; string ã¯ãƒã‚¤ãƒ³ã‚¿
 
 (c:define-c-struct INVALID_VAARGS
   (c:int a))
@@ -401,7 +403,7 @@
       (c:expand-c-vaargs `((INVALID_VAARGS 123)))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((INVALID_VAARGS 123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((INVALID_VAARGS 123))")
 
 (deftest funcall-expand-vaargs ()
   (let ((b (si:make-chunk nil 200)))
@@ -470,56 +472,56 @@
                   (list 123))))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (123)")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (123)")
 
 (deftest c-vaargs-invalid-vaargs-1 ()
   (handler-case
       (c:c-vaargs 123)
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (123)")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (123)")
 
 (deftest c-vaargs-invalid-vaargs-2 ()
   (handler-case
       (c:c-vaargs (123))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((123))")
 
 (deftest c-vaargs-invalid-vaargs-3 ()
   (handler-case
       (c:c-vaargs :int32 123)
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (:int32 123)")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (:int32 123)")
 
 (deftest c-vaargs-invalid-vaargs-4 ()
   (handler-case
       (c:c-vaargs (:int32))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:int32))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:int32))")
 
 (deftest c-vaargs-invalid-vaargs-5 ()
   (handler-case
       (c:c-vaargs (:int32 123 234))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:int32 123 234))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:int32 123 234))")
 
 (deftest c-vaargs-invalid-vaargs-6 ()
   (handler-case
       (c:c-vaargs nil (:int32 123))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (nil (:int32 123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (nil (:int32 123))")
 
 (deftest c-vaargs-invalid-vaargs-7 ()
   (handler-case
       (c:c-vaargs (:void 123))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:void 123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:void 123))")
 
 
 (deftest funcall-invalid-vaargs-1 ()
@@ -527,49 +529,49 @@
       (sprintf 0 0 123)
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: 123")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: 123")
 
 (deftest funcall-invalid-vaargs-2 ()
   (handler-case
       (sprintf 0 0 '(123))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (123)")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (123)")
 
 (deftest funcall-invalid-vaargs-3 ()
   (handler-case
       (sprintf 0 0 '(:int32 123))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (:int32 123)")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (:int32 123)")
 
 (deftest funcall-invalid-vaargs-4 ()
   (handler-case
       (sprintf 0 0 '((:int32)))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:int32))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:int32))")
 
 (deftest funcall-invalid-vaargs-5 ()
   (handler-case
       (sprintf 0 0 '((:int32 123 234)))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:int32 123 234))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:int32 123 234))")
 
 (deftest funcall-invalid-vaargs-6 ()
   (handler-case
       (sprintf 0 0 '(nil (:int32 123)))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: (nil (:int32 123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: (nil (:int32 123))")
 
 (deftest funcall-invalid-vaargs-7 ()
   (handler-case
       (sprintf 0 0 '((:void 123)))
     (error (c)
       (si:*condition-string c)))
-  => "•s³‚È‰Â•Ï’·ˆø”‚Å‚·: ((:void 123))")
+  => "ä¸æ­£ãªå¯å¤‰é•·å¼•æ•°ã§ã™: ((:void 123))")
 
 
 (deftest make-c-function-stdcall-rest ()
@@ -581,7 +583,7 @@
                           :vaarg t :convention :stdcall)
     (error (c)
       (si:*condition-string c)))
-  => "stdcallŒÄ‚Ño‚µ‹K–ñ‚Ìê‡A‰Â•Ï’·ˆø”‚Í—˜—p‚Å‚«‚Ü‚¹‚ñ")
+  => "stdcallå‘¼ã³å‡ºã—è¦ç´„ã®å ´åˆã€å¯å¤‰é•·å¼•æ•°ã¯åˆ©ç”¨ã§ãã¾ã›ã‚“")
 
 (deftest define-dll-entry-stdcall-rest ()
   (handler-case
@@ -591,7 +593,7 @@
         "msvcrt" "sprintf")
     (error (c)
       (si:*condition-string c)))
-  => "stdcallŒÄ‚Ño‚µ‹K–ñ‚Ìê‡A‰Â•Ï’·ˆø”‚Í—˜—p‚Å‚«‚Ü‚¹‚ñ")
+  => "stdcallå‘¼ã³å‡ºã—è¦ç´„ã®å ´åˆã€å¯å¤‰é•·å¼•æ•°ã¯åˆ©ç”¨ã§ãã¾ã›ã‚“")
 
 
 (c:define-dll-entry
@@ -670,14 +672,14 @@
   => 4
   => 8
   => 2
+  => #+win64 8 #-win64 4  ; size_t
+  => 4
+  => #+win64 8 #-win64 4  ; ptrdiff_t
   => 4
   => 4
-  => 4
-  => 4
-  => 4
-  => 4
-  => 4
-  => 4)
+  => #+win64 8 #-win64 4  ; void*
+  => #+win64 8 #-win64 4  ; char*
+  => #+win64 8 #-win64 4) ; string
 
 
 (c:define-c-struct c-size-of-test

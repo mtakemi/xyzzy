@@ -1,10 +1,18 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "except.h"
+#include "memchk.h"
 #include "signal.h"
 #include "version.h"
 
 #define MAX_LISP_CALL_STACK_DEPTH 64
+
+// クラッシュログに出すアドレスの書式 (引数は pointer_t)
+#ifdef _WIN64
+# define ADDR_FMT "%016llx"
+#else
+# define ADDR_FMT "%08x"
+#endif
 
 struct lisp_call_stack
 {
@@ -76,6 +84,94 @@ void Win32Exception::throw_lisp_error ()
     }
 }
 
+#ifdef _M_X64
+/// <summary>
+/// 例外が起きたときの x64 のスタックの記録。ログを書く cleanup_exception は、
+/// 例外を捕まえて WinMain まで戻ったあとに呼ばれ、例外が起きたときのスタックを
+/// 上書きするので、se_handler の中で記録しておく。
+/// </summary>
+struct x64_stack_record
+{
+  enum {MAX_FRAMES = 64, DUMP_WORDS = 256};
+  struct {DWORD64 rip, rsp;} frames[MAX_FRAMES];
+  int nframes;
+  DWORD64 dump_rsp;
+  DWORD64 dump[DUMP_WORDS];
+  int ndump;
+};
+
+static x64_stack_record x64_stack;
+
+/// <summary>
+/// C の状態から 1 つ呼び出し元のフレームに戻す。戻せなければ 0 を返す。
+/// </summary>
+static int
+x64_unwind_frame (CONTEXT &c)
+{
+  __try
+    {
+      DWORD64 base;
+      RUNTIME_FUNCTION *fn = RtlLookupFunctionEntry (c.Rip, &base, 0);
+      if (fn)
+        {
+          void *handler_data;
+          DWORD64 frame;
+          RtlVirtualUnwind (UNW_FLAG_NHANDLER, base, c.Rip, fn, &c,
+                            &handler_data, &frame, 0);
+        }
+      else
+        {
+          // 巻き戻しの情報がない関数 (末端の関数、不正なアドレスの呼び出し) は、
+          // 戻り先がスタックの先頭にある。
+          if (!readable_memory_p ((void *)c.Rsp, sizeof (DWORD64)))
+            return 0;
+          c.Rip = *(DWORD64 *)c.Rsp;
+          c.Rsp += sizeof (DWORD64);
+        }
+      return 1;
+    }
+  __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+      return 0;
+    }
+}
+
+/// <summary>
+/// 例外が起きたときの呼び出し履歴と、RSP からのスタックの内容を記録する。
+/// </summary>
+static void
+x64_record_stack (const CONTEXT &context)
+{
+  // スタックオーバーフローのときにも呼ばれるので、大きな変数は static にする。
+  static CONTEXT c;
+  c = context;
+
+  x64_stack.nframes = 0;
+  while (x64_stack.nframes < x64_stack_record::MAX_FRAMES)
+    {
+      x64_stack.frames[x64_stack.nframes].rip = c.Rip;
+      x64_stack.frames[x64_stack.nframes].rsp = c.Rsp;
+      x64_stack.nframes++;
+      DWORD64 rsp = c.Rsp;
+      if (!x64_unwind_frame (c) || !c.Rip || c.Rsp <= rsp)
+        break;
+    }
+
+  x64_stack.dump_rsp = context.Rsp;
+  for (x64_stack.ndump = 0; x64_stack.ndump < x64_stack_record::DUMP_WORDS;
+       x64_stack.ndump += 4)
+    {
+      SIZE_T nread;
+      if (!ReadProcessMemory (GetCurrentProcess (),
+                              (void *)(context.Rsp + x64_stack.ndump * sizeof (DWORD64)),
+                              &x64_stack.dump[x64_stack.ndump],
+                              sizeof (DWORD64) * 4, &nread)
+          || nread != sizeof (DWORD64) * 4)
+        break;
+    }
+}
+#endif /* _M_X64 */
+
 void __cdecl
 se_handler (u_int code, EXCEPTION_POINTERS *ep)
 {
@@ -90,24 +186,23 @@ se_handler (u_int code, EXCEPTION_POINTERS *ep)
         i++;
       }
 
+#ifdef _M_X64
+  x64_record_stack (*ep->ContextRecord);
+#endif
+
 #ifdef DEBUG
-  if (code == EXCEPTION_IN_PAGE_ERROR)
+  // デバッガーで動かしているときは、例外が起きた場所で止まるようにする
+  if (code == EXCEPTION_IN_PAGE_ERROR || !IsDebuggerPresent ())
     throw Win32Exception (code, ep);
 #else
-# if 0
-  for (int i = 0; i < numberof (Win32Exception::known_excep); i++)
-    if (code == Win32Exception::known_excep[i].code)
-      throw Win32Exception (code, ep);
-# else
   throw Win32Exception (code, ep);
-# endif
 #endif
 }
 
 static int
 get_section_name (void *base, void *p, char *buf, int size)
 {
-  DWORD nread;
+  SIZE_T nread;
   IMAGE_DOS_HEADER dos;
   if (!ReadProcessMemory (GetCurrentProcess (),
                           base, &dos, sizeof dos, &nread))
@@ -124,7 +219,7 @@ get_section_name (void *base, void *p, char *buf, int size)
   if (nt.Signature != IMAGE_NT_SIGNATURE)
     return 0;
 
-  DWORD rva = DWORD (p) - DWORD (base);
+  DWORD rva = DWORD (pointer_t (p) - pointer_t (base));
 
   IMAGE_SECTION_HEADER *section =
     (IMAGE_SECTION_HEADER *)((char *)base + dos.e_lfanew
@@ -163,7 +258,7 @@ get_module_base_name (HMODULE h, LPSTR buf, DWORD size)
 }
 
 static int
-get_module_name (DWORD addr, MEMORY_BASIC_INFORMATION *bi, char *buf)
+get_module_name (pointer_t addr, MEMORY_BASIC_INFORMATION *bi, char *buf)
 {
   switch (bi->AllocationProtect & ~(PAGE_GUARD | PAGE_NOCACHE))
     {
@@ -198,16 +293,16 @@ find_module_name (void *addr, char *buf)
 {
   SYSTEM_INFO si;
   GetSystemInfo (&si);
-  addr = (void *)(DWORD (addr) & ~si.dwPageSize);
+  addr = (void *)(pointer_t (addr) & ~pointer_t (si.dwPageSize));
 
   MEMORY_BASIC_INFORMATION bi;
   memset (&bi, 0, sizeof bi);
   return (VirtualQuery (addr, &bi, sizeof bi)
-          && get_module_name (DWORD (addr), &bi, buf));
+          && get_module_name (pointer_t (addr), &bi, buf));
 }
 
 static void
-print_modules (FILE *fp, DWORD addr, MEMORY_BASIC_INFORMATION *bi)
+print_modules (FILE *fp, pointer_t addr, MEMORY_BASIC_INFORMATION *bi)
 {
   switch (bi->AllocationProtect & ~(PAGE_GUARD | PAGE_NOCACHE))
     {
@@ -231,20 +326,23 @@ print_modules (FILE *fp, DWORD addr, MEMORY_BASIC_INFORMATION *bi)
   char *p = path + lstrlen (path);
   if (get_section_name (bi->AllocationBase, bi->BaseAddress, p + 1, path + sizeof path - p - 1))
     *p = '!';
-  fprintf (fp, "%08x - %08x: %s\n", addr, addr + bi->RegionSize, path);
+  fprintf (fp, ADDR_FMT " - " ADDR_FMT ": %s\n", addr, pointer_t (addr + bi->RegionSize), path);
 }
 
 static void
 print_module_allocation (FILE *fp)
 {
-  for (DWORD addr = 0; addr < 0xffffffff;)
+  SYSTEM_INFO si;
+  GetSystemInfo (&si);
+  const pointer_t end = pointer_t (si.lpMaximumApplicationAddress);
+  for (pointer_t addr = 0; addr < end;)
     {
       MEMORY_BASIC_INFORMATION bi;
       if (VirtualQuery ((void *)addr, &bi, sizeof bi))
         print_modules (fp, addr, &bi);
       else
         bi.RegionSize = 0;
-      DWORD oaddr = addr;
+      pointer_t oaddr = addr;
       addr += bi.RegionSize ? bi.RegionSize : 64 * 1024;
       if (addr < oaddr)
         break;
@@ -270,7 +368,7 @@ x86_print_registers (FILE *fp, const CONTEXT &c)
       fprintf (fp, "%08x:", eip);
       for (int i = 0; i < 16; i++, eip++)
         {
-          if (IsBadReadPtr ((void *)eip, 1))
+          if (!readable_memory_p ((void *)eip, 1))
             fprintf (fp, " ??");
           else
             fprintf (fp, " %02x", *(u_char *)eip);
@@ -288,7 +386,8 @@ x86_stack_dump (FILE *fp, const CONTEXT &c)
 
   for (int i = 0; i < 64; i++)
     {
-      DWORD buf[16], nread;
+      DWORD buf[16];
+      SIZE_T nread;
       if (!ReadProcessMemory (GetCurrentProcess (), (void *)esp,
                               buf, sizeof buf, &nread)
           || nread != sizeof buf)
@@ -307,12 +406,78 @@ x86_stack_dump (FILE *fp, const CONTEXT &c)
     }
 }
 
-#endif /* _M_IX86 */
+#elif defined (_M_X64)
+static void
+x64_print_registers (FILE *fp, const CONTEXT &c)
+{
+  fprintf (fp, "Registers:\n");
+  fprintf (fp, "RAX: %016llx  RBX: %016llx  RCX: %016llx  RDX: %016llx\n",
+           c.Rax, c.Rbx, c.Rcx, c.Rdx);
+  fprintf (fp, "RSI: %016llx  RDI: %016llx  RSP: %016llx  RBP: %016llx\n",
+           c.Rsi, c.Rdi, c.Rsp, c.Rbp);
+  fprintf (fp, "R8:  %016llx  R9:  %016llx  R10: %016llx  R11: %016llx\n",
+           c.R8, c.R9, c.R10, c.R11);
+  fprintf (fp, "R12: %016llx  R13: %016llx  R14: %016llx  R15: %016llx\n",
+           c.R12, c.R13, c.R14, c.R15);
+  fprintf (fp, "RIP: %016llx  EFL: %08x\n", c.Rip, c.EFlags);
+  fprintf (fp, "CS: %04x  DS: %04x  ES: %04x  SS: %04x  FS: %04x  GS: %04x\n\n",
+           c.SegCs, c.SegDs, c.SegEs, c.SegSs, c.SegFs, c.SegGs);
+
+  DWORD64 rip = c.Rip - 16;
+  for (int j = 0; j < 2; j++)
+    {
+      fprintf (fp, "%016llx:", rip);
+      for (int i = 0; i < 16; i++, rip++)
+        {
+          if (!readable_memory_p ((void *)rip, 1))
+            fprintf (fp, " ??");
+          else
+            fprintf (fp, " %02x", *(u_char *)rip);
+        }
+      putc ('\n', fp);
+    }
+  putc ('\n', fp);
+}
+
+/// <summary>
+/// 呼び出し履歴を、モジュールの先頭からのオフセットで出力する。
+/// </summary>
+static void
+x64_print_backtrace (FILE *fp)
+{
+  fprintf (fp, "Backtrace:\n");
+  for (int i = 0; i < x64_stack.nframes; i++)
+    {
+      DWORD64 rip = x64_stack.frames[i].rip;
+      fprintf (fp, "%2d: %016llx %016llx", i, x64_stack.frames[i].rsp, rip);
+
+      MEMORY_BASIC_INFORMATION bi;
+      char name[MAX_PATH];
+      if (VirtualQuery ((void *)rip, &bi, sizeof bi) && bi.AllocationBase
+          && get_module_base_name (HMODULE (bi.AllocationBase), name, sizeof name))
+        fprintf (fp, " %s+0x%llx", name, rip - DWORD64 (bi.AllocationBase));
+      putc ('\n', fp);
+    }
+  putc ('\n', fp);
+}
+
+static void
+x64_stack_dump (FILE *fp)
+{
+  fprintf (fp, "Stack dump:\n");
+  for (int i = 0; i < x64_stack.ndump; i += 4)
+    fprintf (fp, "%016llx: %016llx %016llx %016llx %016llx\n",
+             x64_stack.dump_rsp + i * sizeof (DWORD64),
+             x64_stack.dump[i], x64_stack.dump[i + 1],
+             x64_stack.dump[i + 2], x64_stack.dump[i + 3]);
+  fprintf (fp, "\n");
+}
+#endif /* _M_X64 */
 
 static int
 bad_object_p (FILE *fp, lisp object)
 {
-  if (!IsBadReadPtr (object, sizeof object))
+  if (readable_memory_p (object, sizeof object))
     return 0;
   fprintf (fp, "(???)\n");
   return 1;
@@ -352,7 +517,7 @@ print_object (FILE *fp, lisp object, int f)
                 {
                   const Char *p = xstring_contents (object);
                   const Char *const pe = p + xstring_length (object);
-                  if (IsBadStringPtr ((char *)p, sizeof *p * xstring_length (object)))
+                  if (!readable_memory_p (p, sizeof *p * xstring_length (object)))
                     fprintf (fp, "(Invalid String)");
                   else
                     for (; p < pe; p++)
@@ -433,19 +598,24 @@ cleanup_exception ()
                sysdep.os_ver.szCSDVersion);
 
       fprintf (fp, "%08x: %s\n", Win32Exception::code, desc);
-      fprintf (fp, "at %08x", Win32Exception::r.ExceptionAddress);
+      fprintf (fp, "at " ADDR_FMT,
+               pointer_t (Win32Exception::r.ExceptionAddress));
       if (*module)
         fprintf (fp, " (%s)", module);
       fprintf (fp, "\n\n");
 
-#ifdef _M_IX86
+#if defined (_M_IX86)
       x86_print_registers (fp, Win32Exception::c);
       x86_stack_dump (fp, Win32Exception::c);
+#elif defined (_M_X64)
+      x64_print_registers (fp, Win32Exception::c);
+      x64_print_backtrace (fp);
+      x64_stack_dump (fp);
 #else
-# error "yet"
+# error "not supported"
 #endif
-      fprintf (fp, "Initial stack: %08x  GC: %d\n\n",
-               app.initial_stack, app.in_gc);
+      fprintf (fp, "Initial stack: " ADDR_FMT "  GC: %d\n\n",
+               pointer_t (app.initial_stack), app.in_gc);
 
       print_module_allocation (fp);
       lisp_stack_trace (fp);
@@ -457,25 +627,25 @@ cleanup_exception ()
     }
 
   char msg[1024], *p = msg;
-  p += sprintf (p, "�v���I�ȗ�O(%s)���������܂����B\nat %08x",
-                desc, Win32Exception::r.ExceptionAddress);
+  p += sprintf (p, "致命的な例外(%s)が発生しました。\nat " ADDR_FMT,
+                desc, pointer_t (Win32Exception::r.ExceptionAddress));
   if (*module)
     p += sprintf (p, " (%s)", module);
   *p++ = '\n';
   *p++ = '\n';
   if (fp)
     p += sprintf (p,
-                  "�C����������ȉ��̃t�@�C����Y���č�҂ɕ񍐂��Ă��������B\n"
+                  "気が向いたら以下のファイルを添えて作者に報告してください。\n"
                   "\n%s\n\n"
-                  "���̍ہA�ǂ̂悤�ȑ�����������A�܂��A������������čČ���\n"
-                  "�邩�ǂ����Ȃǂ����킹�ĕ񍐂��Ă��������B�Ȃ��AIME�̑���\n"
-                  "���ɔ����������̂ōČ���������ꍇ�́A���̃A�v���P�[�V����\n"
-                  "(�������Ȃ�)�ł��Č����邩�ǂ������m�F���Ă݂Ă��������B"
+                  "その際、どのような操作をしたか、また、同じ操作をして再現す\n"
+                  "るかどうかなども合わせて報告してください。なお、IMEの操作\n"
+                  "中に発生したもので再現性がある場合は、他のアプリケーション\n"
+                  "(メモ帳など)でも再現するかどうかを確認してみてください。"
                   "\n\n",
                   path);
   strcpy (p,
-          "�^���悯��΁A���������̃t�@�C�����~���邩������܂���B\n"
-          "�����Ɏ����Z�[�u���Ă݂܂���?");
+          "運がよければ、書きかけのファイルが救えるかもしれません。\n"
+          "試しに自動セーブしてみますか?");
 
   if (MsgBox (get_active_window (), msg, TitleBarString,
               MB_ICONHAND | MB_YESNO, 1) != IDYES)

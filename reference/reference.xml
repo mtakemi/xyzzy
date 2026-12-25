@@ -1713,6 +1713,33 @@ xyzzyの終了時に実行されます。
 </chapter>
 
 <chapter>
+<title>*minibuffer-default-directory-function*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+ファイル名を読むミニバッファ (interactive の "f" "F" "l" "D" や read-file-name
+など) に入れる既定のディレクトリを決める関数を指定します。関数はバッファと
+補完の種類 (:file-name、:exist-file-name、:file-name-list、:directory-name) を
+引数にして呼ばれ、文字列を返したらそれを、nil を返したらこれまでどおり
+バッファの default-directory を入れます。insert-default-directory が nil の
+ときと、:default を指定したときは呼ばれません。既定値は nil です。
+
+リモートのファイルを扱う拡張は、/ssh:HOST:PATH で開いたバッファで find-file などを使ったとき
+に、作業用コピーのディレクトリではなく /ssh:HOST:DIR/ を入れるのに使います
+(ほかの関数が設定されていないときだけ設定します)。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>insert-default-directory</seealso>
+<seealso>*enter-minibuffer-hook*</seealso>
+<link></link>
+<section>ミニバッファ</section>
+<file>minibuf.l</file>
+</chapter>
+
+<chapter>
 <title>*minibuffer-directory-name-history*</title>
 <type>Variable</type>
 <arguments></arguments>
@@ -2718,8 +2745,8 @@ make-processで外部コマンドを実行するときのxyzzyenv.exeの
 補足：
   xyzzy 0.2.2.242 から利用可能です。
 </description>
-<section>変数と定数</section>
 <seealso>make-process</seealso>
+<section>変数と定数</section>
 <file></file>
 </chapter>
 
@@ -4259,6 +4286,20 @@ abbrev-modeを開始します。
 </chapter>
 
 <chapter>
+<title>abbreviate-string-column</title>
+<type>Function</type>
+<arguments>abbreviate-string-column STRING COLUMN</arguments>
+<package>editor</package>
+<description>
+文字列 STRING の先頭から、画面での幅が COLUMN 桁に収まる分だけを返します。全体が
+収まれば、STRING をそのまま返します。
+</description>
+<seealso>abbreviate-display-string</seealso>
+<section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>abs</title>
 <type>Function</type>
 <arguments>abs NUMBER</arguments>
@@ -4273,6 +4314,26 @@ abbrev-modeを開始します。
 </description>
 <seealso></seealso>
 <section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>accept-connection</title>
+<type>Function</type>
+<arguments>accept-connection STREAM &amp;key :encoding</arguments>
+<package>editor</package>
+<description>
+make-listen-socket で作った STREAM への接続を 1 つ受け付けて、相手と通信するための
+新しいソケットストリームを返します。接続がなければ、来るまで待ちます。
+
+  :encoding : 入出力の変換の方法です。:canonical (省略時)、:raw、:binary のどれかを
+              指定します。
+
+STREAM を listen で調べると、待たずに受け付けられる接続があるかが分かります。
+</description>
+<seealso>make-listen-socket</seealso>
+<seealso>connect</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -4649,6 +4710,22 @@ FNには関数を表すシンボルでも関数でも構いません。引数の
 </description>
 <seealso>funcall</seealso>
 <seealso>multiple-value-call</seealso>
+<section>評価</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>applyhook</title>
+<type>Function</type>
+<arguments>applyhook FUNCTION ARGS EVALHOOKFN APPLYHOOKFN</arguments>
+<package>lisp</package>
+<description>
+*evalhook* を EVALHOOKFN に、*applyhook* を APPLYHOOKFN に束縛して、FUNCTION を
+引数のリスト ARGS で呼び出します。この FUNCTION の呼び出し自身には APPLYHOOKFN を
+使いません。
+</description>
+<seealso>evalhook</seealso>
+<seealso>apply</seealso>
 <section>評価</section>
 <file>builtin.l</file>
 </chapter>
@@ -5064,6 +5141,28 @@ FN が既に関数として定義されている場合はなにもしません�
 </chapter>
 
 <chapter>
+<title>backward-identifier</title>
+<type>Function</type>
+<arguments>backward-identifier BEGIN END IGNORE-CASE</arguments>
+<package>editor</package>
+<description>
+ポイントから後方に、対応する識別子 BEGIN を探して、その先頭にポイントを移動します。
+引数と戻り値は forward-identifier と同じです。
+
+ポイントの位置にある識別子も数えます。END の先頭ではなく、その前から始めてください。
+
+使用例：
+  ; ポイントが end の先頭にあるとき、対応する begin に移動する
+  (forward-char -1)
+  (backward-identifier "begin" "end" t)
+</description>
+<seealso>forward-identifier</seealso>
+<seealso>backward-sexp</seealso>
+<section>シンタックス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>backward-kill-paragraph</title>
 <type>Function</type>
 <arguments>backward-kill-paragraph &amp;optional (ARG 1)</arguments>
@@ -5170,6 +5269,42 @@ lisp-modeでS式を1つ戻します。[ESC C-b]
 </chapter>
 
 <chapter>
+<title>begin-auto-scroll</title>
+<type>Function</type>
+<arguments>begin-auto-scroll</arguments>
+<package>editor</package>
+<description>
+マウスカーソルの下にあるウィンドウの自動スクロール (マウスを動かした方向に
+スクロールし続ける機能) を始めます。始められれば t、ウィンドウがないか、バッファが
+1 行以下などで始められなければ nil を返します。
+</description>
+<seealso>scroll-window</seealso>
+<section>ウィンドウ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>begin-wait-cursor</title>
+<type>Function</type>
+<arguments>begin-wait-cursor</arguments>
+<package>editor</package>
+<description>
+マウスカーソルを砂時計 (待機中) にして、t を返します。呼んだのと同じ回数だけ
+end-wait-cursor を呼ぶと、元に戻ります。
+
+使用例：
+  (begin-wait-cursor)
+  (unwind-protect
+      (long-computation)
+    (end-wait-cursor))
+</description>
+<seealso>end-wait-cursor</seealso>
+<seealso>set-cursor</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>beginning-of-buffer</title>
 <type>Function</type>
 <arguments>beginning-of-buffer</arguments>
@@ -5264,6 +5399,39 @@ returnやreturn-fromにぶつかったときには残りの式は評価しませ
 </chapter>
 
 <chapter>
+<title>boole</title>
+<type>Function</type>
+<arguments>boole OP INTEGER1 INTEGER2</arguments>
+<package>lisp</package>
+<description>
+整数 INTEGER1 と INTEGER2 に、OP で指定したビットごとの論理演算をして結果を返し
+ます。OP には次の定数を指定します。
+
+  boole-clr    常に 0
+  boole-set    常に -1
+  boole-1      INTEGER1
+  boole-2      INTEGER2
+  boole-c1     INTEGER1 の補数
+  boole-c2     INTEGER2 の補数
+  boole-and    論理積 (logand)
+  boole-ior    論理和 (logior)
+  boole-xor    排他的論理和 (logxor)
+  boole-eqv    排他的論理和の否定 (logeqv)
+  boole-nand   論理積の否定 (lognand)
+  boole-nor    論理和の否定 (lognor)
+  boole-andc1  INTEGER1 の補数と INTEGER2 の論理積 (logandc1)
+  boole-andc2  INTEGER1 と INTEGER2 の補数の論理積 (logandc2)
+  boole-orc1   INTEGER1 の補数と INTEGER2 の論理和 (logorc1)
+  boole-orc2   INTEGER1 と INTEGER2 の補数の論理和 (logorc2)
+</description>
+<seealso>logand</seealso>
+<seealso>logior</seealso>
+<seealso>logxor</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>both-case-p</title>
 <type>Function</type>
 <arguments>both-case-p CHAR</arguments>
@@ -5303,6 +5471,19 @@ CHAR が大文字小文字のある文字なら t 、そうでなければ nil �
 <seealso>macro-function</seealso>
 <seealso>makunbound</seealso>
 <section>シンボル</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>broadcast-stream-p</title>
+<type>Function</type>
+<arguments>broadcast-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM がブロードキャストストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>make-broadcast-stream</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -5399,6 +5580,21 @@ set-buffer-fileio-encodingを使用します。
 </chapter>
 
 <chapter>
+<title>buffer-fold-column</title>
+<type>Function</type>
+<arguments>buffer-fold-column &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の中で実際に折り返している桁数を整数で返します。折り返していなければ nil を
+返します。buffer-fold-width と違い、ウィンドウの幅で折り返しているときも、桁数を
+返します。
+</description>
+<seealso>buffer-fold-width</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>buffer-fold-width</title>
 <type>Function</type>
 <arguments>buffer-fold-width &amp;optional BUFFER</arguments>
@@ -5420,6 +5616,35 @@ set-buffer-fileio-encodingを使用します。
 <seealso>set-buffer-fold-width</seealso>
 <link></link>
 <section>テキスト</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>buffer-ime-mode</title>
+<type>Function</type>
+<arguments>buffer-ime-mode &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER に記録されている IME の状態を返します。オンなら t、オフなら nil です。
+</description>
+<seealso>set-buffer-ime-mode</seealso>
+<seealso>toggle-ime</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>buffer-line-number-mode</title>
+<type>Function</type>
+<arguments>buffer-line-number-mode &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の行番号の数え方を返します。表示行 (折り返した行も 1 行と数える) なら t、
+論理行 (改行で数える) なら nil です。
+</description>
+<seealso>set-buffer-line-number-mode</seealso>
+<seealso>default-line-number-mode</seealso>
+<section>バッファ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -5736,6 +5961,20 @@ buffer-streamであるストリームの入出力のポイントを指定しま�
 </chapter>
 
 <chapter>
+<title>buffer-truncated-p</title>
+<type>Function</type>
+<arguments>buffer-truncated-p &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER に、内容が切り詰められているという印が付いていれば t、付いていなければ
+nil を返します。ファイルの一部だけを読み込んだときなどに付きます。
+</description>
+<seealso>set-buffer-truncated-p</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>bufferp</title>
 <type>Function</type>
 <arguments>bufferp OBJECT</arguments>
@@ -5744,6 +5983,36 @@ buffer-streamであるストリームの入出力のポイントを指定しま�
 OBJECTがバッファならばt、そうでないならnilを返します。
 </description>
 <section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>dbc-first-byte-p</title>
+<type>Function</type>
+<arguments>dbc-first-byte-p CODE</arguments>
+<package>editor</package>
+<description>
+整数 CODE が Shift_JIS の 2 バイト文字の 1 バイト目になる値なら t、それ以外なら nil を
+返します。引数は文字ではなく整数です。
+</description>
+<seealso>dbc-second-byte-p</seealso>
+<seealso>kanji-char-p</seealso>
+<section>文字</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>dbc-second-byte-p</title>
+<type>Function</type>
+<arguments>dbc-second-byte-p CODE</arguments>
+<package>editor</package>
+<description>
+整数 CODE が Shift_JIS の 2 バイト文字の 2 バイト目になる値なら t、それ以外なら nil を
+返します。引数は文字ではなく整数です。
+</description>
+<seealso>dbc-first-byte-p</seealso>
+<seealso>kanji-char-p</seealso>
+<section>文字</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -6112,6 +6381,24 @@ cadr を返します。
 </chapter>
 
 <chapter>
+<title>calc-c-indent</title>
+<type>Function</type>
+<arguments>calc-c-indent</arguments>
+<package>editor</package>
+<description>
+C、C++、Java、C# のソースで、今の行のインデントの桁数を計算して返します。どの言語
+として扱うかは、シンタックステーブルのオプションで決まり、c-indent-level (C++ なら
+c++-indent-level) などの変数に従って計算します。
+
+ポイントの行が文字列の途中なら t、括弧の対応が取れないなどで計算できなければ nil を
+返します。
+</description>
+<seealso>set-syntax-option</seealso>
+<section>シンタックス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>calendar</title>
 <type>Function</type>
 <arguments>calendar &amp;optional YEAR</arguments>
@@ -6208,6 +6495,18 @@ start-kbd-macro/end-kbd-macroで登録したキーボードマクロを実行し
 <seealso>execute-shell-command</seealso>
 <seealso>make-process</seealso>
 <section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>cancel-mouse-event</title>
+<type>Function</type>
+<arguments>cancel-mouse-event</arguments>
+<package>editor</package>
+<description>
+処理中のマウスのイベント (ドラッグなど) を取り消します。t を返します。
+</description>
+<section>その他</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -7126,8 +7425,8 @@ set-text-attribute で設定した属性を全部消します
 <description>
 入力ストリームにバッファリングされている入力をクリアします。
 </description>
-<section>入出力</section>
 <seealso>open</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -7169,6 +7468,35 @@ UNDO情報から直近の境界を削除します。
 </chapter>
 
 <chapter>
+<title>clear-visited-file-modtime</title>
+<type>Function</type>
+<arguments>clear-visited-file-modtime &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER が記録している、ファイルの更新日時を消します。nil を返します。以後は、
+ほかのプログラムがファイルを変更しても、変更されたとはみなしません。
+</description>
+<seealso>update-visited-file-modtime</seealso>
+<seealso>verify-visited-file-modtime</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>clipboard-empty-p</title>
+<type>Function</type>
+<arguments>clipboard-empty-p</arguments>
+<package>editor</package>
+<description>
+クリップボードにテキストがなければ t、あれば nil を返します。
+</description>
+<seealso>copy-to-clipboard</seealso>
+<seealso>get-clipboard-data</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>close</title>
 <type>Function</type>
 <arguments>close STREAM &amp;key :abort</arguments>
@@ -7181,8 +7509,8 @@ UNDO情報から直近の境界を削除します。
         t       ストリームに対する副作用を取り消そうとします。
         nil     ストリーム普通に終了します。
 </description>
-<section>入出力</section>
 <seealso>open</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -7530,6 +7858,19 @@ RESULT-TYPE の値によって、大まかには以下の関数と同じ挙動�
 </chapter>
 
 <chapter>
+<title>concatenated-stream-p</title>
+<type>Function</type>
+<arguments>concatenated-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が連結ストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>make-concatenated-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>concatenated-stream-streams</title>
 <type>Function</type>
 <arguments>concatenated-stream-streams CONCATENATED-STREAM</arguments>
@@ -7644,6 +7985,11 @@ C 言語などの if ... else if ... のようなものです。
 
 備考：
   SSL接続は xyzzy 0.2.2.248 から利用可能です。
+  xyzzy 0.2.2.300 から、使うプロトコルは TLS 1.2 と TLS 1.3 (OS が対応して
+  いれば) だけです。SSL 3.0、TLS 1.0、TLS 1.1 にしか対応していないサーバー
+  には接続できません。また :peer では、サーバ証明書が失効していないかも
+  確かめます (失効していれば socket-error。オフラインなどで確かめられない
+  ときは接続を続けます)。
 </description>
 <seealso>open-network-stream</seealso>
 <seealso>socket-stream-ssl-p</seealso>
@@ -7733,6 +8079,22 @@ popup-stringで前回表示した内容を再度表示します。
 <seealso>popup-string</seealso>
 <link></link>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>continue-pre-selection</title>
+<type>Function</type>
+<arguments>continue-pre-selection</arguments>
+<package>editor</package>
+<description>
+一時的なセレクション (カーソルを動かすと解除されるもの) を、次のコマンドのあとも
+解除しないようにします。解除せずに続けられれば t、一時的なセレクションがなければ
+nil を返します。
+</description>
+<seealso>set-selection-type</seealso>
+<seealso>start-selection</seealso>
+<section>リージョン</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -8105,6 +8467,22 @@ FROM-SYNTAX-TABLE を TO-SYNTAX-TABLE へコピーします。
 </chapter>
 
 <chapter>
+<title>copy-tree</title>
+<type>Function</type>
+<arguments>copy-tree OBJECT</arguments>
+<package>lisp</package>
+<description>
+OBJECT がコンスなら、car と cdr を再帰的にたどって、すべてのコンスを複製した木を
+返します。コンス以外のものは複製せずに、そのまま使います。
+</description>
+<seealso>copy-list</seealso>
+<seealso>copy-alist</seealso>
+<seealso>tree-equal</seealso>
+<section>リスト</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>cos</title>
 <type>Function</type>
 <arguments>cos RADIANS</arguments>
@@ -8179,6 +8557,20 @@ TESTを満足するSEQUENCE中の要素数を返します。結果は非負の�
 <link></link>
 <section>シーケンス</section>
 <file>sequence.l</file>
+</chapter>
+
+<chapter>
+<title>count-modified-buffers</title>
+<type>Function</type>
+<arguments>count-modified-buffers</arguments>
+<package>editor</package>
+<description>
+変更されていて、保存する必要があるバッファの数を返します。
+</description>
+<seealso>buffer-modified-p</seealso>
+<seealso>need-buffer-save-p</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -8258,6 +8650,21 @@ ITEMとのテストを満足するSEQUENCE中の要素数を返します。結�
 <seealso>delete-file-in-archive</seealso>
 <link></link>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>create-buffer-bar</title>
+<type>Function</type>
+<arguments>create-buffer-bar</arguments>
+<package>editor</package>
+<description>
+バッファをタブで切り替えるバッファバーを作ります。シンボル buffer-bar を返します。
+普通は、メニューの「表示」から表示します。
+</description>
+<seealso>create-tool-bar</seealso>
+<seealso>define-command-bar</seealso>
+<section>メニュー</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -8551,6 +8958,21 @@ CALLBACKを指定して、タブバーを作成します。CALLBACKは、各タ�
 </chapter>
 
 <chapter>
+<title>current-kbd-layout</title>
+<type>Function</type>
+<arguments>current-kbd-layout</arguments>
+<package>editor</package>
+<description>
+今のキーボードレイアウトを (ハンドル . 名前) で返します。名前が分からなければ、名前は
+nil です。
+</description>
+<seealso>list-kbd-layout</seealso>
+<seealso>select-kbd-layout</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>current-line-number</title>
 <type>Function</type>
 <arguments>current-line-number</arguments>
@@ -8575,6 +8997,19 @@ CALLBACKを指定して、タブバーを作成します。CALLBACKは、各タ�
 <seealso></seealso>
 <link></link>
 <section>メニュー</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>current-selection-keymap</title>
+<type>Function</type>
+<arguments>current-selection-keymap</arguments>
+<package>editor</package>
+<description>
+セレクションがあれば、そのときに使うキーマップ (*selection-keymap* の値) を返します。
+セレクションがないか、キーマップでなければ nil を返します。
+</description>
+<section>キーマップ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -8736,6 +9171,20 @@ DDE EXECUTE を実行します。引数 CHAN は DDE チャンネル、DATA は�
 </chapter>
 
 <chapter>
+<title>dde-handle-p</title>
+<type>Function</type>
+<arguments>dde-handle-p OBJECT</arguments>
+<package>editor</package>
+<description>
+OBJECT が DDE の会話のハンドル (dde-initiate の戻り値) なら t、それ以外なら nil を
+返します。
+</description>
+<seealso>dde-initiate</seealso>
+<section>データ型</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>dde-initiate</title>
 <type>Function</type>
 <arguments>dde-initiate SERVICE TOPIC</arguments>
@@ -8805,6 +9254,20 @@ DDE REQUEST を実行します。
 <seealso>dde-execute</seealso>
 <seealso>dde-poke</seealso>
 <seealso>dde-terminate</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>dde-server-running-p</title>
+<type>Function</type>
+<arguments>dde-server-running-p</arguments>
+<package>editor</package>
+<description>
+DDE サーバーを登録しているか (start-dde-server を実行したあとか) を返します。
+</description>
+<seealso>start-dde-server</seealso>
+<seealso>stop-dde-server</seealso>
 <section>システム</section>
 <file>builtin.l</file>
 </chapter>
@@ -8936,6 +9399,29 @@ Emacs Lispではそもそも動的にしか bind できないので存在しま�
 </chapter>
 
 <chapter>
+<title>decode-float</title>
+<type>Function</type>
+<arguments>decode-float FLOAT</arguments>
+<package>lisp</package>
+<description>
+浮動小数点数 FLOAT を分解して、次の 3 つの値を多値で返します。
+
+  1. 仮数部 (0.5 以上 1 未満の浮動小数点数。FLOAT が 0 なら 0)
+  2. 指数部 (整数)
+  3. 符号 (1.0 または -1.0)
+
+使用例：
+  (decode-float 8.0)
+  =&gt; 0.5
+  =&gt; 4
+  =&gt; 1.0
+</description>
+<seealso>scale-float</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>decode-mime-header</title>
 <type>Function</type>
 <arguments>decode-mime-header</arguments>
@@ -9005,6 +9491,39 @@ encode-universal-timeを使用します。
 </description>
 <seealso>set-default-directory</seealso>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>default-fold-width</title>
+<type>Function</type>
+<arguments>default-fold-width</arguments>
+<package>editor</package>
+<description>
+折り返しの方法の既定値を返します。
+
+  nil   折り返しません。
+  t     ウィンドウの幅で折り返します。
+  整数  指定した桁数で折り返します。
+</description>
+<seealso>set-default-fold-width</seealso>
+<seealso>buffer-fold-width</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>default-line-number-mode</title>
+<type>Function</type>
+<arguments>default-line-number-mode</arguments>
+<package>editor</package>
+<description>
+行番号の数え方の既定値を返します。表示行 (折り返した行も 1 行と数える) なら t、
+論理行 (改行で数える) なら nil です。
+</description>
+<seealso>set-default-line-number-mode</seealso>
+<seealso>buffer-line-number-mode</seealso>
+<section>バッファ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -10550,6 +11069,22 @@ do*式の一般形は、
 </chapter>
 
 <chapter>
+<title>do-auto-save</title>
+<type>Function</type>
+<arguments>do-auto-save &amp;optional NOT-ALL</arguments>
+<package>editor</package>
+<description>
+最後に自動セーブしてから変更された、ファイル名のあるバッファを、自動セーブファイルに
+保存します。t を返します。
+
+  NOT-ALL : non-nil なら、*auto-save* が nil のバッファを保存しません。
+</description>
+<seealso>delete-auto-save-file</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>do-completion</title>
 <type>Function</type>
 <arguments>do-completion FROM TO TYPE &amp;optional COMPL WORD LAST-CHAR (POPUP-P *POPUP-COMPLETION-LIST-DEFAULT*)</arguments>
@@ -10809,6 +11344,24 @@ OBJECT が double-float なら t 、それ以外なら nil を返します。
 </chapter>
 
 <chapter>
+<title>drag-region</title>
+<type>Function</type>
+<arguments>drag-region FROM TO</arguments>
+<package>editor</package>
+<description>
+FROM と TO の間のテキストを、マウスでドラッグ アンド ドロップする処理を始めます。ドロ
+ップされるまで戻りません。
+
+コピーとしてドロップされれば :copy、移動としてドロップされれば :move を返します。
+やめれば nil を返します。2 つ目の値は、xyzzy の中にドロップされたならそのウィンドウ、
+ほかならば nil です。移動のときに元のテキストを消すのは、呼び出し側の役目です。
+</description>
+<seealso>copy-region-to-clipboard</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>drive-dialog</title>
 <type>Function</type>
 <arguments>drive-dialog &amp;optional DRIVE</arguments>
@@ -10865,6 +11418,19 @@ make-echo-streamで作られたECHO-STREAMの入力元のストリームを返�
 <package>lisp</package>
 <description>
 make-echo-streamで作られたECHO-STREAMの出力先のストリームを返します。
+</description>
+<seealso>make-echo-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>echo-stream-p</title>
+<type>Function</type>
+<arguments>echo-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM がエコーストリームなら t、それ以外なら nil を返します。
 </description>
 <seealso>make-echo-stream</seealso>
 <section>入出力</section>
@@ -11008,6 +11574,20 @@ INDEXは0を基底とします。なければnilを返します。
 </chapter>
 
 <chapter>
+<title>enable-global-ime</title>
+<type>Function</type>
+<arguments>enable-global-ime ENABLE</arguments>
+<package>editor</package>
+<description>
+ENABLE が non-nil なら Global IME を使い、nil なら使わないようにします。t を返します。
+使えなければエラーになります。
+</description>
+<seealso>toggle-ime</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>enable-post-buffer-modified-hook</title>
 <type>Function</type>
 <arguments>enable-post-buffer-modified-hook ENABLE &amp;optional BUFFER</arguments>
@@ -11109,6 +11689,21 @@ post-buffer-modified-hookを有効・無効にします。
 <seealso>beginning-of-line</seealso>
 <section>ポジション</section>
 <file>cmds.l</file>
+</chapter>
+
+<chapter>
+<title>end-wait-cursor</title>
+<type>Function</type>
+<arguments>end-wait-cursor</arguments>
+<package>editor</package>
+<description>
+begin-wait-cursor で砂時計にしたマウスカーソルを、元に戻します。begin-wait-cursor を
+重ねて呼んだときは、同じ回数だけ呼ぶと戻ります。元に戻ったら t、まだ待機中なら nil を
+返します。
+</description>
+<seealso>begin-wait-cursor</seealso>
+<section>その他</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -11510,6 +12105,23 @@ FORM を評価します。
 </chapter>
 
 <chapter>
+<title>evalhook</title>
+<type>Function</type>
+<arguments>evalhook FORM EVALHOOKFN APPLYHOOKFN &amp;optional ENV</arguments>
+<package>lisp</package>
+<description>
+*evalhook* を EVALHOOKFN に、*applyhook* を APPLYHOOKFN に束縛して FORM を評価
+します。FORM 自身の評価には EVALHOOKFN を使わず、その中の式の評価から使います。
+
+  ENV : FORM を評価するレキシカルな環境です。省略すると空の環境で評価します。
+</description>
+<seealso>applyhook</seealso>
+<seealso>eval</seealso>
+<section>評価</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>evenp</title>
 <type>Function</type>
 <arguments>evenp INTEGER</arguments>
@@ -11580,6 +12192,21 @@ call-processとは違って標準出力をバッファに出力します。出�
 <seealso>shell-execute</seealso>
 <section>プロセス</section>
 <file>process.l</file>
+</chapter>
+
+<chapter>
+<title>exit-recursive-edit</title>
+<type>Function</type>
+<arguments>exit-recursive-edit &amp;optional VALUE</arguments>
+<package>editor</package>
+<description>
+いちばん内側の再帰編集 (ミニバッファの入力や main-loop) を終えて、VALUE を呼び出し元
+に返します。
+</description>
+<seealso>quit-recursive-edit</seealso>
+<seealso>main-loop</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -11694,6 +12321,13 @@ FILES        : 展開するファイルを指定します。指定しない場�
 使用例：
   ;;; d:/foo.lzh を c:/tmp に展開します。
   (extract-archive "d:/foo.lzh" "c:/tmp")
+
+展開するファイルの名前 (FILES を指定しなければ書庫の中のすべての名前) に、
+展開先のディレクトリの外を指すもの (../ を含むもの、/ や \ で始まる絶対パス、
+ドライブ名やコロンを含むもの) があれば、何も展開せずにエラーにします。
+書庫 DLL によってはこれを防がないので、展開する前に xyzzy が確かめます。
+そのような書庫からでも、FILES に安全な名前だけを指定すれば展開できます。
+書庫の一覧を取得できないときは確かめません。
 </description>
 <seealso>create-archive</seealso>
 <seealso>delete-file-in-archive</seealso>
@@ -11881,6 +12515,21 @@ PATHNAMEが存在すればt、そうでなければnilを返します。
 </chapter>
 
 <chapter>
+<title>file-locked-p</title>
+<type>Function</type>
+<arguments>file-locked-p &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER が編集中のファイルに排他制御のロックを掛けていれば t、掛けていなければ
+nil を返します。
+</description>
+<seealso>lock-file</seealso>
+<seealso>unlock-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>file-name-dialog</title>
 <type>Function</type>
 <arguments>file-name-dialog &amp;key :char-encoding :eol-code :filter :filter-index :title :default :extension :save :multiple :must-exist :explorer :hide-read-only :initial-directory</arguments>
@@ -12042,6 +12691,20 @@ PATHNAMEが読み取り可能ならt、そうでなければnilを返します�
 </description>
 <seealso>file-writable-p</seealso>
 <seealso>file-exist-p</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>file-system-supports-long-file-name-p</title>
+<type>Function</type>
+<arguments>file-system-supports-long-file-name-p PATHNAME</arguments>
+<package>editor</package>
+<description>
+PATHNAME があるドライブ (またはネットワークの共有) で、12 文字より長いファイル名を
+使えるなら t、使えないか調べられなければ nil を返します。
+</description>
+<seealso>get-disk-usage</seealso>
 <section>ファイルシステム</section>
 <file>builtin.l</file>
 </chapter>
@@ -13340,6 +14003,19 @@ nilを返します。
 </chapter>
 
 <chapter>
+<title>finish-output</title>
+<type>Function</type>
+<arguments>finish-output &amp;optional OUTPUT-STREAM</arguments>
+<package>lisp</package>
+<description>
+出力ストリーム OUTPUT-STREAM のバッファにたまっている内容を書き出して、nil を返し
+ます。OUTPUT-STREAM を省略すると *standard-output* が対象です。
+</description>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>first-error</title>
 <type>Function</type>
 <arguments>first-error &amp;optional ARG WRAP</arguments>
@@ -13390,6 +14066,21 @@ carの別名です。
 </chapter>
 
 <chapter>
+<title>fix-selection-point</title>
+<type>Function</type>
+<arguments>fix-selection-point</arguments>
+<package>editor</package>
+<description>
+セレクションのポイントの側の端を、今のポイントの位置にして、t を返します。
+セレクションがなければ、何もせずに nil を返します。
+</description>
+<seealso>start-selection</seealso>
+<seealso>selection-point</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>flet</title>
 <type>Special Form</type>
 <arguments>flet ({(NAME LAMBDA-LIST {declaration}* [doc-string] {FORM}*)}*) {FORM}*</arguments>
@@ -13432,6 +14123,67 @@ carの別名です。
   (type-of var)                 =&gt; single-float
 </description>
 <seealso>rationalize</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>float-digits</title>
+<type>Function</type>
+<arguments>float-digits FLOAT</arguments>
+<package>lisp</package>
+<description>
+浮動小数点数 FLOAT の型の、仮数部の桁数 (2 進数) を返します。single-float なら 24、
+double-float なら 53 です。
+</description>
+<seealso>float-precision</seealso>
+<seealso>float-radix</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>float-precision</title>
+<type>Function</type>
+<arguments>float-precision FLOAT</arguments>
+<package>lisp</package>
+<description>
+浮動小数点数 FLOAT の有効な桁数 (2 進数) を返します。FLOAT が 0 なら 0、それ以外
+なら float-digits と同じ値です。
+</description>
+<seealso>float-digits</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>float-radix</title>
+<type>Function</type>
+<arguments>float-radix FLOAT</arguments>
+<package>lisp</package>
+<description>
+浮動小数点数 FLOAT の内部表現の基数を返します。常に 2 です。
+</description>
+<seealso>float-digits</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>float-sign</title>
+<type>Function</type>
+<arguments>float-sign FLOAT1 &amp;optional FLOAT2</arguments>
+<package>lisp</package>
+<description>
+絶対値が FLOAT2 と同じで、符号が FLOAT1 と同じ浮動小数点数を返します。FLOAT2 を
+省略すると、1.0 または -1.0 を返します。
+
+使用例：
+  (float-sign -3.0 5.0)
+  =&gt; -5.0
+</description>
+<seealso>abs</seealso>
+<seealso>signum</seealso>
 <section>数値</section>
 <file>builtin.l</file>
 </chapter>
@@ -13775,6 +14527,51 @@ DIVISORを省略した場合にはNUMBERを越えない最大の整数になり�
 </chapter>
 
 <chapter>
+<title>forward-column</title>
+<type>Function</type>
+<arguments>forward-column CURRENT-COLUMN NCOLUMNS &amp;optional EXCEED-P</arguments>
+<package>editor</package>
+<description>
+ポイントの桁を CURRENT-COLUMN とみなして、同じ行の NCOLUMNS 桁までポイントを前に
+進めます。行の終わりを越えては進みません。進んだあとの桁を返します。
+
+  EXCEED-P : タブや全角文字の途中が NCOLUMNS 桁になるときに、non-nil ならその文字の
+             後ろまで進み、nil ならその文字の前で止まります。
+</description>
+<seealso>goto-column</seealso>
+<seealso>current-column</seealso>
+<section>ポジション</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>forward-identifier</title>
+<type>Function</type>
+<arguments>forward-identifier BEGIN END IGNORE-CASE</arguments>
+<package>editor</package>
+<description>
+ポイントから前方に、対応する識別子 BEGIN を探して、その先頭にポイントを移動します。
+コメントや文字列の中は探しません。見つかれば t、なければポイントを動かさずに nil を
+返します。
+
+  BEGIN       : 探す識別子です。
+  END         : BEGIN と対になる識別子です。途中で END が現れると、その分だけ余分に
+                BEGIN を探します (入れ子を数えます)。nil なら入れ子を数えません。
+  IGNORE-CASE : non-nil なら、大文字と小文字を区別しません。
+
+ポイントの位置にある識別子も数えます。END の先頭ではなく、END の後ろから始めてください。
+
+使用例：
+  ; begin の中から、対応する end に移動する
+  (forward-identifier "end" "begin" t)
+</description>
+<seealso>backward-identifier</seealso>
+<seealso>forward-sexp</seealso>
+<section>シンタックス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>forward-line</title>
 <type>Function</type>
 <arguments>forward-line &amp;optional (N 1)</arguments>
@@ -13993,6 +14790,34 @@ OBJECTが関数ならt、それ以外ならnilを返します。
 </chapter>
 
 <chapter>
+<title>general-input-stream-p</title>
+<type>Function</type>
+<arguments>general-input-stream-p STREAM</arguments>
+<package>editor</package>
+<description>
+STREAM が make-general-input-stream で作ったストリームなら t、それ以外なら nil を
+返します。
+</description>
+<seealso>make-general-input-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>general-output-stream-p</title>
+<type>Function</type>
+<arguments>general-output-stream-p STREAM</arguments>
+<package>editor</package>
+<description>
+STREAM が make-general-output-stream で作ったストリームなら t、それ以外なら nil を
+返します。
+</description>
+<seealso>make-general-output-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>get-buffer-alternate-file-name</title>
 <type>Function</type>
 <arguments>get-buffer-alternate-file-name &amp;optional BUFFER</arguments>
@@ -14032,6 +14857,25 @@ get-buffer-createを用いて実装されています。
 <seealso>バッファの内部構造</seealso>
 <section>バッファ</section>
 <file>buffer.l</file>
+</chapter>
+
+<chapter>
+<title>get-buffer-display-file-name</title>
+<type>Function</type>
+<arguments>get-buffer-display-file-name &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+set-buffer-display-file-name で設定した、ファイル名の代わりに表示する名前を
+返します。設定していないときと、設定したあとでファイル名が変わったときは
+nil を返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>set-buffer-display-file-name</seealso>
+<link></link>
+<section>バッファ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -14321,6 +15165,20 @@ get-buffer-createを用いて実装されています。
 </chapter>
 
 <chapter>
+<title>get-output-stream-string</title>
+<type>Function</type>
+<arguments>get-output-stream-string STREAM</arguments>
+<package>lisp</package>
+<description>
+make-string-output-stream で作った STREAM に、前回この関数を呼んでから (初めてなら
+作ってから) 出力した内容を文字列で返します。STREAM は空の状態に戻ります。
+</description>
+<seealso>make-string-output-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>get-properties</title>
 <type>Function</type>
 <arguments>get-properties PLACE INDICATOR-LIST</arguments>
@@ -14338,6 +15196,19 @@ get-buffer-createを用いて実装されています。
 </description>
 <seealso>getf</seealso>
 <section>シンボル</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>get-recent-keys</title>
+<type>Function</type>
+<arguments>get-recent-keys</arguments>
+<package>editor</package>
+<description>
+最近入力されたキーの並びを、最大 128 文字の文字列で返します。
+</description>
+<seealso>read-char</seealso>
+<section>キーマップ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -14408,6 +15279,26 @@ PATHNAMEの8.3形式でのパスを返します。
 </chapter>
 
 <chapter>
+<title>get-syntax-option</title>
+<type>Function</type>
+<arguments>get-syntax-option SYNTAX-TABLE</arguments>
+<package>editor</package>
+<description>
+シンタックステーブル SYNTAX-TABLE のオプションを、次の値の和で返します。
+
+  *syntax-option-c-preprocessor*       C のプリプロセッサの行がある
+  *syntax-option-indent-c++*           C++ のインデント
+  *syntax-option-indent-java*          Java のインデント
+  *syntax-option-indent-csharp*        C# のインデント
+  *syntax-option-column-comment-char*  桁の位置で決まるコメント文字がある
+  *syntax-option-indent-c++/cli*       C++/CLI のインデント
+</description>
+<seealso>set-syntax-option</seealso>
+<section>シンタックス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>get-system-directory</title>
 <type>Function</type>
 <arguments>get-system-directory</arguments>
@@ -14441,6 +15332,25 @@ Windowsシステムフォルダまでのパスを返す。
 <seealso>format-date-string</seealso>
 <seealso>file-write-time</seealso>
 <section>日付・時間</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>get-window-flags</title>
+<type>Function</type>
+<arguments>get-window-flags</arguments>
+<package>editor</package>
+<description>
+set-window-flags で設定した、画面の表示の既定のフラグを整数で返します。各ビットの
+意味は set-window-flags を参照してください。
+
+使用例：
+  ; 行番号を表示する設定なら t
+  (logtest (get-window-flags) *window-flag-line-number*)
+</description>
+<seealso>set-window-flags</seealso>
+<seealso>set-local-window-flags</seealso>
+<section>ウィンドウ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -15044,6 +15954,37 @@ narrow-to-regionした領域を非表示にするか薄く表示するかを制�
 </chapter>
 
 <chapter>
+<title>hjump-columns</title>
+<type>Function</type>
+<arguments>hjump-columns &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+カーソルがウィンドウの左右の端を越えたときに、横にスクロールする桁数を返します。
+
+  BUFFER : バッファを指定すると、そのバッファに設定された桁数を返します。バッファに
+           設定されていないとき、または省略したときは、共通の桁数を返します。
+
+2 つ目の値は、バッファに設定された桁数なら t、共通の桁数なら nil です。
+</description>
+<seealso>set-hjump-columns</seealso>
+<section>ウィンドウ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>identity</title>
+<type>Function</type>
+<arguments>identity OBJECT</arguments>
+<package>lisp</package>
+<description>
+OBJECT をそのまま返します。関数を引数に取る関数に、何もしない関数として渡すときに
+使います。
+</description>
+<section>関数</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>if</title>
 <type>Special Form</type>
 <arguments>if TEST THEN [ELSE]</arguments>
@@ -15267,6 +16208,22 @@ mode-specific-indent-commandで一行ずつインデントします。
 </chapter>
 
 <chapter>
+<title>input-stream-p</title>
+<type>Function</type>
+<arguments>input-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+ストリーム STREAM が入力に使えるなら t、使えないなら nil を返します。シノニム
+ストリームなら、参照先のストリームを調べます。STREAM がストリームでなければ
+エラーになります。
+</description>
+<seealso>output-stream-p</seealso>
+<seealso>streamp</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>insert-buffer-substring</title>
 <type>Function</type>
 <arguments>insert-buffer-substring BUFFER &amp;optional FROM TO</arguments>
@@ -15337,6 +16294,8 @@ mode-specific-indent-commandで一行ずつインデントします。
 <package>editor</package>
 <description>
 指定されたファイルをカーソルの位置に読み込みます。[C-x i]
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。
 </description>
 <seealso>insert-file-contents</seealso>
 <seealso>insert-buffer</seealso>
@@ -15608,6 +16567,21 @@ cmds.lのrepeat-complex-commandの定義などを参照。
 
 
 <chapter>
+<title>interactive-stream-p</title>
+<type>Function</type>
+<arguments>interactive-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が対話的なストリームなら t、それ以外なら nil を返します。キーボードの
+ストリームと、コンソールにつながっているファイルストリームが対象です。
+閉じたストリームなら nil を返します。
+</description>
+<seealso>keyboard-stream-p</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>intern</title>
 <type>Function</type>
 <arguments>intern STRING &amp;optional PACKAGE</arguments>
@@ -15635,6 +16609,74 @@ internされます。make-symbolも文字列からシンボルを作り出しま
 <seealso>make-symbol</seealso>
 <seealso>パッケージ</seealso>
 <section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>iso-char-charset</title>
+<type>Function</type>
+<arguments>iso-char-charset CHAR &amp;optional VENDER-DEPEND-CODE-MAPPING</arguments>
+<package>editor</package>
+<description>
+文字 CHAR が属する文字集合を表すキーワードを返します。iso-char-code の 2 つ目の値と
+同じです。
+</description>
+<seealso>iso-char-code</seealso>
+<seealso>iso-code-char</seealso>
+<section>文字</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>iso-char-code</title>
+<type>Function</type>
+<arguments>iso-char-code CHAR &amp;optional VENDER-DEPEND-CODE-MAPPING</arguments>
+<package>editor</package>
+<description>
+文字 CHAR の、文字集合の中でのコードと、文字集合を表すキーワードを多値で返します。
+どの文字集合にもなければ、どちらも nil です。
+
+  VENDER-DEPEND-CODE-MAPPING : 機種依存文字の扱いを、:ibmext、:necext、:osfjvc の
+                               どれかで指定します。省略すると変換しません。
+
+文字集合は次のどれかです。2 バイトの文字集合のコードは、1 バイト目を 256 倍して
+2 バイト目を足した値です。
+  :us-ascii :jisx0201-kana :iso8859-1 :iso8859-2 :iso8859-3 :iso8859-4 :iso8859-5
+  :iso8859-7 :iso8859-9 :iso8859-10 :iso8859-13 :jisx0208 :jisx0212 :gb2312
+  :ksc5601 :big5
+
+使用例：
+  (iso-char-code #\あ)
+  =&gt; 9250
+  =&gt; :jisx0208
+</description>
+<seealso>iso-code-char</seealso>
+<seealso>iso-char-charset</seealso>
+<seealso>char-code</seealso>
+<section>文字</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>iso-code-char</title>
+<type>Function</type>
+<arguments>iso-code-char CODE CHARSET &amp;optional VENDER-DEPEND-CODE-MAPPING</arguments>
+<package>editor</package>
+<description>
+文字集合 CHARSET の中のコード CODE の文字を返します。なければ nil を返します。
+CHARSET には、iso-char-code が返すもののほかに、:big5-1、:big5-2、:cns11643-1、
+:cns11643-2 も指定できます。
+
+  VENDER-DEPEND-CODE-MAPPING : iso-char-code と同じです。
+
+使用例：
+  (iso-code-char #x2422 :jisx0208)
+  =&gt; #\あ
+</description>
+<seealso>iso-char-code</seealso>
+<seealso>iso-char-charset</seealso>
+<seealso>code-char</seealso>
+<section>文字</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -15703,6 +16745,20 @@ internされます。make-symbolも文字列からシンボルを作り出しま
 </chapter>
 
 <chapter>
+<title>kbd-macro-saving-p</title>
+<type>Function</type>
+<arguments>kbd-macro-saving-p</arguments>
+<package>editor</package>
+<description>
+キーボードマクロを記録中なら t、そうでなければ nil を返します。
+</description>
+<seealso>start-save-kbd-macro</seealso>
+<seealso>stop-save-kbd-macro</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>kept-undo-information</title>
 <type>BufferLocal</type>
 <arguments></arguments>
@@ -15726,6 +16782,19 @@ undo 可能回数を指定する変数です。
 <seealso>setup-temp-buffer</seealso>
 <section>バッファ</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>keyboard-stream-p</title>
+<type>Function</type>
+<arguments>keyboard-stream-p STREAM</arguments>
+<package>editor</package>
+<description>
+STREAM がキーボードから入力するストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>*keyboard*</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -15952,7 +17021,8 @@ killした内容は*kill-ring*ともクリップボードとも違う領域に�
 </description>
 <seealso>copy-rectangle-selection</seealso>
 <seealso>kill-rectangle</seealso>
-<seealso>operate-on-rectangle-selection</seealso><link></link>
+<seealso>operate-on-rectangle-selection</seealso>
+<link></link>
 <section>リージョン</section>
 <file>select.l</file>
 </chapter>
@@ -16114,6 +17184,27 @@ kill-regionした文字列は、*kill-ring*の先頭に追加されます。*kil
 </chapter>
 
 <chapter>
+<title>labels</title>
+<type>Special Form</type>
+<arguments>labels ({(NAME LAMBDA-LIST {declaration}* [doc-string] {FORM}*)}*) {FORM}*</arguments>
+<package>lisp</package>
+<description>
+局所的な関数を定義して FORM を順に評価し、最後の FORM の値を返します。
+flet と違って、定義した関数の本体の中から、自分自身や同じ labels で定義した
+ほかの関数を呼び出せます。
+
+使用例：
+  (labels ((fact (n) (if (&lt;= n 1) 1 (* n (fact (1- n))))))
+    (fact 5))
+  =&gt; 120
+</description>
+<seealso>flet</seealso>
+<seealso>macrolet</seealso>
+<section>関数</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>lambda</title>
 <type>Misc</type>
 <arguments>lambda LAMBDA-LIST [[{DECLARATION}* | DOCUMENTATION]] {FORM}*</arguments>
@@ -16221,6 +17312,20 @@ kill-regionした文字列は、*kill-ring*の先頭に追加されます。*kil
 <file>builtin.l</file>
 </chapter>
 
+
+<chapter>
+<title>last-modified-point</title>
+<type>Function</type>
+<arguments>last-modified-point &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER を最後に変更した位置を返します。変更していなければ nil を返します。
+</description>
+<seealso>goto-last-modified-line</seealso>
+<seealso>buffer-modified-p</seealso>
+<section>ポジション</section>
+<file>builtin.l</file>
+</chapter>
 
 <chapter>
 <title>lcm</title>
@@ -16338,6 +17443,97 @@ xyzzy内に存在するパッケージ一覧をリストで返します。
 <seealso>si:list-builtin-packages</seealso>
 <seealso>パッケージ</seealso>
 <section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>list-kbd-layout</title>
+<type>Function</type>
+<arguments>list-kbd-layout</arguments>
+<package>editor</package>
+<description>
+使えるキーボードレイアウト (入力ロケール) を、(ハンドル . 名前) のリストで返します。
+ハンドルは整数、名前は文字列です。
+</description>
+<seealso>select-kbd-layout</seealso>
+<seealso>current-kbd-layout</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>list-registry-key</title>
+<type>Function</type>
+<arguments>list-registry-key SECTION &amp;optional ROOT</arguments>
+<package>editor</package>
+<description>
+レジストリのキー SECTION のすぐ下にあるキーの名前を、文字列のリストで返します。
+キーを開けなければ nil を返します。
+
+  ROOT : SECTION の起点を指定します。省略すると、xyzzy のキーの下です。
+         :classes-root   HKEY_CLASSES_ROOT
+         :current-user   HKEY_CURRENT_USER
+         :local-machine  HKEY_LOCAL_MACHINE
+         :users          HKEY_USERS
+</description>
+<seealso>read-registry</seealso>
+<seealso>write-registry</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:address-of</title>
+<type>Function</type>
+<arguments>address-of OBJECT</arguments>
+<package>system</package>
+<description>
+Lisp のオブジェクト OBJECT 自身のアドレスを整数で返します。チャンクの領域の
+アドレスは si:chunk-data で得ます。
+</description>
+<seealso>si:chunk-data</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:fill-chunk</title>
+<type>Function</type>
+<arguments>fill-chunk CHUNK BYTE &amp;optional OFFSET SIZE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の領域を BYTE で埋めて、t を返します。
+
+  BYTE   : 埋める値 (整数) です。下位 8 ビットを使います。
+  OFFSET : 埋め始める位置 (バイト数) です。省略すると先頭からです。
+  SIZE   : 埋める長さ (バイト数) です。省略すると最後までです。
+</description>
+<seealso>si:clear-chunk</seealso>
+<seealso>si:copy-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:inflate-stream</title>
+<type>Function</type>
+<arguments>inflate-stream INPUT-STRING-OR-STREAM &amp;optional OUTPUT-STREAM MAX-LENGTH</arguments>
+<package>system</package>
+<description>
+gzip 形式のデータを展開します。
+
+  INPUT-STRING-OR-STREAM : 入力の文字列または入力ストリームです。バイト列として
+                           読むので、ファイルなら :encoding :binary で開きます。
+  OUTPUT-STREAM          : 出力ストリームです。省略すると、結果を文字列 (1 文字が
+                           1 バイト) で返します。
+
+  MAX-LENGTH             : 展開後の最大のバイト数です。超えるとエラーになります。
+                           省略するかnilなら無制限です。
+
+データが壊れていればエラーになります。
+</description>
+<seealso>si:base64-decode</seealso>
+<section>その他</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -16545,6 +17741,43 @@ OBJECTがconsか空リスト()ならt、それ以外ならnilを返します。
 </chapter>
 
 <chapter>
+<title>load</title>
+<type>Function</type>
+<arguments>load FILENAME &amp;key :verbose :print :if-does-not-exist</arguments>
+<package>lisp</package>
+<description>
+FILENAME のファイルから Lisp の式を順に読み込んで評価します。
+
+  FILENAME           : 読み込むファイルです。
+  :verbose           : non-nil なら、読み込むファイル名をメッセージに表示します。
+                       省略すると *load-verbose* に従います。
+  :print             : non-nil なら、評価した結果を表示します。省略すると
+                       *load-print* に従います。
+  :if-does-not-exist : nil なら、ファイルがないときに nil を返します。省略すると
+                       エラーになります。
+
+*load-path* からファイルを探したり、.lc を優先して読み込んだりはしません。そうする
+ときは load-library を使います。
+
+ファイルの文字コードは、次のように決めます。
+
+  1. 1 行目に -*- Encoding: utf-8 -*- のような指定があれば、それに従います
+     (UTF-8 以外の指定は Shift_JIS として読みます)。BOM があれば UTF-8 です。
+  2. 指定がなければ、ファイル全体が UTF-8 として正しく、かなや漢字を含むときだけ
+     UTF-8 として読みます。
+  3. それ以外は Shift_JIS として読みます。.lc も、いつも Shift_JIS です。
+
+補足：
+  UTF-8 のファイルは xyzzy 0.2.2.300 から読み込めます。
+</description>
+<seealso>load-library</seealso>
+<seealso>load-file</seealso>
+<seealso>require</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>load-keyword-file</title>
 <type>Function</type>
 <arguments>load-keyword-file NAME &amp;optional ICASE TABLE CONDITION</arguments>
@@ -16718,6 +17951,45 @@ BASE を底とする NUMBER の対数を返します。
 </chapter>
 
 <chapter>
+<title>logbitp</title>
+<type>Function</type>
+<arguments>logbitp INDEX INTEGER</arguments>
+<package>lisp</package>
+<description>
+INTEGER の INDEX 番目のビット (最下位が 0) が 1 なら t、0 なら nil を返します。
+
+使用例：
+  (logbitp 2 6)
+  =&gt; t
+</description>
+<seealso>logtest</seealso>
+<seealso>logcount</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>logcount</title>
+<type>Function</type>
+<arguments>logcount INTEGER</arguments>
+<package>lisp</package>
+<description>
+INTEGER が 0 以上なら 1 のビットの数を、負なら (2 の補数で表したときの) 0 の
+ビットの数を返します。
+
+使用例：
+  (logcount 13)
+  =&gt; 3
+  (logcount -13)
+  =&gt; 2
+</description>
+<seealso>logbitp</seealso>
+<seealso>integer-length</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>logior</title>
 <type>Function</type>
 <arguments>logior &amp;rest ARGS</arguments>
@@ -16736,6 +18008,21 @@ BASE を底とする NUMBER の対数を返します。
 <seealso>logorc2</seealso>
 <section>数値</section>
 <file>number.l</file>
+</chapter>
+
+<chapter>
+<title>logtest</title>
+<type>Function</type>
+<arguments>logtest INTEGER1 INTEGER2</arguments>
+<package>lisp</package>
+<description>
+INTEGER1 と INTEGER2 の両方で 1 になっているビットが 1 つでもあれば t、なければ
+nil を返します。
+</description>
+<seealso>logand</seealso>
+<seealso>logbitp</seealso>
+<section>数値</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -16863,6 +18150,24 @@ looking-atを使用します。
 </description>
 <seealso></seealso>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>lookup-symbol</title>
+<type>Function</type>
+<arguments>lookup-symbol FROM TO &amp;optional PACKAGE</arguments>
+<package>editor</package>
+<description>
+バッファの FROM と TO の間の文字列を名前とするシンボルを、PACKAGE (省略すると
+*package*) から探します。新しいシンボルは作りません。次の 3 つの値を多値で返します。
+
+  1. 見つかったシンボル。なければ nil
+  2. 見つかれば t、なければ nil
+  3. 文字列がシンボルの名前になりうるなら t、数値などの別のものなら nil
+</description>
+<seealso>find-symbol</seealso>
+<section>シンボル</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -17123,6 +18428,23 @@ defmacroの局所版です。
 </chapter>
 
 <chapter>
+<title>main-loop</title>
+<type>Function</type>
+<arguments>main-loop</arguments>
+<package>editor</package>
+<description>
+キー入力を待ってコマンドを実行する処理を、入れ子にして始めます (再帰編集)。
+exit-recursive-edit か quit-recursive-edit で終わり、exit-recursive-edit に渡された
+値を返します。
+</description>
+<seealso>exit-recursive-edit</seealso>
+<seealso>quit-recursive-edit</seealso>
+<seealso>do-events</seealso>
+<section>制御構造</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-array</title>
 <type>Function</type>
 <arguments>make-array DIMENSIONS &amp;rest REST &amp;key (:element-type t) (:initial-element () ies-p) (:initial-contents () ics-p) :fill-pointer :adjustable :displaced-to (:displaced-index-offset 0)</arguments>
@@ -17183,6 +18505,26 @@ DIMENSIONS で示される大きさ・次元の配列をつくり、それを値
 </chapter>
 
 <chapter>
+<title>make-auto-detect-encoding</title>
+<type>Function</type>
+<arguments>make-auto-detect-encoding NAME DISPLAY-NAME</arguments>
+<package>editor</package>
+<description>
+文字コードを自動で判定することを表すエンコーディングを作って返します。
+
+  NAME         : エンコーディングの名前です。
+  DISPLAY-NAME : 画面に表示する名前です。
+
+エンコーディングを作る関数 (make-...-encoding) は、どれも同じ内容のものがすでにあれば
+それを返します。標準のエンコーディングは encoding.l で定義しています。
+</description>
+<seealso>char-encoding-type</seealso>
+<seealso>detect-char-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-backup-files</title>
 <type>BufferLocal</type>
 <arguments></arguments>
@@ -17236,6 +18578,20 @@ DIMENSIONS で示される大きさ・次元の配列をつくり、それを値
 </chapter>
 
 <chapter>
+<title>buffer-bar</title>
+<type>Function</type>
+<arguments>buffer-bar</arguments>
+<package>editor</package>
+<description>
+create-buffer-bar と同じです。メニューの「表示」でバッファバーを表示するときに呼ばれ
+ます。
+</description>
+<seealso>create-buffer-bar</seealso>
+<section>メニュー</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>file-precious-flag</title>
 <type>BufferLocal</type>
 <arguments></arguments>
@@ -17260,6 +18616,34 @@ DIMENSIONS で示される大きさ・次元の配列をつくり、それを値
 <seealso>backup-by-copying</seealso>
 <section>バッファ</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>make-big5-encoding</title>
+<type>Function</type>
+<arguments>make-big5-encoding NAME DISPLAY-NAME</arguments>
+<package>editor</package>
+<description>
+Big5 (繁体字中国語) のエンコーディングを作って返します。NAME と DISPLAY-NAME は
+make-auto-detect-encoding と同じです。
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-binary-encoding</title>
+<type>Function</type>
+<arguments>make-binary-encoding NAME DISPLAY-NAME</arguments>
+<package>editor</package>
+<description>
+1 バイトを 1 文字として、変換せずに扱うエンコーディングを作って返します。NAME と
+DISPLAY-NAME は make-auto-detect-encoding と同じです。
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -17387,6 +18771,50 @@ OUTPUT-STREAM にエコーされます。
 </chapter>
 
 <chapter>
+<title>make-general-input-stream</title>
+<type>Function</type>
+<arguments>make-general-input-stream INPUT-FN &amp;optional CLOSE-FN LISTEN-FN</arguments>
+<package>editor</package>
+<description>
+Lisp の関数から入力を得るストリームを作って返します。
+
+  INPUT-FN  : 入力が必要になると、引数なしで呼ばれます。文字か文字列を返します。nil か
+              空の文字列を返すと、入力の終わりになります。
+  CLOSE-FN  : ストリームを閉じるときに、close の :abort の値を引数にして呼ばれます。
+  LISTEN-FN : listen で調べるときに、引数なしで呼ばれます。すぐに読める入力があれば
+              non-nil を返します。省略すると、INPUT-FN から受け取った文字列が残って
+              いるときだけ、読めるとみなします。
+
+使用例：
+  (let ((l '("foo" "bar")))
+    (read-line (make-general-input-stream #'(lambda () (pop l)))))
+  =&gt; "foobar"
+</description>
+<seealso>make-general-output-stream</seealso>
+<seealso>general-input-stream-p</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-general-output-stream</title>
+<type>Function</type>
+<arguments>make-general-output-stream OUTPUT-FN &amp;optional CLOSE-FN FLUSH-FN</arguments>
+<package>editor</package>
+<description>
+出力した内容を Lisp の関数に渡すストリームを作って返します。
+
+  OUTPUT-FN : 出力のたびに、出力する文字列を引数にして呼ばれます。
+  CLOSE-FN  : ストリームを閉じるときに、close の :abort の値を引数にして呼ばれます。
+  FLUSH-FN  : finish-output などでバッファを書き出すときに、引数なしで呼ばれます。
+</description>
+<seealso>make-general-input-stream</seealso>
+<seealso>general-output-stream-p</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-hash-table</title>
 <type>Function</type>
 <arguments>make-hash-table &amp;key :test :size :rehash-size :rehash-threshold</arguments>
@@ -17460,6 +18888,60 @@ OUTPUT-STREAM にエコーされます。
 </chapter>
 
 <chapter>
+<title>make-iso2022-encoding</title>
+<type>Function</type>
+<arguments>make-iso2022-encoding NAME DISPLAY-NAME &amp;key :g0 :g1 :g2 :g3 :ascii-eol :ascii-control :7bits :locking-shift :short-form :no-escape :cjk :use-cns11643 :vender</arguments>
+<package>editor</package>
+<description>
+ISO-2022 に従うエンコーディング (ISO-2022-JP や EUC-JP など) を作って返します。NAME と
+DISPLAY-NAME は make-auto-detect-encoding と同じです。
+
+  :g0 :g1 :g2 :g3 : 最初に指示しておく文字集合を、:us-ascii や :jisx0208 などで指定し
+                    ます。リストなら、最初の要素を指示しておき、リストの文字集合だけを
+                    そこに指示できます。
+  :ascii-eol      : non-nil なら、行の終わりで ASCII に戻します。
+  :ascii-control  : non-nil なら、制御文字の前で ASCII に戻します。
+  :7bits          : non-nil なら、7 ビットで表します。
+  :locking-shift  : non-nil なら、ロッキングシフト (SO と SI) を使います。
+  :short-form     : non-nil なら、文字集合を指示するときに短い形のエスケープシーケンスを
+                    使います。
+  :no-escape      : non-nil なら、エスケープシーケンスを使いません (EUC など)。
+  :cjk            : 言語を、:jp、:jp2、:kr、:cn、:cn-gb、:cn-big5 のどれかで指定します。
+  :use-cns11643   : non-nil なら、Big5 の文字を CNS 11643 で表します。
+  :vender         : 機種依存文字の扱いを、:ibmext、:necext、:osfjvc のどれかで指定
+                    します。
+
+使用例：
+  (make-iso2022-encoding "euc-jp" "日本語(EUC-JP)"
+                         :g0 :us-ascii :g1 :jisx0208
+                         :g2 :jisx0201-kana :g3 :jisx0212
+                         :no-escape t :cjk :jp)
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<seealso>iso-char-code</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-iso8859-encoding</title>
+<type>Function</type>
+<arguments>make-iso8859-encoding NAME DISPLAY-NAME CCS</arguments>
+<package>editor</package>
+<description>
+ISO-8859 のエンコーディングを作って返します。NAME と DISPLAY-NAME は
+make-auto-detect-encoding と同じです。
+
+  CCS : :iso8859-1、:iso8859-2、:iso8859-3、:iso8859-4、:iso8859-5、:iso8859-7、
+        :iso8859-9、:iso8859-10、:iso8859-13 のどれかです。
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<seealso>make-windows-codepage-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-keymap</title>
 <type>Function</type>
 <arguments>make-keymap</arguments>
@@ -17527,6 +19009,38 @@ OUTPUT-STREAM にエコーされます。
 <seealso>list</seealso>
 <seealso>make-sequence</seealso>
 <section>リスト</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-listen-socket</title>
+<type>Function</type>
+<arguments>make-listen-socket &amp;optional ADDRESS PORT &amp;key :backlog :reuseaddr</arguments>
+<package>editor</package>
+<description>
+TCP の接続を待ち受けるソケットを作って、ソケットストリームを返します。接続は
+accept-connection で受けます。IPv4 だけに対応しています。
+
+  ADDRESS    : 待ち受けるアドレスまたはホスト名です。nil なら、すべてのアドレスで
+               待ち受けます。
+  PORT       : ポート番号またはサービス名です。省略するか 0 なら、空いているポートを
+               使います (番号は socket-stream-local-port で分かります)。
+  :backlog   : 受け付けるまで待たせておく接続の数です。省略すると 1 です。
+  :reuseaddr : non-nil なら、使い終わった直後のアドレスとポートも使えるようにします。
+
+ほかのコンピュータから接続される必要がなければ、ADDRESS に "127.0.0.1" を指定して
+ください。失敗すると socket-error になります。
+
+使用例：
+  (let ((listener (make-listen-socket "127.0.0.1" 0)))
+    (unwind-protect
+        (socket-stream-local-port listener)
+      (close listener)))
+</description>
+<seealso>accept-connection</seealso>
+<seealso>connect</seealso>
+<seealso>socket-stream-local-port</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -17633,6 +19147,94 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
 </chapter>
 
 <chapter>
+<title>make-utf16-encoding</title>
+<type>Function</type>
+<arguments>make-utf16-encoding NAME DISPLAY-NAME &amp;key :signature :byte-order :windows :cjk</arguments>
+<package>editor</package>
+<description>
+UTF-16 のエンコーディングを作って返します。NAME と DISPLAY-NAME は
+make-auto-detect-encoding と同じです。
+
+  :signature  : non-nil なら、書き出すときに BOM を付けます。
+  :byte-order : :big-endian か :little-endian を指定します。
+  :windows    : non-nil なら、Windows と同じ対応で文字を変換します。
+  :cjk        : 漢字をどの言語の文字にするかを、:jp、:jp2、:kr、:cn、:cn-gb、:cn-big5 の
+                どれかで指定します。日本語以外なら、:windows も指定したことになります。
+</description>
+<seealso>make-utf8-encoding</seealso>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-utf5-encoding</title>
+<type>Function</type>
+<arguments>make-utf5-encoding NAME DISPLAY-NAME &amp;key :windows :cjk</arguments>
+<package>editor</package>
+<description>
+UTF-5 のエンコーディングを作って返します。引数は make-utf16-encoding と同じです。
+</description>
+<seealso>make-utf8-encoding</seealso>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-utf7-encoding</title>
+<type>Function</type>
+<arguments>make-utf7-encoding NAME DISPLAY-NAME &amp;key :windows :imap4-mailbox-name :direct-encode-white :direct-encode-set-o :cjk</arguments>
+<package>editor</package>
+<description>
+UTF-7 のエンコーディングを作って返します。ほかの引数は make-utf16-encoding と同じ
+です。
+
+  :imap4-mailbox-name  : non-nil なら、IMAP4 のメールボックス名の形式 (修正 UTF-7) に
+                         します。次の 2 つは無視します。
+  :direct-encode-white : nil なら、空白類も符号化します。省略すると t です。
+  :direct-encode-set-o : nil なら、RFC 2152 の Set O の記号も符号化します。省略すると
+                         t です。
+</description>
+<seealso>make-utf8-encoding</seealso>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-utf8-encoding</title>
+<type>Function</type>
+<arguments>make-utf8-encoding NAME DISPLAY-NAME &amp;key :signature :windows :cjk</arguments>
+<package>editor</package>
+<description>
+UTF-8 のエンコーディングを作って返します。引数は make-utf16-encoding と同じです。
+</description>
+<seealso>make-utf16-encoding</seealso>
+<seealso>make-auto-detect-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-windows-codepage-encoding</title>
+<type>Function</type>
+<arguments>make-windows-codepage-encoding NAME DISPLAY-NAME CODEPAGE</arguments>
+<package>editor</package>
+<description>
+Windows のコードページのエンコーディングを作って返します。NAME と DISPLAY-NAME は
+make-auto-detect-encoding と同じです。
+
+  CODEPAGE : コードページの番号 (1252 など) です。xyzzy が対応していない番号なら
+             エラーになります。
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<seealso>make-iso8859-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>rename-package</title>
 <type>Function</type>
 <arguments>rename-package PACKAGE NEW-NAME &amp;optional NEW-NICKNAMES</arguments>
@@ -17670,7 +19272,7 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
 <chapter>
 <title>make-process</title>
 <type>Function</type>
-<arguments>make-process COMMAND-LINE &amp;key :environ :output :exec-directory :incode :outcode :eol-code :show</arguments>
+<arguments>make-process COMMAND-LINE &amp;key :environ :output :exec-directory :incode :outcode :eol-code :show :pseudo-console</arguments>
 <package>editor</package>
 <description>
 プロセスを起動します。
@@ -17691,6 +19293,20 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
                     :maximize  最大化
                     :hide      非表示
                     上記以外   通常のウィンドウ
+  :pseudo-console : non-nil なら、プロセスのコンソールを疑似コンソール
+                    (ConPTY、Windows 10 1809 以降) にします。標準入出力は
+                    nil のときと同じくパイプのままです。標準入出力ではなく
+                    コンソールを読み書きするプログラム (ssh.exe のパスワード
+                    の入力など) とやり取りするときに使います。コンソールへの
+                    出力は set-process-console-filter で設定した関数に渡り、
+                    コンソールへの入力は process-send-console-string で送り
+                    ます。疑似コンソールを使えない Windows ではエラーになり
+                    ます。
+                    :input なら、標準入力もコンソールにします。標準入力が端末で
+                    ないと使えないプログラム (docker exec -it など) のためのもの
+                    で、process-send-string で送った文字列もコンソールからの入
+                    力になります (:outcode には UTF-8 を指定します)。標準出力は
+                    パイプのままです。
 
 プロセスへの入力はprocess-send-stringを使用します。
 プロセスはバッファに関連付けられ、プロセスの出力がバッファにそのまま出力されます。
@@ -17711,8 +19327,11 @@ make-variable-buffer-localとは異なり、現在のバッファだけです。
 
 補足：
   :show パラメータの指定は xyzzy 0.2.2.236 から利用可能です。
+  :pseudo-console パラメータの指定は xyzzy 0.2.2.300 から利用可能です。
 </description>
 <seealso>*xyzzyenv-show-flag*</seealso>
+<seealso>set-process-console-filter</seealso>
+<seealso>process-send-console-string</seealso>
 <seealso>call-process</seealso>
 <seealso>execute-subprocess</seealso>
 <seealso>filter-region</seealso>
@@ -17783,6 +19402,21 @@ TYPE にはリストを与えることもでき、その場合は最初の要素
 </chapter>
 
 <chapter>
+<title>make-sjis-encoding</title>
+<type>Function</type>
+<arguments>make-sjis-encoding NAME DISPLAY-NAME</arguments>
+<package>editor</package>
+<description>
+Shift_JIS のエンコーディングを作って返します。NAME と DISPLAY-NAME は
+make-auto-detect-encoding と同じです。
+</description>
+<seealso>make-auto-detect-encoding</seealso>
+<seealso>make-iso2022-encoding</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-sparse-keymap</title>
 <type>Function</type>
 <arguments>make-sparse-keymap</arguments>
@@ -17839,6 +19473,28 @@ TYPE にはリストを与えることもでき、その場合は最初の要素
 </chapter>
 
 <chapter>
+<title>make-string-output-stream</title>
+<type>Function</type>
+<arguments>make-string-output-stream</arguments>
+<package>lisp</package>
+<description>
+出力用の文字列ストリームを作って返します。このストリームに出力した内容は
+get-output-stream-string で取り出せます。
+
+使用例：
+  (let ((s (make-string-output-stream)))
+    (princ "foo" s)
+    (princ 123 s)
+    (get-output-stream-string s))
+  =&gt; "foo123"
+</description>
+<seealso>get-output-stream-string</seealso>
+<seealso>with-output-to-string</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>make-symbol</title>
 <type>Function</type>
 <arguments>make-symbol PRINT-NAME</arguments>
@@ -17854,6 +19510,24 @@ TYPE にはリストを与えることもでき、その場合は最初の要素
 <seealso>symbol-package</seealso>
 <seealso>uninterned</seealso>
 <section>シンボル</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>make-synonym-stream</title>
+<type>Function</type>
+<arguments>make-synonym-stream SYMBOL</arguments>
+<package>lisp</package>
+<description>
+シノニムストリームを作って返します。シノニムストリームへの入出力は、そのときの
+変数 SYMBOL の値のストリームに対して行われます。
+
+使用例：
+  (setq *trace-output* (make-synonym-stream '*standard-output*))
+</description>
+<seealso>synonym-stream-p</seealso>
+<seealso>synonym-stream-symbol</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -18089,6 +19763,93 @@ make-local-variableとは異なり、全てのバッファが対象です。
   =&gt; "C:\\xyzzy\\xyzzy.exe"
 </description>
 <seealso>map-backslash-to-slash</seealso>
+<section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>map-to-full-width-region</title>
+<type>Function</type>
+<arguments>map-to-full-width-region FROM TO &amp;key :ascii :hiragana :katakana :greek :cyrillic</arguments>
+<package>editor</package>
+<description>
+FROM と TO の間の半角文字を、対応する全角文字に置き換えます。キーワード引数で non-nil
+を指定した種類の文字だけを置き換えます。1 つも指定しなければ、何もせずに nil を返し
+ます。
+
+  :ascii    : 英数字と記号
+  :hiragana : 半角カタカナをひらがなにします。
+  :katakana : 半角カタカナを全角カタカナにします。
+  :greek    : ギリシャ文字
+  :cyrillic : キリル文字
+
+:hiragana と :katakana は同時に指定できません。かなに続く濁点と半濁点は、1 文字に
+まとめます。
+</description>
+<seealso>map-to-half-width-region</seealso>
+<seealso>map-to-full-width-string</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>map-to-full-width-string</title>
+<type>Function</type>
+<arguments>map-to-full-width-string STRING &amp;key :ascii :hiragana :katakana :greek :cyrillic</arguments>
+<package>editor</package>
+<description>
+文字列 STRING の半角文字を、対応する全角文字に置き換えた文字列を返します。キーワード
+引数は map-to-full-width-region と同じです。
+
+使用例：
+  (map-to-full-width-string "ABCｶﾞ" :ascii t :katakana t)
+  =&gt; "ＡＢＣガ"
+</description>
+<seealso>map-to-half-width-string</seealso>
+<seealso>map-to-full-width-region</seealso>
+<section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>map-to-half-width-region</title>
+<type>Function</type>
+<arguments>map-to-half-width-region FROM TO &amp;key :ascii :hiragana :katakana :greek :cyrillic</arguments>
+<package>editor</package>
+<description>
+FROM と TO の間の全角文字を、対応する半角文字に置き換えます。キーワード引数で non-nil
+を指定した種類の文字だけを置き換えます。1 つも指定しなければ、何もせずに nil を返し
+ます。
+
+  :ascii    : 英数字と記号
+  :hiragana : ひらがな (半角カタカナになります)
+  :katakana : カタカナ
+  :greek    : ギリシャ文字
+  :cyrillic : キリル文字
+
+濁点と半濁点の付いたかなは、2 文字になります。
+</description>
+<seealso>map-to-full-width-region</seealso>
+<seealso>map-to-half-width-string</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>map-to-half-width-string</title>
+<type>Function</type>
+<arguments>map-to-half-width-string STRING &amp;key :ascii :hiragana :katakana :greek :cyrillic</arguments>
+<package>editor</package>
+<description>
+文字列 STRING の全角文字を、対応する半角文字に置き換えた文字列を返します。キーワード
+引数は map-to-half-width-region と同じです。
+
+使用例：
+  (map-to-half-width-string "ＡＢＣガ" :ascii t :katakana t)
+  =&gt; "ABCｶﾞ"
+</description>
+<seealso>map-to-full-width-string</seealso>
+<seealso>map-to-half-width-region</seealso>
 <section>文字列</section>
 <file>builtin.l</file>
 </chapter>
@@ -18773,6 +20534,77 @@ yes-or-no-p 系よりも柔軟なダイアログを表示します。
 </chapter>
 
 <chapter>
+<title>minibuffer-buffer</title>
+<type>Function</type>
+<arguments>minibuffer-buffer &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+ミニバッファのバッファ BUFFER を呼び出したときに、選択されていたバッファを返します。
+</description>
+<seealso>minibuffer-window</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>minibuffer-completion-list</title>
+<type>Function</type>
+<arguments>minibuffer-completion-list &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+ミニバッファのバッファ BUFFER で、補完の候補になっているもの (completing-read に指定
+したリストなど) を返します。
+</description>
+<seealso>minibuffer-completion-type</seealso>
+<seealso>completing-read</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>minibuffer-completion-type</title>
+<type>Function</type>
+<arguments>minibuffer-completion-type &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+ミニバッファのバッファ BUFFER で入力しているものの、補完の種類を表すシンボルを
+返します。補完しないなら nil です。
+</description>
+<seealso>minibuffer-completion-list</seealso>
+<seealso>completing-read</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>minibuffer-default</title>
+<type>Function</type>
+<arguments>minibuffer-default &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+ミニバッファのバッファ BUFFER に設定された、入力の既定値を返します。
+</description>
+<seealso>minibuffer-dialog-title</seealso>
+<seealso>completing-read</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>minibuffer-dialog-title</title>
+<type>Function</type>
+<arguments>minibuffer-dialog-title &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+ミニバッファのバッファ BUFFER に設定された、ファイル名などをダイアログで選ぶときの
+タイトルを返します。
+</description>
+<seealso>minibuffer-default</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>minibuffer-prompt</title>
 <type>Function</type>
 <arguments>minibuffer-prompt FMT &amp;rest ARGS</arguments>
@@ -18995,6 +20827,26 @@ indent-regionを参照のこと
 <link></link>
 <section>モード</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>modify-file-attributes</title>
+<type>Function</type>
+<arguments>modify-file-attributes PATHNAME ON &amp;optional OFF</arguments>
+<package>editor</package>
+<description>
+ファイル PATHNAME の属性のうち、OFF の属性を消してから、ON の属性を付けます。ほかの
+属性は変えません。t を返します。ON と OFF に指定する値は set-file-attributes と同じ
+です。
+
+使用例：
+  ; 読み取り専用をやめる
+  (modify-file-attributes "foo.txt" 0 1)
+</description>
+<seealso>set-file-attributes</seealso>
+<seealso>get-file-attributes</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -19317,6 +21169,34 @@ need-not-saveと関連しています。
 <seealso>setup-temp-buffer</seealso>
 <section>変数と定数</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>network-connect-dialog</title>
+<type>Function</type>
+<arguments>network-connect-dialog</arguments>
+<package>editor</package>
+<description>
+ネットワークドライブを割り当てるダイアログを表示します。割り当てれば t、やめれば nil
+を返します。
+</description>
+<seealso>network-disconnect-dialog</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>network-disconnect-dialog</title>
+<type>Function</type>
+<arguments>network-disconnect-dialog</arguments>
+<package>editor</package>
+<description>
+ネットワークドライブを切断するダイアログを表示します。切断すれば t、やめれば nil を
+返します。
+</description>
+<seealso>network-connect-dialog</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -20267,6 +22147,22 @@ filerのinteractive版です。
 </chapter>
 
 <chapter>
+<title>output-stream-p</title>
+<type>Function</type>
+<arguments>output-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+ストリーム STREAM が出力に使えるなら t、使えないなら nil を返します。シノニム
+ストリームなら、参照先のストリームを調べます。STREAM がストリームでなければ
+エラーになります。
+</description>
+<seealso>input-stream-p</seealso>
+<seealso>streamp</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>pairlis</title>
 <type>Function</type>
 <arguments>pairlis KEYS DATA &amp;optional A-LIST</arguments>
@@ -20457,6 +22353,35 @@ OSの種類を返します。OSが95とNTで動作を変えたいときなどに
 </chapter>
 
 <chapter>
+<title>package-nicknames</title>
+<type>Function</type>
+<arguments>package-nicknames PACKAGE</arguments>
+<package>lisp</package>
+<description>
+パッケージ PACKAGE のニックネームのリストを返します。
+</description>
+<seealso>package-name</seealso>
+<seealso>find-package</seealso>
+<section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>package-shadowing-symbols</title>
+<type>Function</type>
+<arguments>package-shadowing-symbols PACKAGE</arguments>
+<package>lisp</package>
+<description>
+パッケージ PACKAGE で、shadow か shadowing-import によってシャドウされている
+シンボルのリストを返します。
+</description>
+<seealso>shadow</seealso>
+<seealso>shadowing-import</seealso>
+<section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>packagep</title>
 <type>Function</type>
 <arguments>packagep OBJECT</arguments>
@@ -20472,6 +22397,50 @@ OBJECTがpackageならt、それ以外ならnilを返します。
   (packagep pkg)                        =&gt; t
 </description>
 <section>データ型</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>parse-char-encoding-region</title>
+<type>Function</type>
+<arguments>parse-char-encoding-region ACCEPT-CHAR-ENCODING FROM TO</arguments>
+<package>editor</package>
+<description>
+FROM と TO の間の文字が、どの文字集合に属するかを調べます。すべて
+ACCEPT-CHAR-ENCODING に含まれていれば、使われている文字集合のリストを返します。含まれ
+ない文字があれば、最初のその文字の位置を返します。
+
+  ACCEPT-CHAR-ENCODING : 文字集合を表すキーワード (:us-ascii、:jisx0208 など) のリスト
+                         です。t なら、すべて受け付けます。
+
+リストには、iso-char-code が返すもののほかに、機種依存文字も含む Shift_JIS の文字を表す
+:cp932 も指定できます。:cp932 か t を指定したときは、戻り値でも :jisx0208 の代わりに
+:cp932 になります。
+</description>
+<seealso>parse-char-encoding-string</seealso>
+<seealso>iso-char-charset</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>parse-char-encoding-string</title>
+<type>Function</type>
+<arguments>parse-char-encoding-string ACCEPT-CHAR-ENCODING STRING &amp;key :start :end</arguments>
+<package>editor</package>
+<description>
+文字列 STRING の :start から :end までの文字が、どの文字集合に属するかを調べます。引数
+と戻り値は parse-char-encoding-region と同じです。
+
+使用例：
+  (parse-char-encoding-string t "abcあ")
+  =&gt; (:us-ascii :cp932)
+  (parse-char-encoding-string '(:us-ascii) "abcあ")
+  =&gt; 3
+</description>
+<seealso>parse-char-encoding-region</seealso>
+<seealso>iso-char-charset</seealso>
+<section>文字列</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -20957,6 +22926,21 @@ goto-char でその位置に飛ぶことが出来ます。バッファの先頭�
 </chapter>
 
 <chapter>
+<title>pop-ime-composition-string</title>
+<type>Function</type>
+<arguments>pop-ime-composition-string</arguments>
+<package>editor</package>
+<description>
+IME で最後に確定した文字列を、(変換結果 . 読み) で返して、記録から取り除きます。
+なければ nil を返します。続けて呼ぶと、1 つ前に確定したものを返します。
+</description>
+<seealso>get-ime-composition-string</seealso>
+<seealso>set-ime-read-string</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>pop-to-buffer</title>
 <type>Function</type>
 <arguments>pop-to-buffer BUFFER &amp;optional POPUP-WINDOWS VERT-P</arguments>
@@ -21411,6 +23395,37 @@ STREAMを省略されたときは、標準出力に出力します。prin1での
 </chapter>
 
 <chapter>
+<title>process-command</title>
+<type>Function</type>
+<arguments>process-command PROCESS</arguments>
+<package>editor</package>
+<description>
+PROCESS を起動したときのコマンドラインを返します。
+</description>
+<seealso>make-process</seealso>
+<seealso>process-status</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>process-console-filter</title>
+<type>Function</type>
+<arguments>process-console-filter PROCESS</arguments>
+<package>editor</package>
+<description>
+set-process-console-filter で設定した関数を返します。設定していなければ nil を
+返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>set-process-console-filter</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>process-eol-code</title>
 <type>Function</type>
 <arguments>process-eol-code PROCESS</arguments>
@@ -21477,6 +23492,36 @@ PROCESSに設定された出力用の文字エンコーディングを指定し�
 </description>
 <seealso>set-process-outcode</seealso>
 <link></link>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>process-send-console-string</title>
+<type>Function</type>
+<arguments>process-send-console-string PROCESS STRING</arguments>
+<package>editor</package>
+<description>
+make-process に :pseudo-console を指定して起動したプロセスの疑似コンソールに、
+STRING を UTF-8 で書き込みます。キーボードから入力したのと同じになります
+(標準入力ではありません)。行を確定するには "\r" (改行ではなく CR) を送ります。
+
+  PROCESS : 疑似コンソールにつないで起動したプロセスを指定します。
+  STRING  : 書き込む文字列を指定します。
+
+書き込んだら t を、疑似コンソールにつないでいないプロセスや終了したプロセス
+なら何もせずに nil を返します。
+
+使用例：
+  ;;; コンソールからパスワードを読む ssh.exe にパスワードを送る。
+  (process-send-console-string proc (concat password "\r"))
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>make-process</seealso>
+<seealso>set-process-console-filter</seealso>
+<seealso>process-send-string</seealso>
 <section>プロセス</section>
 <file>builtin.l</file>
 </chapter>
@@ -21629,6 +23674,30 @@ PROCESSに設定されたSENTINEL用の関数を返します。
   xyzzy 0.2.2.241 から利用可能です。
 </description>
 <section>制御構造</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>property-sheet</title>
+<type>Function</type>
+<arguments>property-sheet PAGES &amp;optional CAPTION START-PAGE</arguments>
+<package>editor</package>
+<description>
+複数のページをタブで切り替えるダイアログ (プロパティシート) を表示します。
+
+  PAGES      : ページのリストです。各ページは (識別子 テンプレート 初期値 ハンドラ) の
+               4 要素のリストです。テンプレート、初期値、ハンドラは dialog-box の引数と
+               同じです。リストの代わりに、シンボル font-page (フォントの設定) と
+               color-page (色の設定) も指定できます。
+  CAPTION    : ダイアログのタイトルです。
+  START-PAGE : 最初に表示するページの番号 (0 から) です。
+
+OK で閉じると、(識別子 . 結果) のリストを返します。結果は、dialog-box の 2 つ目の値と
+同じ形です。表示しなかったページは含みません。キャンセルすると nil を返します。
+2 つ目の値は、最後に表示していたページの番号です。
+</description>
+<seealso>dialog-box</seealso>
+<section>ダイアログ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -21890,6 +23959,20 @@ single quoteで代用されます。
 <seealso>*random-state*</seealso>
 <seealso>make-random-state</seealso>
 <section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>random-state-p</title>
+<type>Function</type>
+<arguments>random-state-p OBJECT</arguments>
+<package>lisp</package>
+<description>
+OBJECT が乱数の状態 (random-state) なら t、それ以外なら nil を返します。
+</description>
+<seealso>make-random-state</seealso>
+<seealso>random</seealso>
+<section>データ型</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -22256,6 +24339,176 @@ RECURSIVE-P は、与えることはできますが使用されません。
 </chapter>
 
 <chapter>
+<title>read-secret-string</title>
+<type>Function</type>
+<arguments>read-secret-string PROMPT &amp;key :show :caption</arguments>
+<package>editor</package>
+<description>
+パスワードなどの文字列をキーボードから読みます。入力した文字は * で表示し、
+キーボードマクロにも最近のキーにも残しません。読んだ文字列は覚えません。
+
+  PROMPT   : プロンプト
+  :show    : non-nil なら、入力した文字を普通に表示して、残します。
+             ユーザー名などに使います。
+  :caption : ファイラーが開いているときはダイアログで聞きます。その題名です。
+
+C-h で 1 文字、C-u ですべて消し、RET で終わります。C-g でやめると quit します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>read-string</seealso>
+<seealso>secret-put</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-put</title>
+<type>Function</type>
+<arguments>secret-put GROUP KEY VALUE</arguments>
+<package>editor</package>
+<description>
+パスワードなどの文字列 VALUE を、メモリに覚えます。ファイルには保存しません。
+覚えたら t を、*secret-cache* が nil なら覚えずに nil を返します。
+
+  GROUP : 使う側を区別するキーワードです。キーが重ならないようにするためのもので、
+          ほかの Lisp から読めなくするものではありません。
+  KEY   : 文字列
+
+間違ったパスワードを使い続けないように、認証に成功してから覚えてください。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<seealso>secret-forget</seealso>
+<seealso>*secret-cache*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-get</title>
+<type>Function</type>
+<arguments>secret-get GROUP KEY</arguments>
+<package>editor</package>
+<description>
+secret-put で覚えた文字列を返します。覚えていないか、期限が切れていれば nil を
+返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>secret-keys</seealso>
+<seealso>*secret-cache-expiry*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-forget</title>
+<type>Function</type>
+<arguments>secret-forget GROUP KEY</arguments>
+<package>editor</package>
+<description>
+secret-put で覚えた文字列を 1 つ忘れます。覚えていたら t を返します。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>clear-secrets</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>secret-keys</title>
+<type>Function</type>
+<arguments>secret-keys GROUP</arguments>
+<package>editor</package>
+<description>
+GROUP で覚えているもののキーを、リストで返します。覚えている文字列は返しません。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>clear-secrets</title>
+<type>Function</type>
+<arguments>clear-secrets</arguments>
+<package>editor</package>
+<description>
+覚えているパスワードなどを、すべて忘れます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-forget</seealso>
+<seealso>*clear-secrets-hook*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*secret-cache*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+nil なら、パスワードなどを覚えません。初期値は t です。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-put</seealso>
+<seealso>*secret-cache-expiry*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*secret-cache-expiry*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+パスワードなどを覚えておく秒数です。初期値は 7200 (2 時間) です。
+nil なら、xyzzy を終了するまで覚えておきます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>secret-get</seealso>
+<seealso>*secret-cache*</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
+<title>*clear-secrets-hook*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+clear-secrets で、すべて忘れたあとに呼ぶフックです。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>clear-secrets</seealso>
+<section>ミニバッファ</section>
+<file>secret.l</file>
+</chapter>
+
+<chapter>
 <title>read</title>
 <type>Function</type>
 <arguments>read &amp;optional INPUT-STREAM EOF-ERROR-P EOF-VALUE RECURSIVE-P</arguments>
@@ -22381,6 +24634,20 @@ buffer-can-redo-p が t の時のみ実行可能です。
 </chapter>
 
 <chapter>
+<title>refresh-highlight-info</title>
+<type>Function</type>
+<arguments>refresh-highlight-info &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の、コメントや文字列の色分けのための情報を捨てて、計算し直して表示します。t を
+返します。シンタックステーブルを変えたときなどに使います。
+</description>
+<seealso>refresh-screen</seealso>
+<section>シンタックス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>refresh-screen</title>
 <type>Function</type>
 <arguments>refresh-screen &amp;optional F</arguments>
@@ -22395,6 +24662,19 @@ buffer-can-redo-p が t の時のみ実行可能です。
 <seealso>sit-for</seealso>
 <seealso>sleep-for</seealso>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>refresh-title-bar</title>
+<type>Function</type>
+<arguments>refresh-title-bar</arguments>
+<package>editor</package>
+<description>
+選択中のバッファに合わせて、タイトルバーの表示を更新します。t を返します。
+</description>
+<seealso>title-bar-format</seealso>
+<section>ウィンドウ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -22941,6 +25221,26 @@ SEQUENCE1 の :start1-:end1 の位置に、 SEQUENCE2 の :start2-:end2 を挿�
 <seealso>各種ロード関係の関数の違い</seealso>
 <section>評価</section>
 <file>evalmacs.l</file>
+</chapter>
+
+<chapter>
+<title>reset-prefix-args</title>
+<type>Function</type>
+<arguments>reset-prefix-args ARG VALUE</arguments>
+<package>editor</package>
+<description>
+次のコマンドの前置引数を設定して、続けてキーを入力するのを待つ状態にします。t を
+返します。universal-argument のような、前置引数を入力するコマンドを作るときに使い
+ます。
+
+  ARG   : 次のコマンドの *prefix-args* の値です。
+  VALUE : 次のコマンドの *prefix-value* の値です。
+</description>
+<seealso>set-next-prefix-args</seealso>
+<seealso>*prefix-args*</seealso>
+<seealso>*prefix-value*</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -23816,6 +26116,23 @@ save-excursionでのポイントの復元がうまくいかないことがあり
 </chapter>
 
 <chapter>
+<title>scale-float</title>
+<type>Function</type>
+<arguments>scale-float FLOAT INTEGER</arguments>
+<package>lisp</package>
+<description>
+FLOAT に 2 の INTEGER 乗を掛けた浮動小数点数を返します。
+
+使用例：
+  (scale-float 0.5 4)
+  =&gt; 8.0
+</description>
+<seealso>decode-float</seealso>
+<section>数値</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>scan-buffer</title>
 <type>Function</type>
 <arguments>scan-buffer PATTERN &amp;key :no-dup :case-fold :reverse :tail :regexp :limit :left-bound :right-bound :last-match</arguments>
@@ -24128,6 +26445,24 @@ buffer-menuのようなバッファの削除などはできません。
 </chapter>
 
 <chapter>
+<title>select-kbd-layout</title>
+<type>Function</type>
+<arguments>select-kbd-layout LAYOUT</arguments>
+<package>editor</package>
+<description>
+キーボードレイアウトを切り替えます。切り替えられれば t、指定した名前のレイアウトが
+なければ nil を返します。
+
+  LAYOUT : list-kbd-layout で得た名前かハンドルです。nil なら次のレイアウト、t なら前の
+           レイアウトに切り替えます。
+</description>
+<seealso>list-kbd-layout</seealso>
+<seealso>current-kbd-layout</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>selected-buffer</title>
 <type>Function</type>
 <arguments>selected-buffer</arguments>
@@ -24412,8 +26747,43 @@ get-buffer-file-nameの戻り値がnilの場合）に限り、
 補足：
   xyzzy 0.2.2.236 から利用可能です。
 </description>
-<section>バッファ</section>
 <seealso>set-buffer-colors</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-buffer-display-file-name</title>
+<type>Function</type>
+<arguments>set-buffer-display-file-name NAME &amp;optional BUFFER IDENTIFICATION</arguments>
+<package>editor</package>
+<description>
+バッファ BUFFER のファイル名の代わりに表示する名前を NAME にします。NAME が
+nil なら元に戻します。表示が変わるのは、モードライン・タイトルバー・
+ステータスバーの書式の %f と %F、タイトルバー、バッファバーのツールチップ、
+バッファの一覧、印刷のヘッダーです。get-buffer-file-name が返すファイル名や、
+保存するファイルは変わりません。
+
+  NAME           : 表示する名前を指定します。
+  BUFFER         : バッファを指定します。省略すると選択しているバッファです。
+  IDENTIFICATION : %b (バッファ名) の前に付ける文字列を指定します。
+
+設定はそのときのファイル名に対するものとして覚え、ファイル名が変わったら
+(rename や emacs-write-file など) 使いません。ファイル名のないバッファでは
+エラーになります。設定しているバッファでは、%* のあとに Emacs のモード
+ラインと同じく @ を表示します。
+
+リモートのファイルを扱う拡張は、/ssh:HOST:PATH で開いたバッファ (実際のファイル名は作業用
+コピー) で、リモートの名前とホスト名を表示するのに使います。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>get-buffer-display-file-name</seealso>
+<seealso>set-buffer-alternate-file-name</seealso>
+<seealso>get-buffer-file-name</seealso>
+<link></link>
+<section>バッファ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -24612,6 +26982,37 @@ buffer-fileio-encodingで参照することができます。
 </chapter>
 
 <chapter>
+<title>set-buffer-ime-mode</title>
+<type>Function</type>
+<arguments>set-buffer-ime-mode MODE &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER に記録する IME の状態を設定して、t を返します。MODE が non-nil ならオン、nil
+ならオフです。BUFFER が選択中のバッファで、*save-buffer-ime-mode* が non-nil なら、
+実際の IME の状態も切り替えます。
+</description>
+<seealso>buffer-ime-mode</seealso>
+<seealso>toggle-ime</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-buffer-line-number-mode</title>
+<type>Function</type>
+<arguments>set-buffer-line-number-mode MODE &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の行番号の数え方を設定して、t を返します。MODE が non-nil なら表示行 (折り
+返した行も 1 行と数える)、nil なら論理行 (改行で数える) です。
+</description>
+<seealso>buffer-line-number-mode</seealso>
+<seealso>set-default-line-number-mode</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>set-buffer-modified-p</title>
 <type>Function</type>
 <arguments>set-buffer-modified-p FLAG &amp;optional BUFFER</arguments>
@@ -24664,6 +27065,37 @@ buffer-fileio-encodingで参照することができます。
 <seealso>switch-to-buffer</seealso>
 <seealso>with-set-buffer</seealso>
 <section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-buffer-truncated-p</title>
+<type>Function</type>
+<arguments>set-buffer-truncated-p FLAG &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の、内容が切り詰められているという印を設定して、t を返します。FLAG が
+non-nil なら印を付け、nil なら消します。
+</description>
+<seealso>buffer-truncated-p</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-cursor</title>
+<type>Function</type>
+<arguments>set-cursor CURSOR</arguments>
+<package>editor</package>
+<description>
+テキストの上でのマウスカーソルの形を設定します。
+
+  CURSOR : :arrow なら矢印、:ibeam なら I の形にします。
+
+設定できれば t、CURSOR がほかの値なら nil を返します。
+</description>
+<seealso>begin-wait-cursor</seealso>
+<section>その他</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -24722,6 +27154,22 @@ buffer-fileio-encodingで参照することができます。
 </chapter>
 
 <chapter>
+<title>set-default-line-number-mode</title>
+<type>Function</type>
+<arguments>set-default-line-number-mode MODE</arguments>
+<package>editor</package>
+<description>
+行番号の数え方の既定値を設定して、t を返します。MODE が non-nil なら表示行 (折り
+返した行も 1 行と数える)、nil なら論理行 (改行で数える) です。
+set-buffer-line-number-mode で設定していないバッファに影響します。
+</description>
+<seealso>default-line-number-mode</seealso>
+<seealso>set-buffer-line-number-mode</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>set-difference</title>
 <type>Function</type>
 <arguments>set-difference LIST1 LIST2 &amp;rest REST &amp;key :test :test-not :key</arguments>
@@ -24742,6 +27190,21 @@ nset-difference と違い引数 LIST1 は保存されます。
 <seealso>subsetp</seealso>
 <section>リスト</section>
 <file>list.l</file>
+</chapter>
+
+<chapter>
+<title>set-end-of-file</title>
+<type>Function</type>
+<arguments>set-end-of-file FILE-STREAM</arguments>
+<package>editor</package>
+<description>
+出力用のファイルストリーム FILE-STREAM のファイルを、今のファイルポインタの位置で
+切り詰めます。nil を返します。
+</description>
+<seealso>file-length</seealso>
+<seealso>file-position</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -24812,6 +27275,26 @@ exkey-... に指定できるのは以下の通り。
 </description>
 <section>キーマップ</section>
 <file>keyboard.l</file>
+</chapter>
+
+<chapter>
+<title>set-file-attributes</title>
+<type>Function</type>
+<arguments>set-file-attributes PATHNAME ATTRIBUTES</arguments>
+<package>editor</package>
+<description>
+ファイル PATHNAME の属性を ATTRIBUTES にして、t を返します。ATTRIBUTES には、次の値の
+和を指定します。ほかの値は無視します。
+
+  1    読み取り専用
+  2    隠しファイル
+  4    システムファイル
+  #x20 アーカイブ
+</description>
+<seealso>get-file-attributes</seealso>
+<seealso>modify-file-attributes</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -24910,6 +27393,98 @@ exkey-... に指定できるのは以下の通り。
 <seealso>goal-column</seealso>
 <link></link>
 <section>ポジション</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-hjump-columns</title>
+<type>Function</type>
+<arguments>set-hjump-columns COLUMNS &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+カーソルがウィンドウの左右の端を越えたときに、横にスクロールする桁数を設定して、
+t を返します。
+
+  COLUMNS : 1 から 32 までの整数です。BUFFER を指定したときは、nil で共通の設定に
+            戻せます。
+  BUFFER  : 設定するバッファです。省略すると、共通の設定を変えます。
+</description>
+<seealso>hjump-columns</seealso>
+<section>ウィンドウ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-ime-read-string</title>
+<type>Function</type>
+<arguments>set-ime-read-string &amp;optional STRING</arguments>
+<package>editor</package>
+<description>
+STRING を読みとして、IME の変換中の文字列に設定します。省略するか nil なら、最後に
+確定した文字列の読みを使います (再変換)。設定できれば t、できなければ nil を返し
+ます。
+</description>
+<seealso>get-ime-composition-string</seealso>
+<seealso>toggle-ime</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-kinsoku-extend-limit</title>
+<type>Function</type>
+<arguments>set-kinsoku-extend-limit NCHARS &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+禁則処理で、行を伸ばしてぶら下げられる文字数の上限を設定して、t を返します。
+
+  NCHARS : 0 から 15 までの整数です。BUFFER を指定したときは、nil で既定の設定に
+           戻せます。
+  BUFFER : 設定するバッファです。省略すると、既定の設定を変えます。
+</description>
+<seealso>set-kinsoku-shorten-limit</seealso>
+<seealso>set-kinsoku-mode</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-kinsoku-mode</title>
+<type>Function</type>
+<arguments>set-kinsoku-mode MODE &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+テキストを折り返して表示するときの、禁則処理の方法を設定して、t を返します。
+
+  MODE   : 次の値の和を指定します。0 なら禁則処理をしません。
+           1  改行をぶら下げます。
+           2  空白をぶら下げます。
+           4  英単語の途中で折り返しません (ワードラップ)。
+           8  行頭禁則文字と行末禁則文字の処理をします。
+           BUFFER を指定したときは、nil で既定の設定に戻せます。
+  BUFFER : 設定するバッファです。省略すると、既定の設定を変えます。
+</description>
+<seealso>set-kinsoku-extend-limit</seealso>
+<seealso>set-kinsoku-shorten-limit</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-kinsoku-shorten-limit</title>
+<type>Function</type>
+<arguments>set-kinsoku-shorten-limit NCHARS &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+禁則処理で、行を縮めて次の行に送れる文字数の上限を設定して、t を返します。
+
+  NCHARS : 0 から 15 までの整数です。BUFFER を指定したときは、nil で既定の設定に
+           戻せます。
+  BUFFER : 設定するバッファです。省略すると、既定の設定を変えます。
+</description>
+<seealso>set-kinsoku-extend-limit</seealso>
+<seealso>set-kinsoku-mode</seealso>
+<section>バッファ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -25075,6 +27650,24 @@ POINT が nil の場合は現在の位置を設定します。
 </chapter>
 
 <chapter>
+<title>set-next-prefix-args</title>
+<type>Function</type>
+<arguments>set-next-prefix-args ARG VALUE &amp;optional CHAR</arguments>
+<package>editor</package>
+<description>
+次のコマンドの前置引数を設定して、t を返します。ARG と VALUE は reset-prefix-args と
+同じです。
+
+  CHAR : 入力された文字です。指定すると、入力中のキーの表示に加えます。
+</description>
+<seealso>reset-prefix-args</seealso>
+<seealso>*prefix-args*</seealso>
+<seealso>*prefix-value*</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>set-number-of-function-bar-labels</title>
 <type>Function</type>
 <arguments>set-number-of-function-bar-labels N</arguments>
@@ -25108,6 +27701,42 @@ POINT が nil の場合は現在の位置を設定します。
 <seealso>*auto-update-per-device-directory*</seealso>
 <link></link>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-process-console-filter</title>
+<type>Function</type>
+<arguments>set-process-console-filter PROCESS FILTER</arguments>
+<package>editor</package>
+<description>
+make-process に :pseudo-console を指定して起動したプロセスが疑似コンソールに
+出力したものを受け取る関数を設定します。FILTER は、プロセスと出力された文字列
+を引数にして呼ばれます。文字列には、疑似コンソールが出力するエスケープ
+シーケンス (カーソルの移動や画面の消去など) と CR が含まれます。FILTER が nil
+なら出力を捨てます。
+
+  PROCESS : 疑似コンソールにつないで起動したプロセスを指定します。
+  FILTER  : 出力を受け取る関数を指定します。
+
+設定したら t を、疑似コンソールにつないでいないプロセスや終了したプロセス
+なら何もせずに nil を返します。プロセスの標準出力は、これまでどおり
+set-process-filter で設定した関数 (またはバッファ) に渡ります。
+
+使用例：
+  (set-process-console-filter
+   proc #'(lambda (proc string)
+            (when (string-match "password: *$" string)
+              (process-send-console-string proc (concat password "\r")))))
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>make-process</seealso>
+<seealso>process-console-filter</seealso>
+<seealso>process-send-console-string</seealso>
+<seealso>set-process-filter</seealso>
+<section>プロセス</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -25201,6 +27830,63 @@ PROCESSで処理する場合の改行コードCODEを設定します。
 <seealso>set-process-filter</seealso>
 <link></link>
 <section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-quit-char</title>
+<type>Function</type>
+<arguments>set-quit-char CHAR</arguments>
+<package>editor</package>
+<description>
+処理を中断するキーを CHAR に変えて、CHAR を返します。使えないキーなら、何もせずに
+nil を返します。初期値は C-g です。
+
+使用例：
+  (set-quit-char #\ESC)
+</description>
+<seealso>quit-char</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-selection-type</title>
+<type>Function</type>
+<arguments>set-selection-type TYPE &amp;optional TEMPORARY</arguments>
+<package>editor</package>
+<description>
+セレクションの種類を変えます。
+
+  TYPE      : セレクションの種類です。セレクションの始点がなければ、変わりません。
+              1       行単位
+              2       文字単位
+              3       矩形
+              その他  セレクションをやめます。
+  TEMPORARY : non-nil なら、カーソルを動かすと解除される一時的なセレクションに
+              します。
+
+変えたあとにセレクションがあれば t、なければ nil を返します。
+</description>
+<seealso>start-selection</seealso>
+<seealso>get-selection-type</seealso>
+<seealso>stop-selection</seealso>
+<section>リージョン</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>set-stream-encoding</title>
+<type>Function</type>
+<arguments>set-stream-encoding STREAM ENCODING</arguments>
+<package>editor</package>
+<description>
+ファイルストリームまたはソケットストリーム STREAM の、入出力の変換の方法を設定して
+t を返します。ENCODING には :canonical、:raw、:binary のどれかを指定します (意味は
+stream-encoding と同じです)。ほかの種類のストリームなら、何もせずに nil を返します。
+</description>
+<seealso>stream-encoding</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -26277,6 +28963,42 @@ list の 7 番目の要素を返します。
 </chapter>
 
 <chapter>
+<title>shadow</title>
+<type>Function</type>
+<arguments>shadow SYMBOLS &amp;optional PACKAGE</arguments>
+<package>lisp</package>
+<description>
+SYMBOLS (シンボルまたはシンボルのリスト) と同じ名前のシンボルを PACKAGE 自身が
+持つようにして、ほかのパッケージから継承する同じ名前のシンボルを見えなくします。
+PACKAGE 自身が持っていなければ、新しく作ります。t を返します。
+
+PACKAGE を省略すると *package* が対象です。
+</description>
+<seealso>shadowing-import</seealso>
+<seealso>package-shadowing-symbols</seealso>
+<section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>shadowing-import</title>
+<type>Function</type>
+<arguments>shadowing-import SYMBOLS &amp;optional PACKAGE</arguments>
+<package>lisp</package>
+<description>
+SYMBOLS (シンボルまたはシンボルのリスト) を PACKAGE にインポートします。import と
+違い、同じ名前のシンボルがあってもエラーにせず、置き換えます。インポートした
+シンボルはシャドウされているシンボルとして扱います。t を返します。
+
+PACKAGE を省略すると *package* が対象です。
+</description>
+<seealso>import</seealso>
+<seealso>shadow</seealso>
+<section>パッケージ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>shell-execute</title>
 <type>Function</type>
 <arguments>shell-execute FILENAME &amp;optional DIRECTORY PARAMS &amp;key :verb</arguments>
@@ -26549,8 +29271,8 @@ Windows 7以降のタスクバーではこのアプリケーションIDを元に
 備考：
   xyzzy 0.2.2.239 から利用可能です。
 </description>
-<section>データ型</section>
 <seealso>si:list-builtin-packages</seealso>
+<section>データ型</section>
 <file>package.l</file>
 </chapter>
 
@@ -26634,6 +29356,144 @@ Base64エンコードします。
 </chapter>
 
 <chapter>
+<title>si:binhex-decode</title>
+<type>Function</type>
+<arguments>binhex-decode INPUT-STRING-OR-STREAM &amp;optional OUTPUT-STREAM</arguments>
+<package>system</package>
+<description>
+BinHex 4.0 の形式の入力をデコードします。
+
+  INPUT-STRING-OR-STREAM : 入力の文字列または入力ストリームです。
+  OUTPUT-STREAM          : 出力ストリームです。省略すると、結果を文字列で返します。
+
+正しくデコードできたときは、次の 4 つの値を多値で返します。壊れているときは、1 つ
+目の値だけを返します。
+
+  1. デコードした結果
+  2. ファイルのタイプ (整数)
+  3. ファイルのクリエータ (整数)
+  4. ファイル名 (文字列)
+</description>
+<seealso>si:uudecode</seealso>
+<seealso>si:base64-decode</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:chunk-data</title>
+<type>Function</type>
+<arguments>chunk-data CHUNK</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の領域のアドレスを整数で返します。
+</description>
+<seealso>si:chunk-size</seealso>
+<seealso>si:address-of</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:chunk-owner</title>
+<type>Function</type>
+<arguments>chunk-owner CHUNK</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の領域を所有するオブジェクトを返します。自分で領域を確保した
+チャンクなら CHUNK 自身、ほかのチャンクの領域を参照するチャンクなら元のチャンク、
+アドレスを直接指定して作ったチャンクなら nil です。
+</description>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:chunk-size</title>
+<type>Function</type>
+<arguments>chunk-size CHUNK</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の領域の大きさをバイト数で返します。
+</description>
+<seealso>si:chunk-data</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:chunk-type</title>
+<type>Function</type>
+<arguments>chunk-type CHUNK</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK を作ったときに si:make-chunk に指定した TYPE を返します。
+</description>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:clear-chunk</title>
+<type>Function</type>
+<arguments>clear-chunk CHUNK &amp;optional OFFSET SIZE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の領域を 0 で埋めて、t を返します。OFFSET と SIZE は si:fill-chunk
+と同じです。
+</description>
+<seealso>si:fill-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:closure-body</title>
+<type>Function</type>
+<arguments>closure-body CLOSURE</arguments>
+<package>system</package>
+<description>
+クロージャ CLOSURE の本体を (lambda ...) の形で返します。主にデバッグ用です。
+</description>
+<seealso>si:closure-variable</seealso>
+<seealso>si:closure-function</seealso>
+<section>関数</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:closure-frame</title>
+<type>Function</type>
+<arguments>closure-frame CLOSURE</arguments>
+<package>system</package>
+<description>
+クロージャ CLOSURE が持つ、block や tagbody のフレームのリストを返します。主に
+デバッグ用です。各要素は 3 要素のリストで、最後の要素はフレームがまだ有効なら t、
+無効なら nil です。
+</description>
+<seealso>si:closure-variable</seealso>
+<seealso>si:closure-body</seealso>
+<section>関数</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:closure-function</title>
+<type>Function</type>
+<arguments>closure-function CLOSURE</arguments>
+<package>system</package>
+<description>
+クロージャ CLOSURE が持つ、局所関数の環境を返します。主にデバッグ用です。
+</description>
+<seealso>si:closure-variable</seealso>
+<seealso>si:closure-body</seealso>
+<section>関数</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:closure-variable</title>
 <type>Function</type>
 <arguments>si:closure-variable CLOSURE</arguments>
@@ -26662,6 +29522,21 @@ Base64エンコードします。
   =&gt; ((x . 5))
 </description>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:delete-registry-tree</title>
+<type>Function</type>
+<arguments>delete-registry-tree</arguments>
+<package>system</package>
+<description>
+レジストリの HKEY_CURRENT_USER\Software\Free Software\xyzzy を、その下のキーも含めて
+すべて削除します。nil を返します。xyzzy がレジストリに保存した設定は、元に戻せ
+ません。
+</description>
+<seealso>write-registry</seealso>
+<section>システム</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -26739,6 +29614,243 @@ Base64エンコードします。
 </chapter>
 
 <chapter>
+<title>si:load-dll-module</title>
+<type>Function</type>
+<arguments>load-dll-module MODULE-NAME</arguments>
+<package>system</package>
+<description>
+DLL の MODULE-NAME を読み込んで、DLL モジュールのオブジェクトを返します。すでに
+読み込んでいれば、同じオブジェクトを返します。読み込めなければエラーになります。
+
+普通は、これを直接呼ばずに foreign パッケージの c:define-dll-entry を使います。
+64bit 版の xyzzy で読み込めるのは、64bit 版の DLL だけです。
+</description>
+<seealso>si:make-c-function</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-double</title>
+<type>Function</type>
+<arguments>pack-double CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を倍精度の浮動小数点数 (double)として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+</description>
+<seealso>si:unpack-double</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-float</title>
+<type>Function</type>
+<arguments>pack-float CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を単精度の浮動小数点数 (float)として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+</description>
+<seealso>si:unpack-float</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-int16</title>
+<type>Function</type>
+<arguments>pack-int16 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を16 ビットの符号付き整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-int16</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-int32</title>
+<type>Function</type>
+<arguments>pack-int32 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を32 ビットの符号付き整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-int32</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-int64</title>
+<type>Function</type>
+<arguments>pack-int64 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を64 ビットの符号付き整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-int64</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-int8</title>
+<type>Function</type>
+<arguments>pack-int8 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を8 ビットの符号付き整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-int8</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-string</title>
+<type>Function</type>
+<arguments>pack-string CHUNK OFFSET VALUE &amp;optional SIZE</arguments>
+<package>system</package>
+<description>
+文字列 VALUE を Shift_JIS のバイト列にして、チャンク CHUNK の OFFSET バイト目から
+書き込みます。最後に 0 を付けます。VALUE を返します。
+
+  SIZE : 書き込む領域の大きさ (最後の 0 を含むバイト数) です。省略すると、CHUNK の
+         最後までです。収まらない分は書き込みません。
+</description>
+<seealso>si:unpack-string</seealso>
+<seealso>si:make-string-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-uint16</title>
+<type>Function</type>
+<arguments>pack-uint16 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を16 ビットの符号なし整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-uint16</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-uint32</title>
+<type>Function</type>
+<arguments>pack-uint32 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を32 ビットの符号なし整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-uint32</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-uint64</title>
+<type>Function</type>
+<arguments>pack-uint64 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を64 ビットの符号なし整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-uint64</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:pack-uint8</title>
+<type>Function</type>
+<arguments>pack-uint8 CHUNK OFFSET VALUE</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目に、VALUE を8 ビットの符号なし整数として書き込みま
+す。VALUE を返します。範囲の外ならエラーになります。
+
+VALUE が大きすぎるときは、下位のビットだけを書き込みます。チャンクや DLL の関数の
+オブジェクトを指定すると、そのアドレスを書き込みます。
+</description>
+<seealso>si:unpack-uint8</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:performance-counter</title>
+<type>Function</type>
+<arguments>performance-counter</arguments>
+<package>system</package>
+<description>
+高い分解能の時計 (Windows の QueryPerformanceCounter) の値を整数で返します。2 つの
+値の差で、経過時間を比べるときに使います。使えないときは get-internal-real-time の
+値を返します。
+</description>
+<seealso>get-internal-real-time</seealso>
+<section>日付・時間</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:plugin-arg</title>
+<type>Function</type>
+<arguments>plugin-arg</arguments>
+<package>system</package>
+<description>
+ペインを作るプラグイン (etc/libxpi.lib、64bit 版は etc/libxpi64.lib を使う DLL) に
+渡す、xyzzy の側の関数の表のアドレスを整数で返します。
+</description>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:putenv</title>
 <type>Function</type>
 <arguments>putenv VARIABLE &amp;optional VALUE</arguments>
@@ -26780,6 +29892,53 @@ xyzzyのプロセスIDを返します。
 補足：
   xyzzy 0.2.2.236 から利用可能です。
 </description>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:make-c-callable</title>
+<type>Function</type>
+<arguments>make-c-callable FUNCTION ARGS RESULT-TYPE &amp;key :convention</arguments>
+<package>system</package>
+<description>
+Lisp の関数 FUNCTION を、C の関数 (コールバック関数) として呼び出せるようにした
+オブジェクトを作って返します。DLL の関数の、関数へのポインタの引数に渡せます。
+
+引数の意味と型は si:make-c-function と同じです。C の側が呼び出す間は、返された
+オブジェクトをどこかから参照しておく必要があります (参照がなくなると、ガーベジ
+コレクションで解放されます)。
+</description>
+<seealso>si:make-c-function</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:make-c-function</title>
+<type>Function</type>
+<arguments>make-c-function MODULE NAME ARGS RESULT-TYPE &amp;key :convention :vaarg</arguments>
+<package>system</package>
+<description>
+DLL の関数を呼び出すための関数オブジェクトを作って返します。funcall で呼び出せます。
+
+  MODULE      : si:load-dll-module が返した DLL モジュールです。
+  NAME        : 関数の名前 (文字列) です。大文字と小文字を区別します。
+  ARGS        : 引数の型のリストです。
+  RESULT-TYPE : 戻り値の型です。
+  :convention : 呼び出し規約です。:stdcall (省略時) か :cdecl を指定します。64bit 版
+                の xyzzy では呼び出し規約が 1 種類しかないので、どちらでも同じです。
+  :vaarg      : non-nil なら、可変個の引数を取る関数として扱います。:cdecl を指定する
+                必要があります。
+
+型には次のキーワードを指定します。:void は戻り値にだけ使えます。
+  :void :int8 :uint8 :int16 :uint16 :int32 :uint32 :int64 :uint64 :float :double
+
+ポインタは、32bit 版の xyzzy では :int32 か :uint32、64bit 版では :int64 か :uint64 で
+受け渡します。普通は、これを直接呼ばずに c:define-dll-entry を使います。
+</description>
+<seealso>si:load-dll-module</seealso>
+<seealso>si:make-c-callable</seealso>
 <section>システム</section>
 <file>builtin.l</file>
 </chapter>
@@ -26879,6 +30038,25 @@ MD5ハッシュ値を得ます。
 </description>
 <seealso></seealso>
 <link></link>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:quoted-printable-encode</title>
+<type>Function</type>
+<arguments>quoted-printable-encode INPUT-STRING-OR-STREAM &amp;optional OUTPUT-STREAM SPACE-TO-UNDERSCORE</arguments>
+<package>system</package>
+<description>
+入力を Quoted-Printable にエンコードします。
+
+  INPUT-STRING-OR-STREAM : 入力の文字列または入力ストリームです。
+  OUTPUT-STREAM          : 出力ストリームです。省略すると、結果を文字列で返します。
+  SPACE-TO-UNDERSCORE    : non-nil なら空白を _ にします (メールのヘッダーで使う
+                           Q エンコード用)。
+</description>
+<seealso>si:quoted-printable-decode</seealso>
+<seealso>si:base64-encode</seealso>
 <section>その他</section>
 <file>builtin.l</file>
 </chapter>
@@ -27319,6 +30497,96 @@ xyzzyがインストールされているパスを返します。
 </chapter>
 
 <chapter>
+<title>si:unpack-double</title>
+<type>Function</type>
+<arguments>unpack-double CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、倍精度の浮動小数点数 (double)を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-double</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-float</title>
+<type>Function</type>
+<arguments>unpack-float CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、単精度の浮動小数点数 (float)を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-float</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-int16</title>
+<type>Function</type>
+<arguments>unpack-int16 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、16 ビットの符号付き整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-int16</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-int32</title>
+<type>Function</type>
+<arguments>unpack-int32 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、32 ビットの符号付き整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-int32</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-int64</title>
+<type>Function</type>
+<arguments>unpack-int64 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、64 ビットの符号付き整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-int64</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-int8</title>
+<type>Function</type>
+<arguments>unpack-int8 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、8 ビットの符号付き整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-int8</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:unpack-string</title>
 <type>Function</type>
 <arguments>unpack-string CHUNK OFFSET &amp;optional SIZE ZERO-TERMINATING-P</arguments>
@@ -27345,6 +30613,66 @@ CHUNKにnilを指定する場合、SIZEまたはZERO-TERMINATING-Pのどちら�
 </description>
 <seealso>si:make-chunk</seealso>
 <seealso>チャンクの概要</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-uint16</title>
+<type>Function</type>
+<arguments>unpack-uint16 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、16 ビットの符号なし整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-uint16</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-uint32</title>
+<type>Function</type>
+<arguments>unpack-uint32 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、32 ビットの符号なし整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-uint32</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-uint64</title>
+<type>Function</type>
+<arguments>unpack-uint64 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、64 ビットの符号なし整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-uint64</seealso>
+<seealso>si:make-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unpack-uint8</title>
+<type>Function</type>
+<arguments>unpack-uint8 CHUNK OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク CHUNK の OFFSET バイト目から、8 ビットの符号なし整数を読み取って返しま
+す。範囲の外ならエラーになります。
+</description>
+<seealso>si:pack-uint8</seealso>
+<seealso>si:make-chunk</seealso>
 <section>チャンク</section>
 <file>builtin.l</file>
 </chapter>
@@ -27817,6 +31145,20 @@ xyzzyのバージョンを返します。
 </chapter>
 
 <chapter>
+<title>software-version-display-string</title>
+<type>Function</type>
+<arguments>software-version-display-string</arguments>
+<package>lisp</package>
+<description>
+xyzzy のバージョンを、画面に表示するための文字列で返します。
+</description>
+<seealso>software-version</seealso>
+<seealso>software-type</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>some</title>
 <type>Function</type>
 <arguments>some PREDICATE SEQUENCE &amp;rest MORE-SEQUENCES</arguments>
@@ -28105,6 +31447,36 @@ SEQUENCE を PREDICATE に従った順番に並び替えたものを返します
 </chapter>
 
 <chapter>
+<title>stack-trace</title>
+<type>Function</type>
+<arguments>stack-trace &amp;optional STREAM</arguments>
+<package>lisp</package>
+<description>
+関数の呼び出し履歴を STREAM に出力して、nil を返します。
+
+  STREAM : 出力先のストリームです。省略するか nil なら *standard-output*、t なら
+           *error-output* に出力します。
+</description>
+<seealso>error</seealso>
+<section>エラー</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>start-save-kbd-macro</title>
+<type>Function</type>
+<arguments>start-save-kbd-macro</arguments>
+<package>editor</package>
+<description>
+キーボードマクロの記録を始めて、t を返します。すでに記録中なら nil を返します。
+</description>
+<seealso>stop-save-kbd-macro</seealso>
+<seealso>kbd-macro-saving-p</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>start-selection-as-line</title>
 <type>Function</type>
 <arguments>start-selection-as-line</arguments>
@@ -28203,6 +31575,34 @@ SEQUENCE を PREDICATE に従った順番に並び替えたものを返します
 </chapter>
 
 <chapter>
+<title>start-dde-server</title>
+<type>Function</type>
+<arguments>start-dde-server</arguments>
+<package>editor</package>
+<description>
+DDE サーバー (サービス名 Xyzzy) を登録して、ほかのプロセスから DDE で
+xyzzy を操作できるようにします。登録できれば t を返します。すでに登録して
+いれば何もせずに t を返します。
+
+登録すると、トピック Lisp の Execute 要求や、項目 Eval:式 の Request で
+送られた Lisp の式を、認証なしで評価します。同じデスクトップのほかの
+プロセスや、DDE のリンクを扱える文書 (表計算ソフトの DDE の式など) からも
+任意のコードを実行できるので、xyzzy 0.2.2.300 からは起動時には登録しません。
+以前のように外部のツールから DDE で xyzzy を操作するときは、.xyzzy に
+次のように書きます。
+
+  (start-dde-server)
+
+dde-initiate などのクライアントの機能は、登録しなくても使えます。
+</description>
+<seealso>stop-dde-server</seealso>
+<seealso>dde-server-running-p</seealso>
+<seealso>dde-initiate</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>start-xyzzy-server</title>
 <type>Function</type>
 <arguments>start-xyzzy-server</arguments>
@@ -28211,9 +31611,26 @@ SEQUENCE を PREDICATE に従った順番に並び替えたものを返します
 stop-xyzzy-serverの逆です。複数のxyzzy-serverが立ち上がっている状態で
 xyzzycli.exe が実行された場合、最後にアクティブになったほうが選択され
 るようです。
+
+xyzzycli.exe から送られた式は、認証なしで評価します。そのため、xyzzy と
+同じユーザーで動いていて、整合性レベルが xyzzy 以上のプロセスから送られた
+ものだけを受け付けます (ほかのユーザーのプロセスや、低い整合性レベルで動く
+サンドボックスなどからは受け付けません)。
 </description>
 <seealso>stop-xyzzy-server</seealso>
 <section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>status-window-stream-p</title>
+<type>Function</type>
+<arguments>status-window-stream-p STREAM</arguments>
+<package>editor</package>
+<description>
+STREAM がステータス行に出力するストリームなら t、それ以外なら nil を返します。
+</description>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -28229,6 +31646,35 @@ xyzzycli.exe が実行された場合、最後にアクティブになったほ�
 <link></link>
 <section>制御構造</section>
 <file>misc.l</file>
+</chapter>
+
+<chapter>
+<title>stop-dde-server</title>
+<type>Function</type>
+<arguments>stop-dde-server</arguments>
+<package>editor</package>
+<description>
+start-dde-server で登録した DDE サーバーの登録を取り消して、新しい DDE の
+接続を受け付けないようにします。nil を返します。
+</description>
+<seealso>start-dde-server</seealso>
+<seealso>dde-server-running-p</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>stop-save-kbd-macro</title>
+<type>Function</type>
+<arguments>stop-save-kbd-macro</arguments>
+<package>editor</package>
+<description>
+キーボードマクロの記録を終えて、記録したキーの並びを返します。記録中でなければ nil を
+返します。返されたものは command-execute で実行できます。
+</description>
+<seealso>start-save-kbd-macro</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -28284,6 +31730,27 @@ match-data で退避しておいた検索時点の状態を戻します。
 <seealso>match-data</seealso>
 <link></link>
 <section>検索・正規表現</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>stream-encoding</title>
+<type>Function</type>
+<arguments>stream-encoding STREAM</arguments>
+<package>editor</package>
+<description>
+ファイルストリームまたはソケットストリーム STREAM の、入出力の変換の方法を返し
+ます。ほかの種類のストリームなら nil を返します。
+
+  :canonical  Shift_JIS の 2 バイト文字を 1 文字として扱い、CR LF を改行 1 文字に
+              変換します。
+  :raw        Shift_JIS の 2 バイト文字を 1 文字として扱い、改行は変換しません。
+  :binary     1 バイトを 1 文字として扱い、何も変換しません。
+</description>
+<seealso>set-stream-encoding</seealso>
+<seealso>open</seealso>
+<seealso>connect</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -28391,6 +31858,20 @@ STRING1とSTRING2を大文字小文字に関係なく比較して「&gt;」の�
 <seealso>string-not-lessp</seealso>
 <seealso>string-not-greaterp</seealso>
 <section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>string-input-stream-p</title>
+<type>Function</type>
+<arguments>string-input-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が入力用の文字列ストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>make-string-input-stream</seealso>
+<seealso>string-stream-p</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -28540,6 +32021,20 @@ STRING1とSTRING2を大文字小文字に関係なく比較して「&gt;=」の�
 </chapter>
 
 <chapter>
+<title>string-output-stream-p</title>
+<type>Function</type>
+<arguments>string-output-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が出力用の文字列ストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>make-string-output-stream</seealso>
+<seealso>string-stream-p</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>string-replace-match</title>
 <type>Function</type>
 <arguments>string-replace-match STRING REPLACEMENT</arguments>
@@ -28584,6 +32079,21 @@ string-matchで検索した結果を使って文字列の置換を行います�
 <seealso>string-trim</seealso>
 <seealso>string-left-trim</seealso>
 <section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>string-stream-p</title>
+<type>Function</type>
+<arguments>string-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が文字列ストリーム (入力用または出力用) なら t、それ以外なら nil を返し
+ます。
+</description>
+<seealso>string-input-stream-p</seealso>
+<seealso>string-output-stream-p</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -29198,6 +32708,21 @@ aref と同じですが、 svref はベクタ(一次元配列)のみにアクセ
 </chapter>
 
 <chapter>
+<title>sxhash</title>
+<type>Function</type>
+<arguments>sxhash OBJECT</arguments>
+<package>lisp</package>
+<description>
+OBJECT のハッシュ値を整数で返します。equal で等しいオブジェクトのハッシュ値は
+等しくなります。
+</description>
+<seealso>make-hash-table</seealso>
+<seealso>equal</seealso>
+<section>ハッシュ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>symbol-function</title>
 <type>Function</type>
 <arguments>symbol-function SYMBOL</arguments>
@@ -29326,6 +32851,32 @@ OBJECTがsymbolならt、それ以外ならnilを返します。
   (symbolp x) == (typep x 'symbol)
 </description>
 <section>データ型</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>synonym-stream-p</title>
+<type>Function</type>
+<arguments>synonym-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM がシノニムストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>make-synonym-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>synonym-stream-symbol</title>
+<type>Function</type>
+<arguments>synonym-stream-symbol SYNONYM-STREAM</arguments>
+<package>lisp</package>
+<description>
+シノニムストリーム SYNONYM-STREAM が参照する変数のシンボルを返します。
+</description>
+<seealso>make-synonym-stream</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -30330,6 +33881,28 @@ IMEのON/OFFを制御します。
 </chapter>
 
 <chapter>
+<title>tree-equal</title>
+<type>Function</type>
+<arguments>tree-equal X Y &amp;key :test :test-not</arguments>
+<package>lisp</package>
+<description>
+X と Y が同じ形の木 (コンスの構造) で、対応する葉がすべて等しければ t、そうで
+なければ nil を返します。
+
+  :test     : 葉を比べる関数を指定します。指定しなければ eql を使います。
+  :test-not : 葉が異なることを調べる関数を指定します。
+
+使用例：
+  (tree-equal '(1 (2 3)) '(1 (2 3)))
+  =&gt; t
+</description>
+<seealso>equal</seealso>
+<seealso>copy-tree</seealso>
+<section>リスト</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>truename</title>
 <type>Function</type>
 <arguments>truename PATHNAME</arguments>
@@ -30396,6 +33969,19 @@ make-two-way-stream で作られた TWO-WAY-STREAM の入力元のストリー�
 <package>lisp</package>
 <description>
 make-two-way-stream で作られた TWO-WAY-STREAM の出力先のストリームを返します。
+</description>
+<seealso>make-two-way-stream</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>two-way-stream-p</title>
+<type>Function</type>
+<arguments>two-way-stream-p STREAM</arguments>
+<package>lisp</package>
+<description>
+STREAM が双方向ストリームなら t、それ以外なら nil を返します。
 </description>
 <seealso>make-two-way-stream</seealso>
 <section>入出力</section>
@@ -30599,6 +34185,20 @@ uninterned とは intern されていない状態を表します。
 </chapter>
 
 <chapter>
+<title>unlock-file</title>
+<type>Function</type>
+<arguments>unlock-file &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER が編集中のファイルに掛けた排他制御のロックを外します。戻り値は常に nil です。
+</description>
+<seealso>file-locked-p</seealso>
+<seealso>lock-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>unread-char</title>
 <type>Function</type>
 <arguments>unread-char CHARACTER &amp;optional INPUT-STREAM</arguments>
@@ -30765,6 +34365,21 @@ CLEANUP-FORM を実行します。
 <seealso>mode-line-format</seealso>
 <link></link>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>update-visited-file-modtime</title>
+<type>Function</type>
+<arguments>update-visited-file-modtime &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER が記録しているファイルの更新日時を、今のファイルの更新日時にします。nil を
+返します。
+</description>
+<seealso>clear-visited-file-modtime</seealso>
+<seealso>verify-visited-file-modtime</seealso>
+<section>バッファ</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -31242,6 +34857,19 @@ activate 時のバッファの最終更新日チェックを制御します。
 <seealso>virtual-bolp</seealso>
 <link></link>
 <section>ポジション</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>wait-object-p</title>
+<type>Function</type>
+<arguments>wait-object-p OBJECT</arguments>
+<package>editor</package>
+<description>
+OBJECT が wait-object なら t、それ以外なら nil を返します。wait-object は、
+xyzzycli.exe の -wait オプションで、バッファが削除されるのを待つために使われます。
+</description>
+<section>データ型</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -31822,6 +35450,43 @@ OBJECTを印字表現でストリームに出力します。
 </description>
 <seealso>read</seealso>
 <link></link>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>write-registry-literally</title>
+<type>Function</type>
+<arguments>write-registry-literally SECTION KEY VALUE</arguments>
+<package>editor</package>
+<description>
+レジストリの xyzzy のキーの下の SECTION に、KEY という名前で文字列 VALUE を書き込み
+ます。write-registry と違い、文字列を変換せずに、内部の表現のまま (バイナリの値と
+して) 書き込みます。t を返します。
+
+  KEY   : 値の名前です。nil なら SECTION の既定の値です。
+  VALUE : 書き込む文字列です。nil なら、KEY の値を削除します。
+</description>
+<seealso>write-registry</seealso>
+<seealso>read-registry</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>write-to-string</title>
+<type>Function</type>
+<arguments>write-to-string OBJECT &amp;key :escape :pretty :base :radix :circle :level :length :readably</arguments>
+<package>lisp</package>
+<description>
+OBJECT を write と同じように印字して、その結果を文字列で返します。キーワード引数は
+write と同じで、省略したものは対応する変数 (*print-escape* など) に従います。
+
+使用例：
+  (write-to-string 255 :base 16)
+  =&gt; "ff"
+</description>
+<seealso>write</seealso>
 <section>入出力</section>
 <file>builtin.l</file>
 </chapter>
@@ -34206,6 +37871,7 @@ FEATURE が *features* の要素であればそれ以降のリストを返しま
   :x64
   :ia64
   :wow64
+  :win64
 
 使用例：
   (+ 2 #+xyzzy 3 #+foo 4)
@@ -34228,6 +37894,10 @@ FEATURE が *features* の要素であればそれ以降のリストを返しま
   :x64
   :ia64
   :wow64
+
+  以下の値は 64bit 版の xyzzy でだけ設定されます。
+  :win64  (64bit 版の xyzzy であること。:x64 はマシンの種類なので、
+           32bit 版の xyzzy でも x64 版の Windows では設定されます)
 </description>
 <seealso>featurep</seealso>
 <link></link>
@@ -35192,6 +38862,34 @@ mc-load-library と違い、*load-path* にないファイルも読み込めま�
 <link></link>
 <section>エラー</section>
 <file>cmds.l</file>
+</chapter>
+
+<chapter>
+<title>quit-char</title>
+<type>Function</type>
+<arguments>quit-char</arguments>
+<package>editor</package>
+<description>
+処理を中断するキーの文字を返します。
+</description>
+<seealso>set-quit-char</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>quit-recursive-edit</title>
+<type>Function</type>
+<arguments>quit-recursive-edit &amp;optional SILENT</arguments>
+<package>editor</package>
+<description>
+いちばん内側の再帰編集 (ミニバッファの入力や main-loop) を、quit として中断します。
+SILENT が non-nil なら、中断したことをメッセージに表示しません。
+</description>
+<seealso>exit-recursive-edit</seealso>
+<seealso>main-loop</seealso>
+<section>ミニバッファ</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -36489,6 +40187,19 @@ FN と逆の結果（not）を返す関数を作り、その関数を返しま�
 </chapter>
 
 <chapter>
+<title>delete-auto-save-file</title>
+<type>Function</type>
+<arguments>delete-auto-save-file BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER の自動セーブファイルがあれば、削除します。t を返します。
+</description>
+<seealso>do-auto-save</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>delete-pseudo-frame</title>
 <type>Function</type>
 <arguments>delete-pseudo-frame &amp;optional (FRAME ed::*current-pseudo-frame*)</arguments>
@@ -36594,6 +40305,23 @@ FRAME のスロット selected-fn に関数が設定されている場合、そ�
 <link></link>
 <section>ウィンドウ</section>
 <file>pframe.l</file>
+</chapter>
+
+<chapter>
+<title>find-winhelp-path</title>
+<type>Function</type>
+<arguments>find-winhelp-path INDEX-FILENAME TOPIC</arguments>
+<package>editor</package>
+<description>
+WinHelp の索引ファイルから、トピック TOPIC が載っているヘルプファイルを探します。
+見つかれば、ヘルプファイルのパスとトピックを多値で返します。なければ nil を返します。
+
+  INDEX-FILENAME : 索引ファイル、またはそのリストです。
+  TOPIC          : 探すトピックです。
+</description>
+<seealso>html-help</seealso>
+<section>その他</section>
+<file>builtin.l</file>
 </chapter>
 
 <chapter>
@@ -37260,6 +40988,9 @@ ARG が与えられたとき (SV が non-nil のとき) は
   NOWARN : 指定されたファイルがすでに存在するときの動作
         non-nil   黙って上書きする
         nil       メッセージボックスを表示して確認する
+
+リモートのファイルは /ssh:HOST:PATH などの名前で保存され、復元するときに、接続し
+て開いてよいかを確認します。
 </description>
 <seealso>load-session</seealso>
 <link></link>
@@ -37599,6 +41330,19 @@ BUFFER1 と BUFFER2 の指定された区間の内容が等しいか比べます
 </chapter>
 
 <chapter>
+<title>compare-file</title>
+<type>Function</type>
+<arguments>compare-file PATHNAME1 PATHNAME2</arguments>
+<package>editor</package>
+<description>
+2 つのファイルの内容が同じなら t、違うなら nil を返します。
+</description>
+<seealso>file-length</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>process-marker</title>
 <type>Function</type>
 <arguments>process-marker PROCESS</arguments>
@@ -37670,6 +41414,23 @@ process-filter をセットした場合は、マーカーに対する処理は�
 <seealso>detect-char-encoding</seealso>
 <link></link>
 <section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>convert-to-SFX</title>
+<type>Function</type>
+<arguments>convert-to-SFX ARCHIVE-FILE &amp;optional OPTION-STRING</arguments>
+<package>editor</package>
+<description>
+書庫 ARCHIVE-FILE から、自己展開形式の書庫を作ります。書庫 DLL の機能を使うので、作れる
+形式は DLL によります。t を返します。
+
+  OPTION-STRING : 書庫 DLL に渡すオプションです。
+</description>
+<seealso>create-archive</seealso>
+<seealso>extract-archive</seealso>
+<section>ファイルシステム</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -37814,6 +41575,9 @@ write-file で APPEND を non-nil にした場合と同じです。
 <description>
 バッファの内容を FILENAME に書き込みます。
 同時にバッファ名およびバッファに関連付けられたファイルも変更します。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。リモートに同じ
+名前のファイルがあれば、上書きしてよいかを確認します。
 </description>
 <seealso>save-buffer</seealso>
 <seealso>write-file</seealso>
@@ -37835,6 +41599,9 @@ write-file で APPEND を non-nil にした場合と同じです。
   APPEND        : non-nil ならファイルに追加します。
   CHAR-ENCODING : エンコーディングを指定します。
   EOL-CODE      : 改行コードを指定します。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。リモートに同じ
+名前のファイルがあれば、上書きしてよいかを確認します。
 </description>
 <seealso>append-file</seealso>
 <seealso>save-buffer</seealso>
@@ -37856,6 +41623,8 @@ write-file で APPEND を non-nil にした場合と同じです。
 
   ENCODING : エンコーディングを指定します。
   NOMSG    : non-nil ならステータスバーに経過メッセージを表示しません。
+
+FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できます。
 </description>
 <seealso>find-file</seealso>
 <seealso>insert-file-contents</seealso>
@@ -38427,6 +42196,21 @@ Lisp 処理系のバージョンを返します。
 </chapter>
 
 <chapter>
+<title>get-ime-composition-string</title>
+<type>Function</type>
+<arguments>get-ime-composition-string</arguments>
+<package>editor</package>
+<description>
+IME で最後に確定した文字列を、(変換結果 . 読み) で返します。なければ nil を返し
+ます。記録は消しません。
+</description>
+<seealso>pop-ime-composition-string</seealso>
+<seealso>set-ime-read-string</seealso>
+<section>その他</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>get-ime-mode</title>
 <type>Function</type>
 <arguments>get-ime-mode</arguments>
@@ -38441,6 +42225,20 @@ IMEのON/OFF状態を返します。
 <seealso>toggle-ime</seealso>
 <link></link>
 <section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>html-help</title>
+<type>Function</type>
+<arguments>html-help HELP-FILENAME KEYWORD</arguments>
+<package>editor</package>
+<description>
+HTML ヘルプ (.chm) のファイル HELP-FILENAME を開いて、KEYWORD を索引から探して表示し
+ます。表示できれば t、できなければ nil を返します。
+</description>
+<seealso>find-winhelp-path</seealso>
+<section>その他</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -39424,6 +43222,7 @@ INTEGERの1の補数(2進数表現で0と1を反転させたもの)を返しま�
 
 <chapter>
 <title>logandc1</title>
+<type>Function</type>
 <arguments>logandc1 X Y</arguments>
 <package>lisp</package>
 <description>
@@ -39444,6 +43243,7 @@ Xの1の補数 と Y のビット毎の論理積を返します。
 
 <chapter>
 <title>logandc2</title>
+<type>Function</type>
 <arguments>logandc2 X Y</arguments>
 <package>lisp</package>
 <description>
@@ -39628,11 +43428,73 @@ tagbody や prog の中で指定されたタグへジャンプします。
 <package>editor</package>
 <description>
 新規に作ったバッファの文字エンコーディングのデフォルト値です。
+
+Lisp が一時的に使うものも含めて、すべてのバッファに使われます。find-file で開いた
+新しいファイルなどでは、代わりに *find-file-default-encoding* が使われます。
 </description>
 <seealso>buffer-fileio-encoding</seealso>
 <seealso>*default-eol-code*</seealso>
+<seealso>*find-file-default-encoding*</seealso>
 <section>バッファ</section>
 <file></file>
+</chapter>
+
+<chapter>
+<title>*find-file-default-encoding*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+新しいファイルと、文字コードを判定できないファイル (ASCII だけのもの) に使う
+文字コードです。初期値は *encoding-utf8n* (BOM なしの UTF-8) です。
+
+find-file などで開いたファイルと、ファイルのないバッファを利用者が名前を付けて
+保存するときに使います。Lisp から write-file や write-region で書き出すときの
+文字コードは変わりません。
+
+nil なら *default-fileio-encoding* を使います。*default-fileio-encoding* を
+Shift_JIS 以外に変えているときも、そちらを使います。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。それより前は、いつも
+  *default-fileio-encoding* を使っていました。
+</description>
+<seealso>*confirm-encoding-alist*</seealso>
+<seealso>*default-fileio-encoding*</seealso>
+<section>バッファ</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
+<title>*confirm-encoding-alist*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*find-file-default-encoding* の文字コードのままでは、日本語を正しく読めないことが
+あるファイルと、代わりに勧める文字コードの連想リストです。
+(ファイル名の正規表現 . 文字コード) を並べます。大文字と小文字は区別しません。
+
+新しいファイルや ASCII だけだったファイルを、日本語などを含めて初めて保存するとき
+に、文字コードを変えるかを確認します。答えは、ファイルを閉じるまで有効です。
+自分で文字コードを変えたときと、リモートや WSL のファイルでは確認しません。
+
+初期値:
+  Shift_JIS        : .bat .cmd .vbs .wsf .reg .ini .inf
+  BOM 付きの UTF-8 : .ps1 .psm1 .psd1
+
+nil なら確認しません。
+
+例:
+  ;; Excel で開く CSV も確認する
+  (push '("\\.csv$" . *encoding-utf8*) *confirm-encoding-alist*)
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>*find-file-default-encoding*</seealso>
+<section>バッファ</section>
+<file>files.l</file>
 </chapter>
 
 <chapter>
@@ -40291,6 +44153,100 @@ OLEオートメーション・サーバを作成します。
 </chapter>
 
 <chapter>
+<title>ole-drop-files</title>
+<type>Function</type>
+<arguments>ole-drop-files PATH CLSID-STRING DIRECTORY FILES</arguments>
+<package>editor</package>
+<description>
+ファイルを、別のファイルの上にエクスプローラでドロップしたときと同じ処理をします。
+受け付けられれば t、受け付けられなければ nil を返します。
+
+  PATH         : ドロップ先のファイルです。
+  CLSID-STRING : ドロップを処理する COM のクラス ID または ProgID です。
+  DIRECTORY    : ドロップするファイルがあるディレクトリです。
+  FILES        : ドロップするファイル名のリストです。DIRECTORY からの名前を指定します。
+
+64bit 版の xyzzy から使えるのは、64bit 版の COM だけです。
+</description>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>ole-enumerator-create</title>
+<type>Function</type>
+<arguments>ole-enumerator-create OBJECT</arguments>
+<package>editor</package>
+<description>
+OLE のコレクション OBJECT の要素を順に取り出すための、列挙子を作って返します。OBJECT が
+列挙に対応していなければエラーになります。普通は、これを直接使わずにマクロ
+ole-for-each を使います。
+
+使用例：
+  (let ((e (ole-enumerator-create collection)))
+    (loop
+      (let ((x (ole-enumerator-next e)))
+        (when (eq x :empty)
+          (return))
+        (print x))))
+</description>
+<seealso>ole-enumerator-next</seealso>
+<seealso>ole-method</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>ole-enumerator-next</title>
+<type>Function</type>
+<arguments>ole-enumerator-next OBJECT</arguments>
+<package>editor</package>
+<description>
+列挙子 OBJECT から、次の要素を取り出して返します。もう要素がなければ :empty を返し
+ます。
+</description>
+<seealso>ole-enumerator-create</seealso>
+<seealso>ole-enumerator-reset</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>ole-enumerator-reset</title>
+<type>Function</type>
+<arguments>ole-enumerator-reset OBJECT</arguments>
+<package>editor</package>
+<description>
+列挙子 OBJECT を最初の要素に戻します。戻せれば t、戻せなければ nil を返します。
+</description>
+<seealso>ole-enumerator-create</seealso>
+<seealso>ole-enumerator-next</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>ole-enumerator-skip</title>
+<type>Function</type>
+<arguments>ole-enumerator-skip OBJECT &amp;optional COUNT</arguments>
+<package>editor</package>
+<description>
+列挙子 OBJECT の要素を COUNT 個読み飛ばします。読み飛ばせれば t、要素が足りなければ
+nil を返します。
+
+  COUNT : 読み飛ばす数です。省略すると 1 です。
+
+補足：
+  xyzzy 0.2.2.253 までは、COUNT を省略すると異常終了し、指定しても 1 つしか読み飛ばし
+  ませんでした。
+</description>
+<seealso>ole-enumerator-next</seealso>
+<seealso>ole-enumerator-reset</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>ole-get-object</title>
 <type>Function</type>
 <arguments>ole-get-object PROGRAM-ID</arguments>
@@ -40529,6 +44485,22 @@ OLEオブジェクトのイベントハンドラを設定します。
 </description>
 <seealso>ole-create-event-sink</seealso>
 <seealso>OLEオートメーションの使用例</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:get-documentation-string</title>
+<type>Function</type>
+<arguments>get-documentation-string SYMBOL INDICATOR APROPOS-P PATH</arguments>
+<package>system</package>
+<description>
+SYMBOL の属性 INDICATOR に入っているドキュメント文字列を返します。属性の値が文字列
+ではなく整数なら、ドキュメントのファイル PATH (etc/DOC) の中の位置とみなして、そこ
+から読み込みます。どちらでもなければ nil を返します。
+
+  APROPOS-P : non-nil なら、apropos の一覧に表示するための形で返します。
+</description>
 <section>システム</section>
 <file>builtin.l</file>
 </chapter>
@@ -40819,6 +44791,25 @@ Control キーの状態を多値で返します。
 </chapter>
 
 <chapter>
+<title>si:copy-chunk</title>
+<type>Function</type>
+<arguments>copy-chunk FROM-CHUNK TO-CHUNK &amp;optional SIZE FROM-OFFSET TO-OFFSET</arguments>
+<package>system</package>
+<description>
+チャンク FROM-CHUNK の内容を TO-CHUNK にコピーして、t を返します。領域が重なって
+いてもかまいません。
+
+  SIZE        : コピーする長さ (バイト数) です。省略すると、両方の領域に収まる
+                最大の長さをコピーします。
+  FROM-OFFSET : コピー元の開始位置です。省略すると先頭からです。
+  TO-OFFSET   : コピー先の開始位置です。省略すると先頭からです。
+</description>
+<seealso>si:fill-chunk</seealso>
+<section>チャンク</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:meta-pressed</title>
 <type>Function</type>
 <arguments>meta-pressed</arguments>
@@ -40878,6 +44869,166 @@ xyzzyが管理者として実行されているならtを返します。
 </chapter>
 
 <chapter>
+<title>socket-stream-get-timeout</title>
+<type>Function</type>
+<arguments>socket-stream-get-timeout STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM のタイムアウトを秒数で返します。タイムアウトしない設定なら
+nil を返します。
+</description>
+<seealso>socket-stream-set-timeout</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-local-address</title>
+<type>Function</type>
+<arguments>socket-stream-local-address STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、自分の側の IP アドレスを "127.0.0.1" のような文字列で
+返します。
+</description>
+<seealso>socket-stream-local-port</seealso>
+<seealso>socket-stream-peer-address</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-local-name</title>
+<type>Function</type>
+<arguments>socket-stream-local-name STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、自分の側のアドレスに対応するホスト名を返します。名前が
+分からなければ nil を返します。
+</description>
+<seealso>socket-stream-local-address</seealso>
+<seealso>socket-stream-peer-name</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-local-port</title>
+<type>Function</type>
+<arguments>socket-stream-local-port STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、自分の側のポート番号を返します。
+</description>
+<seealso>socket-stream-local-address</seealso>
+<seealso>socket-stream-peer-port</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-p</title>
+<type>Function</type>
+<arguments>socket-stream-p STREAM</arguments>
+<package>editor</package>
+<description>
+STREAM がソケットストリームなら t、それ以外なら nil を返します。
+</description>
+<seealso>connect</seealso>
+<seealso>make-listen-socket</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-peer-address</title>
+<type>Function</type>
+<arguments>socket-stream-peer-address STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、相手の側の IP アドレスを "127.0.0.1" のような文字列で
+返します。
+</description>
+<seealso>socket-stream-peer-port</seealso>
+<seealso>socket-stream-local-address</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-peer-name</title>
+<type>Function</type>
+<arguments>socket-stream-peer-name STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、相手の側のアドレスに対応するホスト名を返します。名前が
+分からなければ nil を返します。
+</description>
+<seealso>socket-stream-peer-address</seealso>
+<seealso>socket-stream-local-name</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-peer-port</title>
+<type>Function</type>
+<arguments>socket-stream-peer-port STREAM</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の、相手の側のポート番号を返します。
+</description>
+<seealso>socket-stream-peer-address</seealso>
+<seealso>socket-stream-local-port</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-send-oob-data</title>
+<type>Function</type>
+<arguments>socket-stream-send-oob-data STREAM DATA</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM に、文字列 DATA を帯域外データ (TCP の緊急データ) として
+送ります。nil を返します。
+</description>
+<seealso>socket-stream-set-oob-inline</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-set-oob-inline</title>
+<type>Function</type>
+<arguments>socket-stream-set-oob-inline STREAM ON</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM で受け取った帯域外データを、通常のデータと同じように読める
+ようにするかを設定して、t を返します。ON が non-nil なら、読めるようにします。
+</description>
+<seealso>socket-stream-send-oob-data</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>socket-stream-set-timeout</title>
+<type>Function</type>
+<arguments>socket-stream-set-timeout STREAM TIMEOUT</arguments>
+<package>editor</package>
+<description>
+ソケットストリーム STREAM の送信と受信のタイムアウトを設定して、nil を返します。
+
+  TIMEOUT : 秒数 (整数または浮動小数点数) です。nil か負の数なら、タイムアウト
+            しません。
+</description>
+<seealso>socket-stream-get-timeout</seealso>
+<section>入出力</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>socket-stream-ssl-p</title>
 <type>Function</type>
 <arguments>socket-stream-ssl-p STREAM</arguments>
@@ -40933,9 +45084,9 @@ STREAMがすでにSSLストリームなら何もせずnilを返します。
 補足：
   xyzzy 0.2.2.248 から利用可能です。
 </description>
-<section>入出力</section>
 <seealso>connect</seealso>
 <seealso>socket-stream-ssl-p</seealso>
+<section>入出力</section>
 <file>builtin.l</file>
 </chapter>
 
@@ -41079,6 +45230,1134 @@ non-nil ならば削除バッファとクリップボードを同期します。
 <link></link>
 <section>ファイラ</section>
 <file>filer.l</file>
+</chapter>
+
+<chapter>
+<title>si:shift-jis-string-p</title>
+<type>Function</type>
+<arguments>shift-jis-string-p STRING</arguments>
+<package>system</package>
+<description>
+STRINGの文字がすべてShift_JIS（CP932）で表せるならtを返します。
+ほかのファイルの関数では、Shift_JISで表せない文字を含む名前のファイルを扱えません。
+</description>
+<seealso>si:unicode-file-information</seealso>
+<section>文字列</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-create-directory</title>
+<type>Function</type>
+<arguments>unicode-create-directory PATH</arguments>
+<package>system</package>
+<description>
+ディレクトリPATHを作成します。PATHにはShift_JISで表せない文字を使えます。
+PATHは絶対パスで指定します。すでにあるときはエラーになります。
+</description>
+<seealso>si:unicode-move-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-file-information</title>
+<type>Function</type>
+<arguments>unicode-file-information PATH</arguments>
+<package>system</package>
+<description>
+ファイルPATHの情報を、(属性 サイズ 更新時刻)のリストで返します。
+PATHがなければnilを返します。PATHにはShift_JISで表せない文字を使えます。
+更新時刻はuniversal-timeです。
+</description>
+<seealso>si:unicode-move-file</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:unicode-move-file</title>
+<type>Function</type>
+<arguments>unicode-move-file FROM TO &amp;optional OVERWRITE</arguments>
+<package>system</package>
+<description>
+ファイルFROMの名前をTOに変えます（別のドライブにも移動できます）。
+FROMとTOにはShift_JISで表せない文字を使えます。
+
+  OVERWRITE : nil      TOがすでにあるときはエラーになります。
+              nil以外  TOを置き換えます。書き込み禁止でも置き換えます。
+</description>
+<seealso>si:unicode-file-information</seealso>
+<section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>exclude-current-directory-from-program-search</title>
+<type>Function</type>
+<arguments>exclude-current-directory-from-program-search &amp;optional EXCLUDE</arguments>
+<package>editor</package>
+<description>
+名前だけを指定して外部プログラムを起動したときに、カレントディレクトリから
+探さないようにします。
+
+  EXCLUDE : nilを指定すると、元に戻します（既定はt）。
+
+Windowsは、名前だけのプログラムをPATHより先にカレントディレクトリから探すので、
+編集中のファイルのあるフォルダに同じ名前のプログラムが置いてあると、それを起動
+してしまいます。他人から受け取ったフォルダを扱うときは、.xyzzyに書いておくと
+安全です。
+
+xyzzyから起動したプログラムやバッチファイルにも引き継がれるので、カレント
+ディレクトリのバッチファイルなどを名前だけで呼んでいると動かなくなります。
+.\foo のように場所を書けば実行できます。
+
+シェル、diff、ispell など、xyzzy自身が使うプログラムは、この設定に関係なく、
+カレントディレクトリからは起動しません。
+
+使用例：
+  (exclude-current-directory-from-program-search)
+</description>
+<seealso>execute-shell-command</seealso>
+<seealso>call-process</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>set-process-query-on-exit-flag</title>
+<type>Function</type>
+<arguments>set-process-query-on-exit-flag PROCESS FLAG</arguments>
+<package>editor</package>
+<description>
+xyzzyを終了するときに、PROCESSが動いていれば確認するかどうかを指定します。
+
+  PROCESS : プロセスを指定します。
+  FLAG    : nilなら、確認せずに終了させます。nil以外なら確認します（既定）。
+
+FLAGを返します。プロセスがすでに終了していればnilを返します。
+</description>
+<seealso>process-query-on-exit-flag</seealso>
+<seealso>make-process</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>process-query-on-exit-flag</title>
+<type>Function</type>
+<arguments>process-query-on-exit-flag PROCESS</arguments>
+<package>editor</package>
+<description>
+xyzzyを終了するときに、PROCESSが動いていれば確認するならtを返します。
+</description>
+<seealso>set-process-query-on-exit-flag</seealso>
+<section>プロセス</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:kbd-macro-running-p</title>
+<type>Function</type>
+<arguments>kbd-macro-running-p</arguments>
+<package>system</package>
+<description>
+キーボードマクロを実行していれば t を返します。マクロの最後のキーで呼ばれた
+コマンドの処理が終わるまでは、実行中とみなします。
+</description>
+<seealso>kbd-macro-saving-p</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:set-kbd-secret-mode</title>
+<type>Function</type>
+<arguments>set-kbd-secret-mode FLAG</arguments>
+<package>system</package>
+<description>
+FLAG が nil でなければ、パスワードなどの秘密の文字を読む状態にします。nil なら元に
+戻します。前の状態を t か nil で返します。
+
+この状態の間に read-char などで読んだキーは、記録中のキーボードマクロにも、
+get-recent-keys で得られる最近のキーにも残りません。キーボードマクロを実行していても、
+マクロの続きではなくキーボードから読みます。
+
+必ず元に戻るように、unwind-protect の中で使ってください。
+
+使用例：
+  (let ((old (si:set-kbd-secret-mode t)))
+    (unwind-protect
+        (read-char *keyboard*)
+      (si:set-kbd-secret-mode old)))
+</description>
+<seealso>get-recent-keys</seealso>
+<seealso>start-save-kbd-macro</seealso>
+<section>キーマップ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>open-terminal</title>
+<type>Function</type>
+<arguments>open-terminal &amp;optional LOCAL</arguments>
+<package>editor</package>
+<description>
+カレントバッファのファイルのディレクトリで、端末のウィンドウを開きます。
+Windows Terminal があれば Windows Terminal で、なければ普通のコンソールで
+開きます。
+
+リモートのファイル (/ssh: など) と WSL のファイルのバッファでは、
+接続先のログインシェルを開きます。shell と違って本物の端末なので、vim や
+top のように画面全体を使うプログラムも使えます。
+
+  LOCAL : non-nil なら、必ずローカルの端末を開きます。
+          対話的に呼び出したときは前置引数です。
+
+xyzzy とは別に接続するので、パスワードなどは端末で入力します。xyzzy が覚えて
+いるパスワードは使いません。xyzzy を終了しても端末は残ります。
+</description>
+<seealso>shell</seealso>
+<seealso>run-console</seealso>
+<seealso>*open-terminal-use-windows-terminal*</seealso>
+<section>プロセス</section>
+<file>terminal.l</file>
+</chapter>
+
+<chapter>
+<title>*open-terminal-use-windows-terminal*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+nil なら、open-terminal は Windows Terminal があっても普通のコンソールの
+ウィンドウを開きます。初期値は t です。
+</description>
+<seealso>open-terminal</seealso>
+<section>プロセス</section>
+<file>terminal.l</file>
+</chapter>
+
+<chapter>
+<title>register-remote-file-handler</title>
+<type>Function</type>
+<arguments>register-remote-file-handler METHODS HANDLER</arguments>
+<package>editor</package>
+<description>
+/方式:場所:パス (/ssh:HOST:PATH など) という名前のファイルを扱う関数を登録します。
+ファイルを開く・保存する、ファイル名の補完、ファイラー、Grep、シェルなどが、この
+形の名前を渡されると、登録した関数を呼びます。
+
+  METHODS : 方式の名前のリストです。名前には、小文字の英字で始まる 2 文字以上の、
+            小文字の英数字と - と _ を使えます。
+            すでに登録してある方式は、置き換えます。
+  HANDLER : 操作の名前 (キーワード) と、その引数で呼ばれる関数 (シンボル) です。
+
+操作の一覧は、lisp/remote.l の先頭のコメントにあります。
+
+使用例:
+  (register-remote-file-handler '("foo") 'foo-file-handler)
+  (defun foo-file-handler (operation &amp;rest args)
+    (case operation
+      (:find-file (foo-find-file (car args)))
+      ;; 関係のないものには nil を返す
+      ((:buffer-directory :shell-buffer-p :wsl-shell) nil)
+      (t (error "使えない操作です: ~S" operation))))
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>remote-file-name-p</seealso>
+<seealso>remote-file-operation</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-file-name-p</title>
+<type>Function</type>
+<arguments>remote-file-name-p STRING</arguments>
+<package>editor</package>
+<description>
+STRING が、register-remote-file-handler で登録した方式のファイルの名前
+(/ssh:HOST:PATH など) なら t を返します。接続はしません。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<seealso>remote-file-operation</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-file-operation</title>
+<type>Function</type>
+<arguments>remote-file-operation OPERATION NAME &amp;rest ARGS</arguments>
+<package>editor</package>
+<description>
+NAME の方式に登録した関数を、OPERATION、NAME、ARGS を引数にして呼び、その値を
+返します。登録がなければエラーになります。
+
+使用例:
+  ;; リモートにファイルがあるか調べる
+  (remote-file-operation :file-exist-p "/ssh:host:/etc/hosts")
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<seealso>remote-file-name-p</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>remote-buffer-directory</title>
+<type>Function</type>
+<arguments>remote-buffer-directory &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前
+(/ssh:HOST:DIR/ など) を返します。そうでなければ nil を返します。
+BUFFER を省くと、カレントバッファを調べます。
+
+補足：
+  xyzzy 0.2.2.300 から利用可能です。
+</description>
+<seealso>register-remote-file-handler</seealso>
+<section>ファイルシステム</section>
+<file>remote.l</file>
+</chapter>
+
+<chapter>
+<title>*remote-default-eol-code*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+リモートと WSL (//wsl.localhost/...) の新しいファイルと、改行のないファイルに
+使う改行コードです。まだファイルに保存していないバッファを、そこに保存するときにも
+使います。
+初期値は *eol-lf* です。nil なら *default-eol-code* を使います。
+
+例:
+  ;; CRLF にする
+  (setq *remote-default-eol-code* *eol-crlf*)
+</description>
+<seealso>*default-eol-code*</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
+<title>http-request</title>
+<type>Function</type>
+<arguments>http-request METHOD URL &amp;key :headers :body :request-encoding :response-encoding :decode-content :redirect :ssl-verify-mode :timeout :proxy :error</arguments>
+<package>editor</package>
+<description>
+HTTP / HTTPS のリクエストを送り、レスポンス (http-response) を返します。
+使う前に (require "http") が必要です。
+
+  METHOD             : "GET" などのメソッド
+  URL                : http:// か https:// で始まる URL
+  :headers           : 送るヘッダーの連想リスト。既定のヘッダーも置き換えられ
+                       ます。値が nil のヘッダーは送りません。
+  :body              : 送る本文の文字列
+  :request-encoding  : 本文を送るときの文字コード (既定は BOM なしの UTF-8)。
+                       :binary なら変換しません。
+  :response-encoding : 受け取った本文の文字コード
+                       :auto   Content-Type の charset に従います。なければ、
+                               テキストは判定し (できなければ UTF-8)、ほかは
+                               バイト列のままにします (既定)。
+                       :binary バイト列のままにします。
+                       文字コード  その文字コードとして変換します。
+  :decode-content    : nil なら、Content-Encoding が gzip の本文を展開せずに返しま
+                       す (既定は t)。.tar.gz などをそのまま保存するときに使います。
+  :redirect          : リダイレクトをたどる回数
+                       (既定は *http-max-redirects*)。nil か 0 ならたどりません。
+  :ssl-verify-mode   : :peer なら証明書を検証します (既定)。
+                       :none なら検証しません。
+  :timeout           : 受信を待つ秒数 (既定は *http-timeout*)
+  :proxy             : 使うプロキシ (既定は *http-proxy*)。nil なら使いません。
+  :error             : non-nil なら、ステータスが 400 以上のときに http-error の
+                       エラーにします。既定では、エラーにせずに返します。
+
+gzip と chunked に対応しています。https から http へのリダイレクトはエラーに
+なります。ほかのホストへのリダイレクトでは、Authorization などの認証の
+ヘッダーを送りません。Cookie の保存と、サーバーの認証には対応していません。
+受信を待っている間は、C-g で中断できます。
+
+例:
+  (require "http")
+  (http-response-status
+   (http-request "PUT" "https://example.com/items/1"
+                 :headers '(("Content-Type" . "application/json"))
+                 :body "{\"name\": \"xyzzy\"}"))
+</description>
+<seealso>http-get</seealso>
+<seealso>http-post</seealso>
+<seealso>http-head</seealso>
+<seealso>http-response</seealso>
+<seealso>http-error</seealso>
+<seealso>connect</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-get</title>
+<type>Function</type>
+<arguments>http-get URL &amp;rest KEYS</arguments>
+<package>editor</package>
+<description>
+URL を GET して、レスポンス (http-response) を返します。
+KEYS は http-request のキーワード引数と同じです。
+使う前に (require "http") が必要です。
+
+例:
+  (require "http")
+  (http-response-body (http-get "https://www.example.com/"))
+</description>
+<seealso>http-request</seealso>
+<seealso>http-post</seealso>
+<seealso>http-head</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-head</title>
+<type>Function</type>
+<arguments>http-head URL &amp;rest KEYS</arguments>
+<package>editor</package>
+<description>
+URL を HEAD して、レスポンス (http-response) を返します。本文は空になります。
+KEYS は http-request のキーワード引数と同じです。
+使う前に (require "http") が必要です。
+</description>
+<seealso>http-request</seealso>
+<seealso>http-get</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-post</title>
+<type>Function</type>
+<arguments>http-post URL BODY &amp;rest KEYS &amp;key :content-type :headers</arguments>
+<package>editor</package>
+<description>
+URL に BODY を POST して、レスポンス (http-response) を返します。
+使う前に (require "http") が必要です。
+
+  :content-type : Content-Type ヘッダーの値
+                  (既定は application/x-www-form-urlencoded)。:headers に
+                  Content-Type があれば、そちらを使います。
+
+ほかのキーワード引数は http-request と同じです。
+
+例:
+  (require "http")
+  (http-post "https://example.com/form" (http-form-encode '(("q" . "日本語"))))
+  (http-post "https://example.com/api" "{\"q\": 1}"
+             :content-type "application/json")
+</description>
+<seealso>http-request</seealso>
+<seealso>http-form-encode</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response</title>
+<type>Misc</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などが返す、HTTP のレスポンスを表す構造体です。
+以下の関数で要素を取り出します。
+
+  http-response-status  : ステータス (200 など)
+  http-response-reason  : 理由 ("OK" など)
+  http-response-headers : ヘッダーの連想リスト
+  http-response-body    : 本文
+  http-response-url     : 最後にリクエストした URL
+</description>
+<seealso>http-request</seealso>
+<seealso>http-response-status</seealso>
+<seealso>http-response-header</seealso>
+<seealso>http-response-body</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-p</title>
+<type>Function</type>
+<arguments>http-response-p OBJECT</arguments>
+<package>editor</package>
+<description>
+OBJECT が http-response なら t を、そうでなければ nil を返します。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-status</title>
+<type>Function</type>
+<arguments>http-response-status RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のステータスを整数で返します (200 など)。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-reason</title>
+<type>Function</type>
+<arguments>http-response-reason RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のステータスの理由を文字列で返します ("OK" など)。
+空のこともあるので、判断には http-response-status を使ってください。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-headers</title>
+<type>Function</type>
+<arguments>http-response-headers RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE のヘッダーを、(("content-type" . "text/html") ...) の形の連想リストで
+返します。名前は小文字です。
+</description>
+<seealso>http-response</seealso>
+<seealso>http-response-header</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-header</title>
+<type>Function</type>
+<arguments>http-response-header RESPONSE NAME</arguments>
+<package>editor</package>
+<description>
+RESPONSE のヘッダー NAME の値を返します。なければ nil を返します。
+NAME の大文字と小文字は区別しません。同じ名前のヘッダーが複数あれば、", " で
+つないで返します。
+
+例:
+  (http-response-header response "Content-Type")
+</description>
+<seealso>http-response-headers</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-body</title>
+<type>Function</type>
+<arguments>http-response-body RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE の本文を文字列で返します。文字コードの変換は、http-request の
+:response-encoding で決まります。バイト列のときは、文字コードが 0〜255 の文字の
+文字列です。
+</description>
+<seealso>http-response</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-response-url</title>
+<type>Function</type>
+<arguments>http-response-url RESPONSE</arguments>
+<package>editor</package>
+<description>
+RESPONSE を受け取った URL を返します。リダイレクトをたどったときは、最後に
+リクエストした URL です。
+</description>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-form-encode</title>
+<type>Function</type>
+<arguments>http-form-encode ALIST &amp;optional ENCODING</arguments>
+<package>editor</package>
+<description>
+連想リスト ((名前 . 値) ...) を、application/x-www-form-urlencoded の文字列に
+します。ENCODING は文字コードで、既定は BOM なしの UTF-8 です。
+
+例:
+  (http-form-encode '(("q" . "日本語") ("n" . 1)))
+  =&gt; "q=%E6%97%A5%E6%9C%AC%E8%AA%9E&amp;n=1"
+</description>
+<seealso>http-url-encode</seealso>
+<seealso>http-post</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-url-encode</title>
+<type>Function</type>
+<arguments>http-url-encode STRING &amp;optional ENCODING</arguments>
+<package>editor</package>
+<description>
+STRING を、URL の一部として使えるようにエンコードします。英数字と - . _ ~ の
+ほかは %XX になります。/ も %2F になるので、URL 全体ではなく、クエリの値などの
+部分ごとに使います。ENCODING は文字コードで、既定は BOM なしの UTF-8 です。
+
+例:
+  (http-url-encode "日本 a/b~")
+  =&gt; "%E6%97%A5%E6%9C%AC%20a%2Fb~"
+</description>
+<seealso>http-form-encode</seealso>
+<seealso>si:www-url-encode</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-error</title>
+<type>Misc</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+HTTP のレスポンスが正しくないとき、大きすぎるとき、https から http に
+リダイレクトされたときや、http-request の :error が non-nil でステータスが
+400 以上のときのエラーです。simple-error の一種です。
+
+例:
+  (handler-case
+      (http-get "https://example.com/none" :error t)
+    (http-error (c)
+      (let ((response (http-error-response c)))
+        (and response (http-response-status response)))))
+</description>
+<seealso>http-error-response</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>http-error-response</title>
+<type>Function</type>
+<arguments>http-error-response CONDITION</arguments>
+<package>editor</package>
+<description>
+ステータスが 400 以上のために http-error になったとき、そのレスポンス
+(http-response) を返します。ほかの原因の http-error では nil を返します。
+</description>
+<seealso>http-error</seealso>
+<seealso>http-response</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-user-agent*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などが送る User-Agent ヘッダーです。初期値は "xyzzy-http/1.0" です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-timeout*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで受信を待つ秒数の既定値です。初期値は 60 です。
+nil なら無制限に待ちます。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-max-redirects*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで、リダイレクトをたどる回数の既定値です。初期値は 5 です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-max-response-size*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで受け取る本文の、最大のバイト数です。gzip を展開したあとの
+大きさにも使います。超えると http-error になります。初期値は 104857600
+(100 MB) です。nil なら無制限です。
+</description>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>shell</title>
+<type>Function</type>
+<arguments>shell &amp;optional LOCAL</arguments>
+<package>editor</package>
+<description>
+シェルのバッファを開きます。シェルは *eshell* のプログラムです。
+
+リモートのファイル (/ssh: など) と WSL のファイルのバッファでは、
+そのファイルのディレクトリで、接続先のシェルを開きます。
+
+  LOCAL : non-nil なら、必ずローカルのシェルを開きます。
+          対話的に呼び出したときは前置引数です。
+
+バッファでは、以下のキーが使えます。
+
+  RET     : 入力した行をシェルに送る (shell-send-input)
+  C-j     : 改行コードを変えて送る (shell-alternate-send-input)
+  C-c C-c : 実行中のコマンドを止める (shell-send-interrupt)
+
+vim や top のように画面全体を使うプログラムは使えません。open-terminal を使って
+ください。
+</description>
+<seealso>open-terminal</seealso>
+<seealso>shell-send-input</seealso>
+<seealso>*eshell*</seealso>
+<seealso>*shell-mode-hook*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-send-input</title>
+<type>Function</type>
+<arguments>shell-send-input</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、入力した行をシェルに送ります。前のプロンプトの行にいる
+ときは、その行のコマンドをもう一度送ります。
+
+リモートのシェルがパスワードを求めているときは、ミニバッファで入力します。
+</description>
+<seealso>shell</seealso>
+<seealso>shell-alternate-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-alternate-send-input</title>
+<type>Function</type>
+<arguments>shell-alternate-send-input</arguments>
+<package>editor</package>
+<description>
+shell-send-input と同じですが、行の終わりに送る文字を LF と CR で入れ替えます。
+</description>
+<seealso>shell-send-input</seealso>
+<seealso>*shell-ret*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-send-interrupt</title>
+<type>Function</type>
+<arguments>shell-send-interrupt</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、実行中のコマンドを止めます。
+リモートのシェルでは C-c を送ります。ローカルのシェルでは kill-subprocess を
+呼びます。
+</description>
+<seealso>shell</seealso>
+<seealso>kill-subprocess</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-mode-hook*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファを開いたときに実行するフックです。初期値は nil です。
+</description>
+<seealso>shell</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-mode-map*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファのキーマップです。
+</description>
+<seealso>shell</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-prompt-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのプロンプトの正規表現です。前に入力した行をもう一度送るときに、
+プロンプトを除いてコマンドを取り出すために使います。
+初期値は "^[^#$%&gt;?\n]*[#$%&gt;?] *" です。
+</description>
+<seealso>shell-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-ret*</title>
+<type>BufferLocal</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、行の終わりに送る文字列です。
+シェルを開くときに *eshell* に合わせて設定されます。
+</description>
+<seealso>shell-alternate-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-echo*</title>
+<type>BufferLocal</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、シェルが入力をそのまま出力するものとして、送った行をバッファから
+消します。シェルを開くときに *eshell* に合わせて設定されます。
+</description>
+<seealso>shell-send-input</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>*shell*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+execute-shell-command などでコマンドを実行するときに使うシェルです。
+初期値は "cmd.exe" です。
+</description>
+<seealso>*eshell*</seealso>
+<seealso>*shell-command-option*</seealso>
+<seealso>execute-shell-command</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*eshell*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+shell や run-console で起動するシェルです。初期値は "cmd.exe" です。
+
+例:
+  (setq *eshell* "powershell.exe")
+</description>
+<seealso>*shell*</seealso>
+<seealso>shell</seealso>
+<seealso>run-console</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-command-option*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*shell* にコマンドを渡すときに付けるオプションです。初期値は "/c" です。
+</description>
+<seealso>*shell*</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-chdir-option-alist*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+run-admin-console で起動したシェルを、カレントディレクトリに移動させるための
+オプションの連想リストです。シェルのファイル名をキーにします。値の ~A が
+ディレクトリに置き換わります。
+
+初期値:
+  (("cmd.exe" . "/k cd /d \"~A\"")
+   ("powershell.exe" . "-NoExit -Command \"cd '~A'\""))
+</description>
+<seealso>run-admin-console</seealso>
+<section>プロセス</section>
+<file>process.l</file>
+</chapter>
+
+<chapter>
+<title>hide-ifdef</title>
+<type>Function</type>
+<arguments>hide-ifdef</arguments>
+<package>editor</package>
+<description>
+C / C++ のバッファで、#if や #ifdef の条件が成り立たない部分の色を変えて、
+目立たなくします。どこが有効かは、プリプロセッサ (*hide-ifdef-cpp*) を実行して
+調べます。バッファの内容は変わりません。
+</description>
+<seealso>show-ifdef</seealso>
+<seealso>*hide-ifdef-cpp*</seealso>
+<seealso>*hide-ifdef-opt-file*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>show-ifdef</title>
+<type>Function</type>
+<arguments>show-ifdef</arguments>
+<package>editor</package>
+<description>
+hide-ifdef で変えた色を元に戻します。
+hideif.l を読み込んでから (hide-ifdef を使ってから) 使えます。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で使うプリプロセッサのコマンドです。初期値は "cl -E" です。
+</description>
+<seealso>hide-ifdef</seealso>
+<seealso>*hide-ifdef-cpp-flags*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp-flags*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、プリプロセッサに渡すオプションの文字列です。初期値は "" です。
+</description>
+<seealso>*hide-ifdef-cpp*</seealso>
+<seealso>*hide-ifdef-opt-file*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-opt-file*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、プリプロセッサに渡すオプションを書いておくファイルの名前です。
+初期値は ".hide-if" です。ファイルのあるディレクトリに置きます。
+
+内容はシェルに渡るので、初めて使う内容のときは、実行してよいかを確認します。
+</description>
+<seealso>hide-ifdef</seealso>
+<seealso>*hide-ifdef-cpp-flags*</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-c++-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef で、C++ のファイルとして扱うファイル名の正規表現です。
+初期値は "\\.cpp$\\|\\.cxx$\\|\\.cc$" です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-use-grep*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、hide-ifdef で、プリプロセッサの出力を egrep で絞り込みます。
+初期値は nil です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>*hide-ifdef-cpp-error-regexp*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+hide-ifdef でプリプロセッサが失敗したときに、出力からエラーの行を探す
+正規表現です。
+</description>
+<seealso>hide-ifdef</seealso>
+<section>テキスト</section>
+<file>hideif.l</file>
+</chapter>
+
+<chapter>
+<title>netinstaller</title>
+<type>Function</type>
+<arguments>netinstaller</arguments>
+<package>editor</package>
+<description>
+拡張 (パッケージ) を、一覧から選んでインストール・更新・削除する画面を開きます。
+
+最初はサイトが登録されていないので、a でパッケージの一覧の URL かファイルを登録
+します。パッケージは何でもできるプログラムなので、信頼できるサイトだけを登録して
+ください。
+
+キーの一覧や、パッケージの配布の仕方は docs/netinstaller.md を参照してください。
+</description>
+<seealso>ni-autoload</seealso>
+<seealso>ni-toggle</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>ni-autoload</title>
+<type>Function</type>
+<arguments>ni-autoload</arguments>
+<package>editor</package>
+<description>
+netinstaller でインストールしたパッケージの設定 (site-lisp/ni-autoload の下の *.l)
+をすべて読み込みます。.xyzzy に書いておきます。
+
+読み込めないものがあっても残りを読み込み、最後にまとめて表示します。
+
+例:
+  (ni-autoload)
+</description>
+<seealso>netinstaller</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>ni-toggle</title>
+<type>Function</type>
+<arguments>ni-toggle</arguments>
+<package>editor</package>
+<description>
+netinstaller の画面と、元の画面を切り替えます。netinstaller を開いていなければ、
+開きます。
+</description>
+<seealso>netinstaller</seealso>
+<section>その他</section>
+<file>netinst/setup.l</file>
+</chapter>
+
+<chapter>
+<title>*http-proxy*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+http-request などで使うプロキシです。初期値は nil で、プロキシを使いません。
+netinstaller でも使います。.xyzzy で、(require "http") より前に設定できます。
+
+  "http://ホスト:ポート"
+  "http://ユーザー名:パスワード@ホスト:ポート"
+
+ユーザー名とパスワードの英数字以外の文字は、%XX の形で書きます (例: @ は %40)。
+認証は Basic だけに対応しています。Windows の設定は使いません。
+
+ユーザー名とパスワードは、プロキシとの間では暗号化されずに送られます。
+https の URL では、パスや内容はプロキシに見えず、サーバーの証明書も検証します。
+
+例:
+  (setq *http-proxy* "http://proxy.example.com:8080")
+</description>
+<seealso>*http-no-proxy*</seealso>
+<seealso>http-request</seealso>
+<section>入出力</section>
+<file>http.l</file>
+</chapter>
+
+<chapter>
+<title>*http-no-proxy*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+*http-proxy* を設定しても、プロキシを通さずに直接つなぐホストのリストです。
+初期値は ("localhost" "127") です。
+
+  "example.com"  example.com と、www.example.com など
+  "192.168"      192.168. で始まる IP アドレス
+  "*"            すべて
+
+例:
+  (setq *http-no-proxy* '("localhost" "127" "192.168" "example.co.jp"))
+</description>
+<seealso>*http-proxy*</seealso>
+<section>入出力</section>
+<file>http.l</file>
 </chapter>
 
 </book>

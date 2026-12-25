@@ -3,207 +3,132 @@
 #include "ed.h"
 #endif
 #include "resolver.h"
-#include "sockimpl.h"
 
-static const char resolver_wndclass[] = "resolverClass";
-int resolver::r_initialized;
-
-resolver::resolver (int timeout)
-     : r_hwnd (0), r_hsock (0), r_timeout (timeout)
+// 呼び出し元とワーカースレッドで共有する。中断されたときは呼び出し元が
+// 先に手を離すので、参照カウントで後に残った方が解放する。
+struct lookup_job
 {
-}
+  LONG refs;
+  HANDLE done;
+  int reverse;
+  char host[NI_MAXHOST];
+  in_addr addr;
+  int error;
+};
 
-resolver::~resolver ()
+static void
+release_job (lookup_job *j)
 {
-#ifndef __XYZZY__
-  if (r_hwnd)
-    DestroyWindow (r_hwnd);
-#endif
-}
-
-int
-resolver::initialize (HINSTANCE hinst)
-{
-  if (r_initialized)
-    return 1;
-
-  WNDCLASS wc;
-  memset (&wc, 0, sizeof wc);
-  wc.lpfnWndProc = wndproc;
-  wc.cbWndExtra = sizeof (resolver *);
-  wc.hInstance = hinst;
-  wc.lpszClassName = resolver_wndclass;
-  if (!RegisterClass (&wc))
-    return 0;
-  r_initialized = 1;
-  return 1;
-}
-
-int
-resolver::create (HINSTANCE hinst)
-{
-#ifndef __XYZZY__
-  return r_hwnd || CreateWindow (resolver_wndclass, "", WS_OVERLAPPED,
-                                 0, 0, 0, 0, HWND_DESKTOP, 0, hinst, this);
-#else
-  return r_hwnd || CreateWindow (resolver_wndclass, "", WS_CHILD,
-                                 0, 0, 0, 0, app.toplev, 0, hinst, this);
-#endif
-}
-
-void
-resolver::post_result (WPARAM wparam, LPARAM lparam)
-{
-  if (r_hsock)
+  if (!InterlockedDecrement (&j->refs))
     {
-      r_hsock = 0;
-      r_params.wparam = wparam;
-      r_params.lparam = lparam;
-      r_params.done = 1;
-      PostThreadMessage (r_thread_id, wm_result_asyncsock, 0, 0);
+      CloseHandle (j->done);
+      delete j;
     }
 }
 
-LRESULT
-resolver::wndproc (UINT msg, WPARAM wparam, LPARAM lparam)
+static unsigned __stdcall
+lookup_thread (void *p)
 {
-  switch (msg)
+  lookup_job *j = static_cast <lookup_job *> (p);
+  if (!j->reverse)
     {
-    case WM_CREATE:
-      return 0;
-
-    case wm_asyncsock:
-      if (HANDLE (wparam) != r_hsock)
-        break;
-      KillTimer (r_hwnd, wparam);
-      post_result (wparam, lparam);
-      return 1;
-
-    case wm_asyncsockreq:
-      if (r_hsock)
-        return 0;
-      r_params.done = 0;
-      r_hsock = HANDLE (wparam);
-      r_thread_id = lparam;
-      if (r_timeout > 0)
-        SetTimer (r_hwnd, wparam, r_timeout, 0);
-      return 1;
-
-    case wm_cancel_asyncsock:
-      if (HANDLE (wparam) != r_hsock)
-        return 0;
-      KillTimer (r_hwnd, wparam);
-      r_hsock = 0;
-      r_params.done = 1;
-      return 1;
-
-    case WM_TIMER:
-      KillTimer (r_hwnd, wparam);
-      if (HANDLE (wparam) != r_hsock)
-        break;
-      post_bad_result (WSAHOST_NOT_FOUND);
-      return 0;
-
-    case WM_DESTROY:
-      post_bad_result (WSAEINTR);
-      break;
-    }
-  return DefWindowProc (r_hwnd, msg, wparam, lparam);
-}
-
-LRESULT CALLBACK
-resolver::wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
-{
-  resolver *d;
-  if (msg == WM_CREATE)
-    {
-      d = (resolver *)((CREATESTRUCT *)lparam)->lpCreateParams;
-      d->r_hwnd = hwnd;
-      SetWindowLong (hwnd, 0, LPARAM (d));
+      addrinfo hints;
+      memset (&hints, 0, sizeof hints);
+      hints.ai_family = AF_INET;
+      hints.ai_socktype = SOCK_STREAM;
+      addrinfo *res = 0;
+      j->error = getaddrinfo (j->host, 0, &hints, &res);
+      if (!j->error)
+        {
+          j->addr = reinterpret_cast <sockaddr_in *> (res->ai_addr)->sin_addr;
+          freeaddrinfo (res);
+        }
     }
   else
-    d = (resolver *)GetWindowLong (hwnd, 0);
-
-  LRESULT r = (d ? d->wndproc (msg, wparam, lparam)
-               : DefWindowProc (hwnd, msg, wparam, lparam));
-  if (msg == WM_NCDESTROY)
-    d->r_hwnd = 0;
-  return r;
-}
-
-int
-resolver::wait (HANDLE h)
-{
-  if (!h)
-    return 0;
-
-  r_params.done = 0;
-  if (!SendMessage (r_hwnd, wm_asyncsockreq,
-                    WPARAM (h), GetCurrentThreadId ()))
     {
-      WS_CALL (WSACancelAsyncRequest)(h);
-      WS_CALL (WSASetLastError)(WSAEINPROGRESS);
-      return 0;
+      sockaddr_in sin;
+      memset (&sin, 0, sizeof sin);
+      sin.sin_family = AF_INET;
+      sin.sin_addr = j->addr;
+      j->error = getnameinfo (reinterpret_cast <sockaddr *> (&sin), sizeof sin,
+                              j->host, sizeof j->host, 0, 0, NI_NAMEREQD);
     }
-
-#ifdef __XYZZY__
-  kbd_queue::disable_kbd dkbd (app.kbdq);
-#endif
-  int quit = 0;
-
-  MSG msg;
-  while (r_hwnd && GetMessage (&msg, 0, 0, 0))
-    {
-      TranslateMessage (&msg);
-      DispatchMessage (&msg);
-#ifdef __XYZZY__
-      if (QUITP)
-        {
-          quit = 1;
-          break;
-        }
-#endif
-      if (r_params.done)
-        {
-          if (!WSAGETASYNCERROR (r_params.lparam))
-            return 1;
-          if (!r_params.wparam)
-            WS_CALL (WSACancelAsyncRequest)(h);
-          WS_CALL (WSASetLastError)(WSAGETASYNCERROR (r_params.lparam));
-          return 0;
-        }
-    }
-  if (!quit && r_hwnd)
-    PostQuitMessage (msg.wParam);
-  if (r_hwnd)
-    SendMessage (r_hwnd, wm_cancel_asyncsock, WPARAM (h), 0);
-  WS_CALL (WSACancelAsyncRequest)(h);
-  WS_CALL (WSASetLastError)(WSAEINTR);
+  SetEvent (j->done);
+  release_job (j);
   return 0;
 }
 
-hostent *
-resolver::lookup_host (const char *hostname)
+// J をワーカースレッドで実行して終わるまで待つ。戻り値はエラーコード。
+// 戻ったら (スレッドを起動できなかった -1 のとき以外は) J の結果を使ってから
+// release_job すること。
+static int
+run_job (lookup_job *j, int timeout)
 {
-  return (r_hwnd && wait (WS_CALL (WSAAsyncGetHostByName)(r_hwnd, wm_asyncsock,
-                                                          hostname, r_buf, sizeof r_buf))
-          ? (hostent *)r_buf : 0);
+  j->refs = 2;
+  j->error = 0;
+  j->done = CreateEvent (0, TRUE, FALSE, 0);
+  if (!j->done)
+    {
+      delete j;
+      return -1;
+    }
+  uintptr_t th = _beginthreadex (0, 0, lookup_thread, j, 0, 0);
+  if (!th)
+    {
+      CloseHandle (j->done);
+      delete j;
+      return -1;
+    }
+  CloseHandle (HANDLE (th));
+
+  DWORD start = GetTickCount ();
+  while (1)
+    {
+      if (MsgWaitForMultipleObjects (1, &j->done, FALSE, 50, QS_ALLINPUT)
+          == WAIT_OBJECT_0)
+        return j->error;
+#ifdef __XYZZY__
+      Fdo_events ();
+      if (QUITP)
+        return WSAEINTR;
+#endif
+      if (timeout > 0 && GetTickCount () - start >= DWORD (timeout))
+        return WSAHOST_NOT_FOUND;
+    }
 }
 
-hostent *
-resolver::lookup_host (const void *addr, int addrlen, int type)
+int
+resolver::lookup_host (const char *hostname, in_addr *addr)
 {
-  return (r_hwnd && wait (WS_CALL (WSAAsyncGetHostByAddr)(r_hwnd, wm_asyncsock,
-                                                          (const char *)addr, addrlen, type,
-                                                          r_buf, sizeof r_buf))
-          ? (hostent *)r_buf : 0);
+  if (strlen (hostname) >= NI_MAXHOST)
+    return WSAHOST_NOT_FOUND;
+  lookup_job *j = new lookup_job;
+  j->reverse = 0;
+  strcpy (j->host, hostname);
+  int e = run_job (j, r_timeout);
+  if (e == -1)
+    return WSA_NOT_ENOUGH_MEMORY;
+  if (!e)
+    *addr = j->addr;
+  release_job (j);
+  return e;
 }
 
-servent *
-resolver::lookup_serv (const char *service, const char *proto)
+int
+resolver::lookup_name (const in_addr &addr, char *buf, int size)
 {
-  return (r_hwnd && wait (WS_CALL (WSAAsyncGetServByName)(r_hwnd, wm_asyncsock,
-                                                          service, proto,
-                                                          r_buf, sizeof r_buf))
-          ? (servent *)r_buf : 0);
+  lookup_job *j = new lookup_job;
+  j->reverse = 1;
+  j->addr = addr;
+  *j->host = 0;
+  int e = run_job (j, r_timeout);
+  if (e == -1)
+    return WSA_NOT_ENOUGH_MEMORY;
+  if (!e)
+    {
+      strncpy (buf, j->host, size - 1);
+      buf[size - 1] = 0;
+    }
+  release_job (j);
+  return e;
 }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "StrBuf.h"
+#include "safe_ptr.h"
 
 class Token: public StrBuf
 {
@@ -2101,20 +2102,239 @@ public:
     }
 };
 
+/// <summary>
+/// Returns nonzero if the token at P (up to E) is a name of UTF-8.
+/// </summary>
+static int
+utf8_encoding_name_p (const char *p, const char *e)
+{
+  static const char *const names[] = {"utf-8", "utf8", "utf-8n", "utf8n"};
+  for (int i = 0; i < static_cast <int> (_countof (names)); i++)
+    {
+      size_t l = strlen (names[i]);
+      if (static_cast <size_t> (e - p) == l && !_memicmp (p, names[i], l))
+        return 1;
+    }
+  return 0;
+}
+
+enum source_encoding {source_unspecified, source_canonical, source_utf8};
+
+/// <summary>
+/// Returns the encoding declared at the beginning of a Lisp source starting
+/// with B (SIZE bytes): source_utf8 if it starts with the UTF-8 BOM, or if
+/// its first line has "-*- ... Encoding: utf-8 ... -*-"; source_canonical if
+/// the first line names another encoding; source_unspecified otherwise.
+/// *SKIP is set to the size of the BOM.
+/// </summary>
+static source_encoding
+lisp_source_encoding (const char *b, size_t size, size_t *skip)
+{
+  *skip = 0;
+  if (size >= 3 && !memcmp (b, "\xef\xbb\xbf", 3))
+    {
+      *skip = 3;
+      return source_utf8;
+    }
+  const char *le = static_cast <const char *> (memchr (b, '\n', size));
+  if (!le)
+    le = b + size;
+  for (const char *p = b; p + 3 <= le; p++)
+    if (!memcmp (p, "-*-", 3))
+      {
+        const char *ms = p + 3;
+        const char *me = ms;
+        while (me + 3 <= le && memcmp (me, "-*-", 3))
+          me++;
+        if (me + 3 > le)
+          return source_unspecified;
+        static const char key[] = "coding:";
+        const size_t kl = sizeof key - 1;
+        for (const char *q = ms; q + kl <= me; q++)
+          if (!_memicmp (q, key, kl)
+              && (q == ms || !isalnum (static_cast <u_char> (q[-1]))
+                  || (q - ms >= 2 && !_memicmp (q - 2, "en", 2))))
+            {
+              const char *v = q + kl;
+              while (v < me && (*v == ' ' || *v == '\t'))
+                v++;
+              const char *ve = v;
+              while (ve < me && *ve != ';' && *ve != ' ' && *ve != '\t')
+                ve++;
+              return utf8_encoding_name_p (v, ve) ? source_utf8 : source_canonical;
+            }
+        return source_unspecified;
+      }
+  return source_unspecified;
+}
+
+/// <summary>
+/// B から SIZE バイトの全体が UTF-8 として正しく、3 バイト以上の文字 (かなや漢字など)
+/// を含めば true を返す。
+/// </summary>
+/// <remarks>
+/// 文字コードの指定がない Lisp のソースが UTF-8 かどうかを調べる。Shift_JIS のソースを
+/// 取り違えないように、少しでも UTF-8 として正しくなければ false にする。2 バイトの文字
+/// だけのものは、Shift_JIS の半角カナ 2 文字と区別できないので、false にする。
+/// </remarks>
+static bool
+japanese_utf8_text_p (const char *b, size_t size)
+{
+  bool found = false;
+  const u_char *p = reinterpret_cast <const u_char *> (b);
+  const u_char *const pe = p + size;
+  while (p < pe)
+    {
+      u_char c = *p++;
+      if (c < 0x80)
+        continue;
+      int trail;
+      u_char lo = 0x80, hi = 0xbf; // 2 バイト目の範囲
+      if (c >= 0xc2 && c <= 0xdf)
+        trail = 1;
+      else if (c >= 0xe0 && c <= 0xef)
+        {
+          trail = 2;
+          if (c == 0xe0)
+            lo = 0xa0;
+          else if (c == 0xed)
+            hi = 0x9f; // サロゲート
+        }
+      else if (c >= 0xf0 && c <= 0xf4)
+        {
+          trail = 3;
+          if (c == 0xf0)
+            lo = 0x90;
+          else if (c == 0xf4)
+            hi = 0x8f;
+        }
+      else
+        return false;
+      if (pe - p < trail || *p < lo || *p > hi)
+        return false;
+      for (int i = 1; i < trail; i++)
+        if ((p[i] & 0xc0) != 0x80)
+          return false;
+      p += trail;
+      if (trail >= 2)
+        found = true;
+    }
+  return found;
+}
+
+/// <summary>PATH がバイトコンパイルしたファイル (.lc) なら true を返す。</summary>
+static bool
+compiled_lisp_file_p (const char *path)
+{
+  size_t l = strlen (path);
+  return l >= 3 && !_stricmp (path + l - 3, ".lc");
+}
+
+/// <summary>
+/// Opens a Lisp source file for reading.  A source written in UTF-8
+/// (see lisp_source_encoding; without a declaration, the whole file has to be
+/// valid UTF-8, see japanese_utf8_text_p) is decoded and returned as a string
+/// input stream; any other file is returned as a file stream in the canonical
+/// encoding (Shift_JIS), as before.
+/// </summary>
+/// <param name="filename">The file to open.</param>
+/// <param name="if_does_not_exist">As for open.</param>
+/// <param name="pathname">Set to the pathname of the file.</param>
+/// <returns>The stream, or nil if the file does not exist and
+/// if_does_not_exist is nil.</returns>
+static lisp
+open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
+{
+  lisp stream = create_file_stream (filename, Kinput, Qnil,
+                                    if_does_not_exist, Kcanonical, 0);
+  *pathname = stream;
+  if (stream == Qnil)
+    return Qnil;
+  *pathname = xfile_stream_pathname (stream);
+
+  char path[PATH_MAX + 1];
+  pathname2cstr (*pathname, path);
+  struct closer
+    {
+      FILE *fp;
+      ~closer () {if (fp) fclose (fp);}
+    } f = {fopen (path, "rb")};
+  if (!f.fp)
+    return stream;
+  char head[1024];
+  size_t headl = fread (head, 1, sizeof head, f.fp);
+  size_t skip;
+  source_encoding source = lisp_source_encoding (head, headl, &skip);
+  // .lc はいつも Shift_JIS で書き出される
+  if (source == source_canonical
+      || (source == source_unspecified && compiled_lisp_file_p (path)))
+    return stream;
+
+  protect_gc gcpro1 (stream);
+  long size = _filelength (_fileno (f.fp));
+  if (size < 0 || fseek (f.fp, 0, SEEK_SET))
+    return stream;
+  safe_ptr <char> buf = new char [size + 1];
+  if (fread (buf, 1, size, f.fp) != static_cast <size_t> (size))
+    {
+      if (source == source_unspecified)
+        return stream;
+      file_error (ERROR_READ_FAULT, *pathname);
+    }
+  if (source == source_unspecified && !japanese_utf8_text_p (buf, size))
+    return stream;
+
+  // CRLF is read as LF, as a file stream in the canonical encoding does.
+  long n = 0;
+  for (long i = skip; i < size; i++)
+    if (buf[i] != '\r' || i + 1 >= size || buf[i + 1] != '\n')
+      buf[n++] = buf[i];
+  lisp bytes = make_string (static_cast <size_t> (n));
+  protect_gc gcpro2 (bytes);
+  Char *c = xstring_contents (bytes);
+  for (long i = 0; i < n; i++)
+    *c++ = static_cast <u_char> (buf[i]);
+
+  lisp keys = xcons (Ksignature, xcons (Qnil,
+                     xcons (Kwindows, xcons (Qt,
+                       xcons (Kcjk, xcons (Kjp, Qnil))))));
+  protect_gc gcpro3 (keys);
+  lisp encoding = Fmake_utf8_encoding (make_string ("utf8n"),
+                                       make_string ("Unicode (UTF-8N)"), keys);
+  protect_gc gcpro4 (encoding);
+  // Characters in CP932 become the same internal characters as when the
+  // source is read in Shift_JIS (e.g. U+00B4 becomes the JIS X 0208
+  // character, not the ISO 8859-1 one), so that converting a source from
+  // Shift_JIS to UTF-8 does not change the strings in it.
+  dynamic_bind dynb (Vunicode_to_half_width, Qnil);
+  lisp text = Fconvert_encoding_to_internal (encoding, bytes, Qnil);
+  protect_gc gcpro5 (text);
+  Fclose (stream, Qnil);
+  return Fmake_string_input_stream (text, Qnil, Qnil);
+}
+
+lisp
+Fsi_open_lisp_source (lisp filename)
+{
+  lisp pathname;
+  return open_lisp_source (filename, Kerror, &pathname);
+}
+
 static lisp
 load_file (lisp filename, lisp realname, lisp if_does_not_exist,
            int verbose, int print)
 {
   lisp stream;
+  lisp pathname = Qnil;
   if (streamp (filename))
     stream = filename;
   else
     {
-      stream = create_file_stream (filename, Kinput, Qnil,
-                                   if_does_not_exist, Kcanonical, 0);
+      stream = open_lisp_source (filename, if_does_not_exist, &pathname);
       if (stream == Qnil)
         return Qnil;
     }
+  protect_gc gcpro0 (pathname);
 
   Char buf[PATH_MAX * 2], *b = buf;
   if (verbose)
@@ -2140,7 +2360,8 @@ load_file (lisp filename, lisp realname, lisp if_does_not_exist,
 
   dynamic_bind dynb1 (Vpackage, xsymbol_value (Vpackage));
   dynamic_bind dynb2 (Vload_pathname,
-                      ((streamp (stream) && file_stream_p (stream))
+                      (pathname != Qnil ? pathname
+                       : (streamp (stream) && file_stream_p (stream))
                        ? xfile_stream_pathname (stream) : stream));
   dynamic_bind dynb3 (Vreadtable, xsymbol_value (Vreadtable));
   protect_gc gcpro (stream);

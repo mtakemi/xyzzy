@@ -74,7 +74,7 @@ XMessageBox::create_ctl (const char *cls, const char *caption, DWORD style,
 {
   HWND c = CreateWindow (cls, caption, style,
                          r.left, r.top, r.right - r.left, r.bottom - r.top,
-                         hwnd, HMENU (id), hinst, 0);
+                         hwnd, HMENU (UINT_PTR (id)), hinst, 0);
   SendMessage (c, WM_SETFONT, WPARAM (hfont), 0);
   return c;
 }
@@ -178,11 +178,7 @@ XMessageBox::init_dialog ()
     y = tr.bottom;
   else
     {
-#if 0
-      int d = ((ir.bottom + ir.top) - (tr.bottom - tr.top)) / 2 - tr.top;
-#else
       int d = (ir.bottom + ir.top - tr.bottom - tr.top) / 2;
-#endif
       tr.top += d;
       tr.bottom += d;
       y = ir.bottom;
@@ -274,20 +270,20 @@ XMessageBox::WndProc (UINT msg, WPARAM wparam, LPARAM lparam)
   return 0;
 }
 
-BOOL CALLBACK
+INT_PTR CALLBACK
 XMessageBox::WndProc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
   XMessageBox *p;
   if (msg == WM_INITDIALOG)
     {
-      SetWindowLong (hwnd, DWL_USER, lparam);
+      SetWindowLongPtr (hwnd, DWLP_USER, lparam);
       p = (XMessageBox *)lparam;
       p->hwnd = hwnd;
       p->WndProc (msg, wparam, lparam);
     }
   else
     {
-      p = (XMessageBox *)GetWindowLong (hwnd, DWL_USER);
+      p = (XMessageBox *)GetWindowLongPtr (hwnd, DWLP_USER);
       if (p)
         p->WndProc (msg, wparam, lparam);
     }
@@ -308,11 +304,45 @@ XMessageBox::doit (HWND hwnd)
 }
 
 int
+log_dialog (const char *msg)
+{
+  char log[1024];
+  DWORD l = GetEnvironmentVariable ("XYZZY_DIALOG_LOG", log, sizeof log);
+  if (!l || l >= sizeof log)
+    return 0;
+  HANDLE h = CreateFile (log, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, 0,
+                         OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+  if (h != INVALID_HANDLE_VALUE)
+    {
+      DWORD n;
+      WriteFile (h, "[dialog] ", 9, &n, 0);
+      WriteFile (h, msg, strlen (msg), &n, 0);
+      WriteFile (h, "\r\n", 2, &n, 0);
+      CloseHandle (h);
+    }
+  return 1;
+}
+
+int
 MsgBoxEx (HWND hwnd, const char *msg, const char *title,
           int type, int defbtn, int icon, int beep,
           const char **captions, int ncaptions, int crlf, int no_wrap)
 {
-  XMessageBox mb (app.hinst, msg ? msg : "", title ? title : "ƒGƒ‰[", crlf, no_wrap);
+  // è‡ªå‹•å®Ÿè¡Œã§ã¯ã€ã„ã¡ã°ã‚“å®‰å…¨ãªç­”ãˆ (ä¸­æ­¢ãƒ»ã„ã„ãˆãƒ»ã‚­ãƒ£ãƒ³ã‚»ãƒ«) ã‚’é¸ã‚“ã ã“ã¨ã«ã™ã‚‹
+  if (log_dialog (msg ? msg : ""))
+    switch (type)
+      {
+      case MB_OK:
+        return IDOK;
+      case MB_ABORTRETRYIGNORE:
+        return IDABORT;
+      case MB_YESNO:
+        return IDNO;
+      default:
+        return IDCANCEL;
+      }
+
+  XMessageBox mb (app.hinst, msg ? msg : "", title ? title : "ã‚¨ãƒ©ãƒ¼", crlf, no_wrap);
   if (!captions)
     ncaptions = 0;
 
@@ -328,31 +358,31 @@ MsgBoxEx (HWND hwnd, const char *msg, const char *title,
 
     case MB_OKCANCEL:
       mb.add_button (IDOK, "OK");
-      mb.add_button (IDCANCEL, "ƒLƒƒƒ“ƒZƒ‹");
+      mb.add_button (IDCANCEL, "ã‚­ãƒ£ãƒ³ã‚»ãƒ«");
       mb.set_close (IDCANCEL);
       break;
 
     case MB_ABORTRETRYIGNORE:
-      mb.add_button (IDABORT, "’†~(&A)");
-      mb.add_button (IDRETRY, "Äs(&R)");
-      mb.add_button (IDIGNORE, "–³‹(&I)");
+      mb.add_button (IDABORT, "ä¸­æ­¢(&A)");
+      mb.add_button (IDRETRY, "å†è©¦è¡Œ(&R)");
+      mb.add_button (IDIGNORE, "ç„¡è¦–(&I)");
       break;
 
     case MB_YESNOCANCEL:
-      mb.add_button (IDYES, "‚Í‚¢(&Y)");
-      mb.add_button (IDNO, "‚¢‚¢‚¦(&N)");
-      mb.add_button (IDCANCEL, "ƒLƒƒƒ“ƒZƒ‹");
+      mb.add_button (IDYES, "ã¯ã„(&Y)");
+      mb.add_button (IDNO, "ã„ã„ãˆ(&N)");
+      mb.add_button (IDCANCEL, "ã‚­ãƒ£ãƒ³ã‚»ãƒ«");
       mb.set_close (IDCANCEL);
       break;
 
     case MB_YESNO:
-      mb.add_button (IDYES, "‚Í‚¢(&Y)");
-      mb.add_button (IDNO, "‚¢‚¢‚¦(&N)");
+      mb.add_button (IDYES, "ã¯ã„(&Y)");
+      mb.add_button (IDNO, "ã„ã„ãˆ(&N)");
       break;
 
     case MB_RETRYCANCEL:
-      mb.add_button (IDRETRY, "Äs(&R)");
-      mb.add_button (IDCANCEL, "ƒLƒƒƒ“ƒZƒ‹");
+      mb.add_button (IDRETRY, "å†è©¦è¡Œ(&R)");
+      mb.add_button (IDCANCEL, "ã‚­ãƒ£ãƒ³ã‚»ãƒ«");
       mb.set_close (IDCANCEL);
       break;
     }

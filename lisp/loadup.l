@@ -38,6 +38,7 @@
 (si:*load-library "sexp") (gc)
 (si:*load-library "fill") (gc)
 (si:*load-library "files") (gc)
+(si:*load-library "remote") (gc)
 (si:*load-library "complete") (gc)
 (si:*load-library "minibuf") (gc)
 (si:*load-library "history") (gc)

@@ -343,6 +343,50 @@ push_vaarg (char *stack, lisp vaarg)
   return push_arg (stack, t, Fcadr (vaarg));
 }
 
+#ifdef _M_X64
+// x64call.asm
+extern "C" uint64_t xyzzy_x64_call (FARPROC proc, const uint64_t *args,
+                                    size_t nargs, uint64_t *xmm0);
+extern "C" void xyzzy_x64_c_callable_entry ();
+
+// 引数を 8 バイトのスロットの値にする。float は下位 4 バイトに置く。
+// 整数とポインタは呼び出された側が必要な幅だけを読む。
+static uint64_t
+x64_arg_bits (u_char at, lisp a)
+{
+  switch (at)
+    {
+    default:
+      assert (0);
+    case CTYPE_INT8:
+    case CTYPE_UINT8:
+    case CTYPE_INT16:
+    case CTYPE_UINT16:
+    case CTYPE_INT32:
+    case CTYPE_UINT32:
+    case CTYPE_INT64:
+    case CTYPE_UINT64:
+      return uint64_t (cast_to_int64 (a));
+
+    case CTYPE_FLOAT:
+      {
+        float f = coerce_to_single_float (a);
+        uint64_t bits = 0;
+        memcpy (&bits, &f, sizeof f);
+        return bits;
+      }
+
+    case CTYPE_DOUBLE:
+      {
+        double d = coerce_to_double_float (a);
+        uint64_t bits;
+        memcpy (&bits, &d, sizeof d);
+        return bits;
+      }
+    }
+}
+#endif /* _M_X64 */
+
 lisp
 funcall_dll (lisp fn, lisp arglist)
 {
@@ -423,8 +467,100 @@ funcall_dll (lisp fn, lisp arglist)
       e.throw_lisp_error ();
       throw;
     }
+#elif defined (_M_X64)
+  // x64 では呼び出し規約は 1 種類 (stdcall/cdecl の区別はない)。引数は
+  // 1 つ 8 バイトのスロットに詰めて x64call.asm の xyzzy_x64_call に渡す。
+  int nfixed = xdll_function_nargs (fn);
+  int nvaargs = 0;
+  lisp vaargs = Qnil;
+  {
+    lisp p = arglist;
+    for (int i = 0; i < nfixed; i++, p = xcdr (p))
+      if (!consp (p))
+        FEtoo_few_arguments ();
+    if (consp (p) && xdll_function_vaarg_p (fn))
+      {
+        vaargs = xcar (p);
+        check_vaargs (vaargs);
+        for (lisp q = vaargs; consp (q); q = xcdr (q))
+          nvaargs++;
+        p = xcdr (p);
+      }
+    if (consp (p))
+      FEtoo_many_arguments ();
+  }
+
+  uint64_t *args = (uint64_t *)alloca (sizeof (uint64_t) * (nfixed + nvaargs + 1));
+  int n = 0;
+  for (const u_char *at = xdll_function_arg_types (fn), *ae = at + nfixed;
+       at < ae; at++, arglist = xcdr (arglist))
+    args[n++] = x64_arg_bits (*at, xcar (arglist));
+  for (; consp (vaargs); vaargs = xcdr (vaargs))
+    {
+      lisp vaarg = xcar (vaargs);
+      args[n++] = x64_arg_bits (check_vaarg_type (xcar (vaarg)), Fcadr (vaarg));
+    }
+
+  FARPROC proc = xdll_function_proc (fn);
+  try
+    {
+      uint64_t xmm0 = 0;
+      uint64_t rax = xyzzy_x64_call (proc, args, n, &xmm0);
+      save_last_error ();
+      switch (xdll_function_return_type (fn))
+        {
+        default:
+          assert (0);
+
+        case CTYPE_VOID:
+          return Qnil;
+
+        case CTYPE_INT8:
+          return make_fixnum (char (rax));
+
+        case CTYPE_UINT8:
+          return make_fixnum (u_char (rax));
+
+        case CTYPE_INT16:
+          return make_fixnum (short (rax));
+
+        case CTYPE_UINT16:
+          return make_fixnum (u_short (rax));
+
+        case CTYPE_INT32:
+          return make_fixnum (long (int32_t (rax)));
+
+        case CTYPE_UINT32:
+          return make_integer (int64_t (uint32_t (rax)));
+
+        case CTYPE_INT64:
+          return make_integer (int64_t (rax));
+
+        case CTYPE_UINT64:
+          return make_integer (uint64_t (rax));
+
+        case CTYPE_FLOAT:
+          {
+            float f;
+            memcpy (&f, &xmm0, sizeof f);
+            return make_single_float (f);
+          }
+
+        case CTYPE_DOUBLE:
+          {
+            double d;
+            memcpy (&d, &xmm0, sizeof d);
+            return make_double_float (d);
+          }
+        }
+    }
+  catch (Win32Exception &e)
+    {
+      e.throw_lisp_error ();
+      throw;
+    }
 #else
-# error "yet"
+# error "not supported"
 #endif
 }
 
@@ -629,6 +765,158 @@ init_c_callable (lisp cc)
       insn[0xb] = 0xcc;
       insn[0xc] = 0xcc;
     }
+}
+
+#elif defined (_M_X64)
+
+/*
+  x64 の c-callable
+
+  C から呼ばれると、c-callable オブジェクトの insn に書き込んだスタブが
+  R10 に自分自身を入れて x64call.asm の xyzzy_x64_c_callable_entry に
+  ジャンプする。entry はレジスタ渡しの引数を退避してから
+  xyzzy_x64_c_callable_dispatch (cc, iargs, xargs) を呼ぶ。
+
+    iargs: 整数・ポインタの引数 (呼び出し元のホーム領域とスタック上の引数。
+           i 番目の引数は iargs[i])
+    xargs: XMM0～XMM3 の値 (最初の 4 つの浮動小数点の引数用)
+
+  戻り値はビット列のまま返し、entry が RAX と XMM0 の両方に入れる。
+ */
+
+extern "C" uint64_t
+xyzzy_x64_c_callable_dispatch (lisp cc, const uint64_t *iargs,
+                               const uint64_t *xargs)
+{
+  try
+    {
+      lisp largs = Qnil;
+      protect_gc gcpro (largs);
+      for (int i = xc_callable_nargs (cc) - 1; i >= 0; i--)
+        {
+          u_char type = xc_callable_arg_types (cc)[i];
+          uint64_t bits = ((type == CTYPE_FLOAT || type == CTYPE_DOUBLE) && i < 4
+                           ? xargs[i] : iargs[i]);
+          lisp v;
+          switch (type)
+            {
+            default:
+              assert (0);
+            case CTYPE_INT8:
+              v = make_fixnum (char (bits));
+              break;
+
+            case CTYPE_UINT8:
+              v = make_fixnum (u_char (bits));
+              break;
+
+            case CTYPE_INT16:
+              v = make_fixnum (short (bits));
+              break;
+
+            case CTYPE_UINT16:
+              v = make_fixnum (u_short (bits));
+              break;
+
+            case CTYPE_INT32:
+              v = make_fixnum (long (int32_t (bits)));
+              break;
+
+            case CTYPE_UINT32:
+              v = make_integer (int64_t (uint32_t (bits)));
+              break;
+
+            case CTYPE_INT64:
+              v = make_integer (int64_t (bits));
+              break;
+
+            case CTYPE_UINT64:
+              v = make_integer (uint64_t (bits));
+              break;
+
+            case CTYPE_FLOAT:
+              {
+                float f;
+                memcpy (&f, &bits, sizeof f);
+                v = make_single_float (f);
+                break;
+              }
+
+            case CTYPE_DOUBLE:
+              {
+                double d;
+                memcpy (&d, &bits, sizeof d);
+                v = make_double_float (d);
+                break;
+              }
+            }
+          largs = xcons (v, largs);
+        }
+
+      QUIT;
+      lisp r = Ffuncall (xc_callable_function (cc), largs);
+      uint64_t result = 0;
+      switch (xc_callable_return_type (cc))
+        {
+        case CTYPE_VOID:
+          break;
+
+        case CTYPE_FLOAT:
+          {
+            float f = coerce_to_single_float (r);
+            memcpy (&result, &f, sizeof f);
+            break;
+          }
+
+        case CTYPE_DOUBLE:
+          {
+            double d = coerce_to_double_float (r);
+            memcpy (&result, &d, sizeof d);
+            break;
+          }
+
+        default:
+          result = uint64_t (cast_to_int64 (r));
+          break;
+        }
+      return result;
+    }
+  catch (nonlocal_jump &)
+    {
+    }
+  return 0;
+}
+
+/* stub code:
+0000: 49 ba XX XX XX XX XX XX XX XX : mov r10, SELF
+000a: 48 b8 XX XX XX XX XX XX XX XX : mov rax, xyzzy_x64_c_callable_entry
+0014: ff e0                         : jmp rax
+0016: cc cc                         : int 3
+0018:
+ */
+
+void
+init_c_callable (lisp cc)
+{
+  u_char *insn = xc_callable_insn (cc);
+
+  DWORD o = 0;
+  if (!VirtualProtect (insn, INSN_SIZE, PAGE_EXECUTE_READWRITE, &o))
+    FEsimple_win32_error (GetLastError (), make_fixnum (o));
+
+  uint64_t self = uint64_t (cc);
+  uint64_t entry = uint64_t (&xyzzy_x64_c_callable_entry);
+  insn[0x00] = 0x49;
+  insn[0x01] = 0xba;
+  memcpy (&insn[0x02], &self, sizeof self);
+  insn[0x0a] = 0x48;
+  insn[0x0b] = 0xb8;
+  memcpy (&insn[0x0c], &entry, sizeof entry);
+  insn[0x14] = 0xff;
+  insn[0x15] = 0xe0;
+  insn[0x16] = 0xcc;
+  insn[0x17] = 0xcc;
+  FlushInstructionCache (GetCurrentProcess (), insn, INSN_SIZE);
 }
 #endif
 

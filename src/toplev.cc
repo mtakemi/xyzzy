@@ -20,7 +20,7 @@ mouse_wheel g_wheel;
 static u_int __stdcall
 quit_thread_entry (void *p)
 {
-  DWORD parent = (DWORD)p;
+  DWORD parent = DWORD (pointer_t (p));
 
 #define HK_BREAK 1
 #define HK_QUIT 2
@@ -130,7 +130,7 @@ quit_thread_entry (void *p)
 int
 start_quit_thread ()
 {
-  u_long h = _beginthreadex (0, 0, quit_thread_entry, (void *)GetCurrentThreadId (),
+  uintptr_t h = _beginthreadex (0, 0, quit_thread_entry, (void *)pointer_t (GetCurrentThreadId ()),
                              0, &app.quit_thread_id);
   if (h == -1)
     return 0;
@@ -697,9 +697,9 @@ toplevel_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
           {
             GetWindowRect (hwnd, &nr);
 #if 1
-            /* StatusWindow ‚Ì Font ‚ª•ÏX‚³‚ê‚½ê‡‚ÉAƒNƒ‰ƒCƒAƒ“ƒgƒGƒŠƒA‚ð
-               ‚»‚ê‚È‚è‚ÌƒTƒCƒY‚É‚µ‚½‚¢‚¾‚¯‚È‚ñ‚¾‚¯‚ÇA‚à‚Á‚Æ‚Ü‚Æ‚à‚È•û–@‚ ‚é?
-               ‚Á‚ÄANT ‚Å‚µ‚©“®‚¢‚Ä‚È‚¢‚¶‚á‚ñB*/
+            /* StatusWindow ã® Font ãŒå¤‰æ›´ã•ã‚ŒãŸå ´åˆã«ã€ã‚¯ãƒ©ã‚¤ã‚¢ãƒ³ãƒˆã‚¨ãƒªã‚¢ã‚’
+               ãã‚Œãªã‚Šã®ã‚µã‚¤ã‚ºã«ã—ãŸã„ã ã‘ãªã‚“ã ã‘ã©ã€ã‚‚ã£ã¨ã¾ã¨ã‚‚ãªæ–¹æ³•ã‚ã‚‹?
+               ã£ã¦ã€NT ã§ã—ã‹å‹•ã„ã¦ãªã„ã˜ã‚ƒã‚“ã€‚*/
             WINDOWPOS wp;
             wp.hwnd = hwnd;
             wp.hwndInsertAfter = 0;
@@ -758,10 +758,6 @@ toplevel_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
       break;
 
     case WM_SYSKEYDOWN:
-#if 0
-      if (xsymbol_value (Venable_meta_key) != Qnil
-          || wparam == VK_F10)
-#endif
         {
           app.active_frame.fnkey->set_vkey (wparam);
           if (int (wparam) == app.last_vkeycode)
@@ -923,6 +919,10 @@ toplevel_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_PRIVATE_PROCESS_TERMINATE:
       wait_process_terminate (wparam, lparam);
+      return 0;
+
+    case WM_PRIVATE_PROCESS_CONSOLE_OUTPUT:
+      read_process_console_output (wparam, lparam);
       return 0;
 
     case WM_TIMER:
@@ -1147,13 +1147,13 @@ frame_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 static inline void
 set_window (HWND hwnd, Window *wp)
 {
-  SetWindowLong (hwnd, 0, LONG (wp));
+  SetWindowLongPtr (hwnd, 0, LONG_PTR (wp));
 }
 
 static inline Window *
 get_window (HWND hwnd)
 {
-  return (Window *)GetWindowLong (hwnd, 0);
+  return (Window *)GetWindowLongPtr (hwnd, 0);
 }
 
 static int

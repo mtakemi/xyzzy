@@ -13,8 +13,8 @@ struct DdeCallbackInfo
   HSZ topic;
   HSZ item;
   HDDEDATA hdata;
-  DWORD data1;
-  DWORD data2;
+  ULONG_PTR data1;
+  ULONG_PTR data2;
 };
 
 # define DDE_EXECUTE_ITEM ((char *)1)
@@ -68,11 +68,16 @@ protected:
 
 #ifndef DDE_CLIENT_ONLY
   static HSZ hsz_server;
+  /// <summary>DdeNameService でサーバーの名前を登録しているか。</summary>
+  static bool server_registered;
 
-  static void register_server ();
   static void create_strings ();
   static void delete_strings ();
 public:
+  static bool start_server ();
+  static void stop_server ();
+  /// <summary>サーバーの名前を登録しているか (start-dde-server のあと) を返す。</summary>
+  static bool server_registered_p () {return server_registered;}
   static int verify_context (CONVCONTEXT *);
   static HDDEDATA wild_connect (HSZ, HSZ, CONVCONTEXT *);
   static DdeItemList *find_topic (HSZ, HSZ, HSZ);

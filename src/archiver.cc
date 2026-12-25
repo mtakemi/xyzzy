@@ -139,7 +139,7 @@ NotifyWndProc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         {
 #ifdef __XYZZY__
 # ifdef DEBUG
-          printf ("%d: %s %s %d/%d\n", wparam, i->szSourceFileName,
+          printf ("%d: %s %s %d/%d\n", int (wparam), i->szSourceFileName,
                   i->szDestFileName, i->dwWriteSize, i->dwFileSize);
 # endif
           char buf[1024];
@@ -248,7 +248,7 @@ ArchiverP::doit (HWND hwnd, const char *data) const
     SetFocus (hfocus);
 #endif /* NEED_EXTRACTINGINFO */
 
-  // tar32�p
+  // tar32用
   BYTE state[256];
   GetKeyboardState (state);
   for (int i = 0; i < 256; i++)
@@ -319,6 +319,23 @@ ArchiverP::extract (HWND hwnd, const char *path, const char *destdir,
       copy_path (b, respopt, respfile);
     }
   return extract (hwnd, b0);
+}
+
+/// <summary>
+/// Returns nonzero if the DLL of this archiver can be loaded.
+/// </summary>
+int
+ArchiverP::available_p () const
+{
+  try
+    {
+      ArchiverInterface::lock lk (ar_interface);
+      return ar_interface.get_version () != 0;
+    }
+  catch (Win32Exception &)
+    {
+      return 0;
+    }
 }
 
 int
@@ -754,6 +771,22 @@ SevenZip::puts_create (FILE *fp, char *name, const char *path) const
   putc ('"', fp);
 }
 
+#ifdef _WIN64
+const char *const SevenZipZip::zip_suffixes[] = {".zip", 0};
+
+int
+SevenZipZip::create (HWND hwnd, const char *path, const char *respfile) const
+{
+  return ArchiverP::create (hwnd, path, respfile, "@", "a -tzip -hide");
+}
+
+int
+SevenZipZip::remove (HWND hwnd, const char *path, const char *respfile) const
+{
+  return ArchiverP::remove (hwnd, path, respfile, "@", "d -tzip -hide");
+}
+#endif
+
 Archiver::Archiver ()
      : a_zip (a_unzip)
 {
@@ -769,16 +802,34 @@ Archiver::Archiver ()
   arcs[9] = &a_yz1;
   arcs[10] = &a_ungca;
   arcs[11] = &a_seven_zip;
+#ifdef _WIN64
+  arcs[12] = &a_seven_zip_zip;
+#endif
 }
 
 const ArchiverP *
 Archiver::get_creator (const char *path) const
 {
   int l = strlen (path);
+#ifdef _WIN64
+  // There may be more than one creator for a suffix (Zip and SevenZipZip
+  // for .zip); use the first one whose DLL is available.
+  const ArchiverP *first = 0;
+  for (int i = 0; i < NARCS; i++)
+    if (arcs[i]->match_csuffix (path, l))
+      {
+        if (arcs[i]->available_p ())
+          return arcs[i];
+        if (!first)
+          first = arcs[i];
+      }
+  return first;
+#else
   for (int i = 0; i < NARCS; i++)
     if (arcs[i]->match_csuffix (path, l))
       return arcs[i];
   return 0;
+#endif
 }
 
 int
@@ -1055,6 +1106,65 @@ archiver_error (int e, lisp path, message_code mc)
   FEarchiver_error (mc, path);
 }
 
+/// <summary>
+/// 書庫の中のファイル名 NAME を展開すると、展開先のフォルダの外に書き込むかを返す。
+/// 絶対パス (\ や / で始まる、UNC)、ドライブ名や代替データストリーム (:)、
+/// .. の部分 (Windows は末尾のピリオドと空白を取り除くので、... や ". ." も)
+/// があれば外に書き込むとみなす。展開の処理は書庫 DLL に任せていて、DLL に
+/// よってはこれを防がないので、展開する前に xyzzy の側で確かめる。
+/// </summary>
+static bool
+unsafe_archive_entry_p (lisp name)
+{
+  const Char *p = xstring_contents (name);
+  const Char *const pe = p + xstring_length (name);
+  if (p == pe)
+    return false;
+  if (*p == '/' || *p == '\\')
+    return true;
+  while (p < pe)
+    {
+      // 1 つの部分 (区切りの / か \ まで) を調べる
+      int dots = 0;
+      bool only_dots_and_spaces = true;
+      const Char *start = p;
+      for (; p < pe && *p != '/' && *p != '\\'; p++)
+        {
+          if (*p == ':')
+            return true;
+          if (*p == '.')
+            dots++;
+          else if (*p != ' ')
+            only_dots_and_spaces = false;
+        }
+      if (p > start && only_dots_and_spaces && dots >= 2)
+        return true;
+      if (p < pe)
+        p++;
+    }
+  return false;
+}
+
+/// <summary>
+/// 書庫 PATH を展開する前に、展開するファイル (LFILES、nil なら書庫のすべての
+/// ファイル) の名前に、展開先の外を指すものがないかを確かめる。あればエラーにする。
+/// 書庫の一覧を取れないときは確かめない (従来どおり DLL に任せる)。
+/// </summary>
+static void
+check_archive_entries (const char *path, lisp lfiles)
+{
+  lisp names = consp (lfiles) ? lfiles : archiver.list (path, 1);
+  if (!names)
+    return;
+  protect_gc gcpro (names);
+  for (; consp (names); names = xcdr (names))
+    {
+      lisp name = xcar (names);
+      if (stringp (name) && unsafe_archive_entry_p (name))
+        FEsimple_error (Eunsafe_path_in_archive, name);
+    }
+}
+
 static lisp
 extract_or_remove (lisp lpath, lisp ldir, lisp lfiles)
 {
@@ -1071,6 +1181,7 @@ extract_or_remove (lisp lpath, lisp ldir, lisp lfiles)
       ar = archiver.get_extractor (path);
       if (!ar)
         file_error (Euncompress_not_supported, lpath);
+      check_archive_entries (path, lfiles);
     }
   else
     {

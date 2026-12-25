@@ -24,6 +24,9 @@ FilerView::cleanup_chunk ()
   for (find_chunk *p = fv_chunk, *next; p; p = next)
     {
       next = p->fc_cdr;
+      for (int i = 0; i < p->fc_used; i++)
+        if (p->fc_data[i].wname)
+          xfree (p->fc_data[i].wname);
       delete p;
     }
   fv_chunk = 0;
@@ -34,7 +37,8 @@ FilerView::FilerView (lisp dir, lisp last_path)
        fv_hwnd_marks (0), fv_gcpro (fv_lobjs, numberof (fv_lobjs)),
        fv_subscribed (0), fv_marks_changed (0), fv_sort (0), fv_parent (0),
        fv_hevent (0), fv_hthread (0),
-       fv_stop_thread (0), fv_sequence (0), fv_icon_path (0)
+       fv_stop_thread (0), fv_sequence (0), fv_icon_path (0),
+       fv_nskips (0), fv_mode_width (0)
 {
   fv_ldir = dir;
   fv_llastdir = last_path;
@@ -134,6 +138,16 @@ FilerView::filename (const filer_data *d) const
   const char *name = *d->name ? d->name : "..";
   int l = xstring_length (fv_ldir);
   int sl = (d->attr & FILE_ATTRIBUTE_DIRECTORY) ? 1 : 0;
+  if (d->wname)
+    {
+      lisp string = make_string (l + d->wname_len + sl);
+      Char *b = xstring_contents (string);
+      bcopy (xstring_contents (fv_ldir), b, l);
+      bcopy (d->wname, b + l, d->wname_len);
+      if (sl)
+        b[l + d->wname_len] = '/';
+      return string;
+    }
   lisp string = make_string (sl + l + s2wl (name));
   bcopy (xstring_contents (fv_ldir), xstring_contents (string), l);
   Char *b = s2w (&xstring_contents (string) [l], name);
@@ -143,8 +157,183 @@ FilerView::filename (const filer_data *d) const
 }
 
 int
+FilerView::remote_directory_p (lisp dir)
+{
+  if (!stringp (dir))
+    return 0;
+  // リモートのファイルを扱う拡張が登録した名前の先頭 (lisp/remote.l)
+  for (lisp p = xsymbol_value (Vremote_file_prefixes); consp (p); p = xcdr (p))
+    {
+      lisp prefix = xcar (p);
+      if (stringp (prefix)
+          && xstring_length (dir) >= xstring_length (prefix)
+          && string_equalp (xstring_contents (dir), xstring_length (prefix),
+                            xstring_contents (prefix), xstring_length (prefix)))
+        return 1;
+    }
+  return 0;
+}
+
+// リモートのディレクトリのエラーは、サーバーや回線の都合で起きやすいので、
+// ダイアログで止めずに、ステータスバーに 1 行で表示する。
+void
+FilerView::report_error (nonlocal_data *nld, const FilerView &v1, const FilerView &v2)
+{
+  if (nld->type != Qexit_this_level && struct_data_p (nld->id)
+      && Fsi_structure_subtypep (xstrdata_def (nld->id),
+                                 xsymbol_value (QCsimple_error)) != Qnil)
+    try
+      {
+        lisp msg = Fsi_condition_string (nld->id);
+        // 接続できなかったときは、まだリモートに移っていない
+        if (remote_directory_p (msg) || remote_directory_p (v1.fv_ldir)
+            || remote_directory_p (v2.fv_ldir))
+          {
+            const Char *s = xstring_contents (msg);
+            const Char *se = s + xstring_length (msg);
+            for (; s < se; s++)
+              app.status_window.putc (*s == '\n' || *s == '\r' ? ' ' : *s);
+            app.status_window.putc ('\n');
+            if (xsymbol_value (Vbeep_on_error) != Qnil)
+              Fding ();
+            return;
+          }
+      }
+    catch (nonlocal_jump &)
+      {
+      }
+  print_condition (nld);
+}
+
+int
+FilerView::accept_file_p (const char *name, DWORD attr, const char *mask,
+                          lisp ignores) const
+{
+  if (!(attr & FILE_ATTRIBUTE_DIRECTORY))
+    {
+      if (mask)
+        {
+          if (*mask == GLOB_NOT
+              ? pathname_match_p (mask + 1, name)
+              : !pathname_match_p (mask, name))
+            return 0;
+        }
+      else if (!fv_masks.empty_p ())
+        {
+          if (!fv_masks.match (name))
+            return 0;
+        }
+      else if (match_suffixes (name, ignores))
+        return 0;
+    }
+  if (attr & FILE_ATTRIBUTE_HIDDEN
+      && xsymbol_value (Vfiler_show_hidden_files) == Qnil)
+    return 0;
+  if (attr & FILE_ATTRIBUTE_SYSTEM
+      && xsymbol_value (Vfiler_show_system_files) == Qnil)
+    return 0;
+  return 1;
+}
+
+void
+FilerView::reverse_chunk ()
+{
+  find_chunk *head = 0, *cdr;
+  for (find_chunk *fc = fv_chunk; fc; fc = cdr)
+    {
+      cdr = fc->fc_cdr;
+      fc->fc_cdr = head;
+      head = fc;
+    }
+  fv_chunk = head;
+}
+
+// リモートのディレクトリの一覧を読み込む。
+// *filer-remote-list-directory (lisp/filer.l) が返すリストの要素は
+// (名前 属性 モード サイズ 更新時刻)。属性は FILE_ATTRIBUTE_*、更新時刻は
+// 1970/1/1 からの秒数。名前が "" なら親のディレクトリ。
+int
+FilerView::load_remote_contents (const char *mask)
+{
+  // 応答を待つ間にメッセージを処理するので、一覧がすべて届いてから入れ替える
+  lisp list;
+  try
+    {
+      list = funcall_1 (Vfiler_remote_list_directory, fv_ldir);
+    }
+  catch (nonlocal_jump &)
+    {
+      // 移動する前の一覧を残すと、別のディレクトリの同じ名前のファイルを
+      // 操作してしまうので消す
+      interrupt_thread ();
+      ListView_DeleteAllItems (fv_hwnd);
+      cleanup_chunk ();
+      throw;
+    }
+  protect_gc gcpro (list);
+  lisp ignores = symbol_value (Vignored_extensions, selected_buffer ());
+
+  interrupt_thread ();
+  cleanup_chunk ();
+
+  fv_nskips = 0;
+  char name[MAX_PATH * 2 + 1];
+  try
+    {
+      for (; consp (list); list = xcdr (list))
+        {
+          lisp p = xcar (list);
+          lisp lname = Fcar (p);
+          check_string (lname);
+          p = Fcdr (p);
+          DWORD attr = fixnum_value (Fcar (p));
+          p = Fcdr (p);
+          int mode = fixnum_value (Fcar (p));
+          p = Fcdr (p);
+          double bytes = coerce_to_double_float (Fcar (p));
+          double time = coerce_to_double_float (Fcar (Fcdr (p)));
+
+          if (xstring_length (lname) >= MAX_PATH)
+            {
+              fv_nskips++;
+              continue;
+            }
+          int lossless = w2s_display (name, xstring_contents (lname),
+                                      xstring_length (lname));
+          if (strlen (name) >= MAX_PATH)
+            {
+              fv_nskips++;
+              continue;
+            }
+          if (*name && !accept_file_p (name, attr, mask, ignores))
+            continue;
+
+          ULARGE_INTEGER t;
+          t.QuadPart = ULONGLONG (max (time + 11644473600.0, 0.0)) * 10000000;
+          FILETIME ft;
+          ft.dwLowDateTime = t.LowPart;
+          ft.dwHighDateTime = t.HighPart;
+          filer_data *f = new (this) filer_data (name, attr, mode, bytes, ft);
+          if (!lossless)
+            f->set_wname (xstring_contents (lname), xstring_length (lname));
+        }
+    }
+  catch (nonlocal_jump &)
+    {
+      print_condition (nonlocal_jump::data ());
+    }
+  reverse_chunk ();
+
+  return 1;
+}
+
+int
 FilerView::load_contents (const char *mask)
 {
+  fv_nskips = 0;
+  if (remote_directory_p (fv_ldir))
+    return load_remote_contents (mask);
+
   if (!chdir (fv_ldir))
     file_error (GetLastError (), fv_ldir);
 
@@ -182,28 +371,7 @@ FilerView::load_contents (const char *mask)
                     }
                 }
 
-              if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                {
-                  if (mask)
-                    {
-                      if (*mask == GLOB_NOT
-                          ? pathname_match_p (mask + 1, fd.cFileName)
-                          : !pathname_match_p (mask, fd.cFileName))
-                        continue;
-                    }
-                  else if (!fv_masks.empty_p ())
-                    {
-                      if (!fv_masks.match (fd.cFileName))
-                        continue;
-                    }
-                  else if (match_suffixes (fd.cFileName, ignores))
-                    continue;
-                }
-              if (fd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN
-                  && xsymbol_value (Vfiler_show_hidden_files) == Qnil)
-                continue;
-              if (fd.dwFileAttributes & FILE_ATTRIBUTE_SYSTEM
-                  && xsymbol_value (Vfiler_show_system_files) == Qnil)
+              if (!accept_file_p (fd.cFileName, fd.dwFileAttributes, mask, ignores))
                 continue;
               new (this) filer_data (fd);
             }
@@ -236,14 +404,7 @@ FilerView::load_contents (const char *mask)
   if (h != INVALID_HANDLE_VALUE)
     FindClose (h);
 
-  find_chunk *head = 0, *cdr;
-  for (find_chunk *fc = fv_chunk; fc; fc = cdr)
-    {
-      cdr = fc->fc_cdr;
-      fc->fc_cdr = head;
-      head = fc;
-    }
-  fv_chunk = head;
+  reverse_chunk ();
 
   return 1;
 }
@@ -283,8 +444,29 @@ print_size (double d, char *b)
   insert_comma (b, sprintf (b, "%.0f", d));
 }
 
+// リモートのファイルの rwx が入るように、属性の列を広げる。ローカルに戻ったら戻す。
 void
-FilerView::add_list_view (const char *last)
+FilerView::adjust_mode_column ()
+{
+  int w = ListView_GetColumnWidth (fv_hwnd, 3);
+  if (remote_directory_p (fv_ldir))
+    {
+      int need = ListView_GetStringWidth (fv_hwnd, "drwxrwxrwx") + 14;
+      if (!fv_mode_width && w < need)
+        {
+          fv_mode_width = w + 1;
+          ListView_SetColumnWidth (fv_hwnd, 3, MAKELPARAM (need, 0));
+        }
+    }
+  else if (fv_mode_width)
+    {
+      ListView_SetColumnWidth (fv_hwnd, 3, MAKELPARAM (fv_mode_width - 1, 0));
+      fv_mode_width = 0;
+    }
+}
+
+void
+FilerView::add_list_view (const char *last, const Char *wlast, int wlast_len)
 {
   char lastb[PATH_MAX * 2];
   if (last && !*last)
@@ -308,7 +490,9 @@ FilerView::add_list_view (const char *last)
               int e = xstring_length (fv_llastdir);
               if (e && xstring_contents (fv_llastdir) [e - 1] == '/')
                 e--;
-              w2s (lastb, xstring_contents (fv_llastdir) + l, e - l);
+              wlast = xstring_contents (fv_llastdir) + l;
+              wlast_len = e - l;
+              w2s_display (lastb, wlast, wlast_len);
               if (*lastb)
                 last = lastb;
             }
@@ -330,7 +514,10 @@ FilerView::add_list_view (const char *last)
   for (find_chunk *fc = fv_chunk; fc; fc = fc->fc_cdr)
     for (filer_data *f = fc->fc_data, *fe = f + fc->fc_used; f < fe; f++)
       {
-        if (last && cur == -1 && strcaseeq (last, f->name))
+        if (last && cur == -1 && strcaseeq (last, f->name)
+            && (!f->wname
+                || (wlast && wlast_len == f->wname_len
+                    && !bcmp (wlast, f->wname, wlast_len))))
           cur = i;
 
         LV_ITEM lvi;
@@ -363,6 +550,7 @@ FilerView::add_list_view (const char *last)
       ListView_SetItemState (fv_hwnd, dot, LVIS_FOCUSED, UINT (-1));
     }
 
+  adjust_mode_column ();
   SendMessage (fv_hwnd, WM_SETREDRAW, 1, 0);
 }
 
@@ -456,6 +644,8 @@ FilerView::save_column () const
 {
   if (fv_hwnd)
     {
+      if (fv_mode_width)
+        ListView_SetColumnWidth (fv_hwnd, 3, MAKELPARAM (fv_mode_width - 1, 0));
       save_list_column_width (fv_hwnd, 4, cfgFiler,
                               (fv_parent->dual_window_p ()
                                ? (fv_parent->left_window_p (this)
@@ -486,6 +676,33 @@ check_share_folder (const char *path)
     return 0;
 
   return attr & SFGAO_SHARE;
+}
+
+// st_mode の値を ls -l と同じ形にする
+static void
+format_mode (int mode, char *b)
+{
+  static const char rwx[] = "rwxrwxrwx";
+  switch (mode & 0170000)
+    {
+    case 0040000: *b++ = 'd'; break;
+    case 0120000: *b++ = 'l'; break;
+    case 0100000: *b++ = '-'; break;
+    case 0060000: *b++ = 'b'; break;
+    case 0020000: *b++ = 'c'; break;
+    case 0010000: *b++ = 'p'; break;
+    case 0140000: *b++ = 's'; break;
+    default: *b++ = '?'; break;
+    }
+  for (int i = 0; i < 9; i++)
+    b[i] = mode & (0400 >> i) ? rwx[i] : '-';
+  if (mode & 04000)
+    b[2] = b[2] == 'x' ? 's' : 'S';
+  if (mode & 02000)
+    b[5] = b[5] == 'x' ? 's' : 'S';
+  if (mode & 01000)
+    b[8] = b[8] == 'x' ? 't' : 'T';
+  b[9] = 0;
 }
 
 void
@@ -555,6 +772,12 @@ FilerView::dispinfo (LV_ITEM *lv)
       }
 
     case 3:
+      if (d->mode >= 0)
+        {
+          format_mode (d->mode, fv_buf);
+          lv->pszText = fv_buf;
+          break;
+        }
       fv_buf[0] = d->attr & FILE_ATTRIBUTE_DIRECTORY ? 'd' : '-';
       fv_buf[1] = d->attr & FILE_ATTRIBUTE_ARCHIVE ? 'a' : '-';
       fv_buf[2] = d->attr & FILE_ATTRIBUTE_HIDDEN ? 'h' : '-';
@@ -568,6 +791,18 @@ FilerView::dispinfo (LV_ITEM *lv)
       return;
     }
   lv->mask |= LVIF_DI_SETITEM;
+}
+
+// Shift_JIS で表せない名前なら、Unicode の文字列を返す
+void
+FilerView::get_wide_text (LV_WIDETEXT *lw) const
+{
+  const filer_data *d = (const filer_data *)lw->lw_param;
+  if (d && d->wname)
+    {
+      ucs2_t *b = reinterpret_cast <ucs2_t *> (lw->lw_text);
+      lw->lw_len = int (i2w (d->wname, d->wname_len, b) - b);
+    }
 }
 
 static int
@@ -610,6 +845,19 @@ compare_filename (const char *s1, const char *s2, int param)
         }
     }
   return *p1 - *p2;
+}
+
+// name が同じになる (? に置き換えた) 名前の順番
+static int
+compare_wname (const filer_data *f1, const filer_data *f2)
+{
+  if (!f1->wname || !f2->wname)
+    return (f1->wname ? 1 : 0) - (f2->wname ? 1 : 0);
+  int l = min (f1->wname_len, f2->wname_len);
+  for (int i = 0; i < l; i++)
+    if (f1->wname[i] != f2->wname[i])
+      return f1->wname[i] - f2->wname[i];
+  return f1->wname_len - f2->wname_len;
 }
 
 static int CALLBACK
@@ -663,6 +911,8 @@ compare_file (LPARAM p1, LPARAM p2, LPARAM param)
     }
   if (!d)
     d = compare_filename (f1->name, f2->name, param);
+  if (!d && (f1->wname || f2->wname))
+    d = compare_wname (f1, f2);
   return param & FilerView::SORT_REV ? -d : d;
 }
 
@@ -709,7 +959,8 @@ FilerView::set_title (const char *mask) const
   if (mask)
     l += strlen (mask) + 1;
   char *b0 = (char *)alloca (l);
-  char *b = w2s (b0, fv_ldir);
+  w2s_display (b0, xstring_contents (fv_ldir), xstring_length (fv_ldir));
+  char *b = b0 + strlen (b0);
   if (mask)
     b = stpcpy (b, mask);
   if (stringp (title))
@@ -736,7 +987,7 @@ FilerView::set_path () const
   if (fv_parent->dual_window_p ())
     {
       char *b = (char *)alloca (xstring_length (fv_ldir) * 2 + 1);
-      w2s (b, fv_ldir);
+      w2s_display (b, xstring_contents (fv_ldir), xstring_length (fv_ldir));
       SetWindowText (fv_hwnd_path, b);
     }
 }
@@ -757,12 +1008,22 @@ FilerView::reload (lisp lmask)
   fv_marks_changed = 1;
   char last[MAX_PATH];
   *last = 0;
+  Char wlast[MAX_PATH];
+  int wlast_len = 0;
   if (fv_llastdir == fv_ldir
       || (stringp (fv_llastdir) && string_equal (fv_llastdir, fv_ldir)))
     {
       LV_ITEM lvi;
       if (find_focused (&lvi) >= 0)
-        strcpy (last, ((filer_data *)lvi.lParam)->name);
+        {
+          const filer_data *f = (filer_data *)lvi.lParam;
+          strcpy (last, f->name);
+          if (f->wname)
+            {
+              wlast_len = f->wname_len;
+              bcopy (f->wname, wlast, wlast_len);
+            }
+        }
     }
   else
     {
@@ -788,10 +1049,16 @@ FilerView::reload (lisp lmask)
   if (load_contents (mask))
     {
       restart_thread ();
-      add_list_view (*last ? last : 0);
+      add_list_view (*last ? last : 0, wlast, wlast_len);
     }
   sort ();
   echo_filename ();
+  if (fv_nskips)
+    {
+      char b[128];
+      sprintf (b, get_message_string (Mfiler_too_long_names), fv_nskips);
+      app.status_window.puts (b, 1);
+    }
   fv_parent->show_disk_info (this);
 }
 
@@ -806,7 +1073,7 @@ FilerView::delayed_reload ()
     }
   catch (nonlocal_jump &)
     {
-      print_condition (nonlocal_jump::data ());
+      FilerView::report_error (nonlocal_jump::data (), *this, *this);
     }
 }
 
@@ -858,7 +1125,22 @@ int
 FilerView::set_directory (lisp dir)
 {
   check_string (dir);
-  chdir (fv_ldir);
+  if (remote_directory_p (dir) || remote_directory_p (fv_ldir))
+    {
+      dir = funcall_2 (Vfiler_remote_set_directory, dir, fv_ldir);
+      check_string (dir);
+      if (remote_directory_p (dir))
+        {
+          if (string_equal (fv_ldir, dir))
+            return 0;
+          fv_llastdir = fv_ldir;
+          fv_ldir = dir;
+          return 1;
+        }
+    }
+  protect_gc gcpro (dir);
+  if (!remote_directory_p (fv_ldir))
+    chdir (fv_ldir);
   if (!chdevdir (dir))
     file_error (GetLastError (), dir);
 
@@ -901,6 +1183,11 @@ FilerView::disk_space (double nbytes, char *buf, int c)
 void
 FilerView::display_disk_info (HWND hwnd, int n) const
 {
+  if (remote_directory_p (fv_ldir))
+    {
+      SendMessage (hwnd, SB_SETTEXT, n, LPARAM (""));
+      return;
+    }
   chdir (fv_ldir);
   DWORD s_per_c, b_per_s, free_c, total_c;
   if (!WINFS::GetDiskFreeSpace (0, &s_per_c, &b_per_s, &free_c, &total_c))
@@ -1081,7 +1368,8 @@ FilerView::search (lisp string, lisp lstart, lisp lreverse, lisp lwild)
 {
   check_string (string);
   char *pat = (char *)alloca (xstring_length (string) * 2 + 2);
-  char *pe = w2s (pat, string);
+  w2s_display (pat, xstring_contents (string), xstring_length (string));
+  char *pe = pat + strlen (pat);
 
   int inc = !lreverse || lreverse == Qnil ? 1 : -1;
   int wild = lwild && lwild != Qnil;
@@ -1117,10 +1405,17 @@ FilerView::search (lisp string, lisp lstart, lisp lreverse, lisp lwild)
       lvi.mask = LVIF_PARAM;
       if (ListView_GetItem (fv_hwnd, &lvi))
         {
-          const char *name = ((filer_data *)lvi.lParam)->name;
+          const filer_data *f = (filer_data *)lvi.lParam;
+          const char *name = f->name;
           if (!*name)
             name = "..";
-          if (wild ? pathname_match_p (pat, name) : !_stricmp (pat, name))
+          if (wild
+              ? pathname_match_p (pat, name)
+              : (!_stricmp (pat, name)
+                 && (!f->wname
+                     || (f->wname_len == xstring_length (string)
+                         && !bcmp (f->wname, xstring_contents (string),
+                                   f->wname_len)))))
             {
               ListView_SetItemState (fv_hwnd, index, LVIS_FOCUSED, LVIS_FOCUSED);
               ListView_EnsureVisible (fv_hwnd, index, 0);
@@ -1200,6 +1495,8 @@ FilerView::activate (int f)
 int
 FilerView::calc_directory_size (int based_on_bytes)
 {
+  if (remote_directory_p (fv_ldir))
+    FEsimple_error (Efiler_remote_not_supported);
   wait_cursor wc;
   int index = based_on_bytes ? 4 : 3;
   for (int i = -1; (i = ListView_GetNextItem (fv_hwnd, i, LVNI_SELECTED)) >= 0;)
@@ -1233,7 +1530,17 @@ FilerView::calc_directory_size (int based_on_bytes)
 void
 FilerView::subscribe_reload (lisp path, int subdirp)
 {
-  if (!fv_subscribed)
+  if (fv_subscribed)
+    return;
+  if (remote_directory_p (path) || remote_directory_p (fv_ldir))
+    {
+      int l = xstring_length (path);
+      fv_subscribed = (string_equal (path, fv_ldir)
+                       || (subdirp && xstring_length (fv_ldir) >= l
+                           && !bcmp (xstring_contents (path),
+                                     xstring_contents (fv_ldir), l)));
+    }
+  else
     fv_subscribed = (subdirp
                      ? Fsub_directory_p (get_directory (), path)
                      : Fpath_equal (get_directory (), path)) != Qnil;
@@ -1265,6 +1572,12 @@ FilerView::echo_filename ()
       if (find_focused (&lvi) >= 0)
         {
           const filer_data *f = (filer_data *)lvi.lParam;
+          if (f->wname)
+            {
+              app.status_window.puts (f->wname, f->wname_len);
+              app.status_window.putc ('\n');
+              return;
+            }
           app.status_window.text (*f->name ? f->name : "..");
         }
       app.status_window.clear (1);
@@ -1388,8 +1701,9 @@ FilerView::thread_main ()
           }
 
           SHFILEINFO fi;
+          // リモートのファイル (フォルダの名前が空) は、拡張子だけで決める
           if (!SHGetFileInfo (path, attr, &fi, sizeof fi,
-                              (SHGFI_ICON | SHGFI_OVERLAYINDEX
+                              (SHGFI_ICON | (len ? SHGFI_OVERLAYINDEX : SHGFI_USEFILEATTRIBUTES)
                                | ((filer_font.size ().cy >= 32 ? SHGFI_LARGEICON : SHGFI_SMALLICON)))))
             continue;
 
@@ -1434,7 +1748,10 @@ FilerView::restart_thread ()
   char *path = (char *)malloc (xstring_length (fv_ldir) * 2 + 1);
   if (!path)
     return;
-  w2s (path, fv_ldir);
+  if (remote_directory_p (fv_ldir))
+    *path = 0;
+  else
+    w2s (path, fv_ldir);
   map_sl_to_backsl (path);
 
   ex_lock lock (fv_lockobj);
@@ -1459,7 +1776,7 @@ Filer::Filer (lisp dir, lisp sdir, lisp name, lisp last_path,
        f_gcpro (f_lobjs, numberof (f_lobjs)), f_fdispatch (0),
        f_fv1 (dir, last_path), f_fv2 (sdir, last_path), f_viewer_on (0),
        f_changed_view (0), IdleDialog (auto_delete), f_idle_timer (0),
-       f_ctx_menu2 (0)
+       f_ctx_menu2 (0), f_pending_view (0)
 {
   chain ();
 
@@ -1619,6 +1936,9 @@ Filer::InitDialog ()
       return 0;
     }
 
+  // リモートの一覧を待つ間に、コマンドを実行しない
+  f_fdispatch = 1;
+
   f_vwindow.init (id_hwnd, &f_vbuffer);
 
   f_fv1.init_view (GetDlgItem (id_hwnd, IDC_LIST1),
@@ -1641,7 +1961,7 @@ Filer::InitDialog ()
         }
       catch (nonlocal_jump &)
         {
-          print_condition (nonlocal_jump::data ());
+          FilerView::report_error (nonlocal_jump::data (), f_fv1, f_fv2);
         }
       f_sview->activate (0);
     }
@@ -1652,8 +1972,10 @@ Filer::InitDialog ()
     }
   catch (nonlocal_jump &)
     {
-      print_condition (nonlocal_jump::data ());
+      FilerView::report_error (nonlocal_jump::data (), f_fv1, f_fv2);
     }
+  xsymbol_value (Vquit_flag) = Qnil;
+  f_fdispatch = 0;
   f_pview->activate (1);
 
   int posp, sizep;
@@ -1711,7 +2033,12 @@ int
 Filer::dispatch (lChar cc)
 {
   if (f_fdispatch)
-    return 0;
+    {
+      // モーダルのときは C-g のホットキーが無効なので、ここで中断させる
+      if (cc == xchar_code (app.lquit_char))
+        xsymbol_value (Vquit_flag) = Qt;
+      return 0;
+    }
   if (f_lkeymap == Qunbound)
     f_lkeymap = xsymbol_value (Vfiler_keymap);
   lisp fn = lookup_keymap (Char (cc), &f_lkeymap, 1);
@@ -1736,13 +2063,17 @@ Filer::dispatch (lChar cc)
     }
   catch (nonlocal_jump &)
     {
-      print_condition (nonlocal_jump::data ());
+      FilerView::report_error (nonlocal_jump::data (), f_fv1, f_fv2);
     }
   end_dispatch ();
   if (modeless_p ())
     refresh_screen (1);
   end_wait_cursor (1);
   f_fdispatch = 0;
+  FilerView *fv = f_pending_view;
+  f_pending_view = 0;
+  if (fv && fv != f_pview && GetFocus () == fv->fv_hwnd)
+    swap_windows (fv);
   return 1;
 }
 
@@ -1842,6 +2173,10 @@ Filer::process_keys (const LV_PROCESSKEY *pk)
 void
 Filer::context_menu (NMHDR *nm)
 {
+  if (FilerView::remote_directory_p (nm->idFrom == IDC_LIST1
+                                     ? f_fv1.get_directory ()
+                                     : f_fv2.get_directory ()))
+    return;
   try
     {
       POINT p;
@@ -1860,6 +2195,8 @@ Filer::context_menu (NMHDR *nm)
 int
 Filer::context_menu (FilerView *v)
 {
+  if (FilerView::remote_directory_p (v->get_directory ()))
+    FEsimple_error (Efiler_remote_not_supported);
   int i = lv_find_focused_item (v->fv_hwnd);
   if (i < 0)
     return 0;
@@ -1890,7 +2227,7 @@ Filer::Notify (NMHDR *nm)
           return 1;
 
         case LVN_PROCESSKEY:
-          SetWindowLong (id_hwnd, DWL_MSGRESULT,
+          SetWindowLongPtr (id_hwnd, DWLP_MSGRESULT,
                          process_keys ((LV_PROCESSKEY *)nm));
           return 1;
 
@@ -1902,10 +2239,12 @@ Filer::Notify (NMHDR *nm)
         case NM_SETFOCUS:
           if (dual_window_p ())
             {
-              if (nm->idFrom == IDC_LIST1)
-                swap_windows (&f_fv1);
+              FilerView *fv = nm->idFrom == IDC_LIST1 ? &f_fv1 : &f_fv2;
+              // コマンドの途中で操作の対象が変わらないように、終わってから切り替える
+              if (f_fdispatch && fv != f_pview)
+                f_pending_view = fv;
               else
-                swap_windows (&f_fv2);
+                swap_windows (fv);
             }
           return 1;
 
@@ -1915,6 +2254,8 @@ Filer::Notify (NMHDR *nm)
               lisp path = (nm->idFrom == IDC_LIST1
                            ? f_fv1.get_directory ()
                            : f_fv2.get_directory ());
+              if (FilerView::remote_directory_p (path))
+                return 1;
               if (drag_file_name (nm->hwndFrom, path,
                                   ((NM_LISTVIEW *)nm)->iItem))
                 subscribe_reload (path, 1);
@@ -1928,6 +2269,10 @@ Filer::Notify (NMHDR *nm)
 
         case NM_RCLICK:
           context_menu (nm);
+          return 1;
+
+        case LVN_GETWIDETEXT:
+          (nm->idFrom == IDC_LIST1 ? f_fv1 : f_fv2).get_wide_text ((LV_WIDETEXT *)nm);
           return 1;
 
         case LVN_GETDISPINFO:
@@ -2103,7 +2448,7 @@ paint_text (HDC hdc, lisp string, const RECT &r)
     return;
 
   char *s = (char *)alloca (w2sl (string) + 1);
-  w2s (s, string);
+  w2s_display (s, xstring_contents (string), xstring_length (string));
   ExtTextOut (hdc, r.left, r.top, ETO_CLIPPED | ETO_OPAQUE,
               &r, s, strlen (s), 0);
 }
@@ -2157,7 +2502,7 @@ Filer::GetMinMaxInfo (MINMAXINFO *mmi)
   GetWindowRect (id_hwnd, &dr);
   GetWindowRect (GetDlgItem (id_hwnd, IDC_LIST1), &r);
   mmi->ptMinTrackSize.y = (dr.bottom - dr.top) - (r.bottom - r.top) + 50;
-  SetWindowLong (id_hwnd, DWL_MSGRESULT, 0);
+  SetWindowLongPtr (id_hwnd, DWLP_MSGRESULT, 0);
   return 1;
 }
 
@@ -2241,7 +2586,8 @@ Filer::WndProc (UINT msg, WPARAM wparam, LPARAM lparam)
       return Command (wparam, lparam);
 
     case WM_PRIVATE_QUIT:
-      xsymbol_value (Vquit_flag) = Qnil;
+      if (!f_fdispatch)
+        xsymbol_value (Vquit_flag) = Qnil;
       return 1;
 
     case WM_ACTIVATE:
@@ -2262,6 +2608,9 @@ Filer::WndProc (UINT msg, WPARAM wparam, LPARAM lparam)
       switch (wparam)
         {
         case TID_RELOAD:
+          // コマンドの途中なら、終わるまで待つ
+          if (f_fdispatch)
+            break;
           KillTimer (id_hwnd, TID_RELOAD);
           end_dispatch ();
           break;
@@ -2840,6 +3189,18 @@ filer_idd (lisp dual, int modeless)
   return IDD_FILER;
 }
 
+// ファイラーで最初に開けるディレクトリなら真を返す。リモートのディレクトリは、
+// 前に開いた接続が残っているときだけにする (開くだけで接続を始めない)。
+static int
+filer_directory_available_p (lisp dir)
+{
+  if (!stringp (dir))
+    return 0;
+  if (FilerView::remote_directory_p (dir))
+    return funcall_1 (Vfiler_remote_directory_available_p, dir) != Qnil;
+  return Ffile_directory_p (dir) != Qnil;
+}
+
 lisp
 Ffiler (lisp path, lisp multi, lisp title, lisp dual, lisp lmodeless)
 {
@@ -2860,8 +3221,9 @@ Ffiler (lisp path, lisp multi, lisp title, lisp dual, lisp lmodeless)
     }
   else
     {
-      path = Fnamestring (path);
-      if (Ffile_directory_p (path) != Qnil)
+      if (!FilerView::remote_directory_p (path))
+        path = Fnamestring (path);
+      if (filer_directory_available_p (path))
         {
           dir = path;
           name = Qnil;
@@ -2876,7 +3238,7 @@ Ffiler (lisp path, lisp multi, lisp title, lisp dual, lisp lmodeless)
     }
 
   dir = Fappend_trail_slash (Fmap_backslash_to_slash (dir));
-  if (Ffile_directory_p (dir) == Qnil)
+  if (!filer_directory_available_p (dir))
     dir = xsymbol_value (Qdefault_dir);
 
   if (!title || title == Qnil)
@@ -2895,11 +3257,11 @@ Ffiler (lisp path, lisp multi, lisp title, lisp dual, lisp lmodeless)
   else
     {
       pdir = xsymbol_value (Vfiler_primary_directory);
-      if (!stringp (pdir) || Ffile_directory_p (pdir) == Qnil)
+      if (!filer_directory_available_p (pdir))
         pdir = dir;
       pdir = Fappend_trail_slash (Fmap_backslash_to_slash (pdir));
       sdir = xsymbol_value (Vfiler_secondary_directory);
-      if (!stringp (sdir) || Ffile_directory_p (sdir) == Qnil)
+      if (!filer_directory_available_p (sdir))
         sdir = dir;
       sdir = Fappend_trail_slash (Fmap_backslash_to_slash (sdir));
     }
@@ -2938,13 +3300,13 @@ const char ViewerWindow::vw_classname[] = "viewer";
 static inline void
 set_window (HWND hwnd, ViewerWindow *wp)
 {
-  SetWindowLong (hwnd, 0, LONG (wp));
+  SetWindowLongPtr (hwnd, 0, LONG_PTR (wp));
 }
 
 static inline ViewerWindow *
 get_window (HWND hwnd)
 {
-  return (ViewerWindow *)GetWindowLong (hwnd, 0);
+  return (ViewerWindow *)GetWindowLongPtr (hwnd, 0);
 }
 
 static LRESULT CALLBACK
@@ -3024,7 +3386,7 @@ ViewerWindow::init (HWND parent, ViewerBuffer *bp)
   w_point.p_point = 0;
   w_point.p_chunk = bp->b_chunkb;
   w_point.p_offset = 0;
-  return (int)CreateWindowEx (sysdep.Win4p () ? WS_EX_CLIENTEDGE : 0,
+  return 0 != CreateWindowEx (sysdep.Win4p () ? WS_EX_CLIENTEDGE : 0,
                               vw_classname, "",
                               WS_CHILD | WS_CLIPSIBLINGS | WS_VISIBLE,
                               0, 0, 0, 0, parent, 0, app.hinst, this);
@@ -3170,7 +3532,8 @@ Filer::do_keyup ()
   else
     {
       const filer_data *d = (filer_data *)lvi.lParam;
-      if (d->attr & FILE_ATTRIBUTE_DIRECTORY)
+      if (d->attr & FILE_ATTRIBUTE_DIRECTORY
+          || FilerView::remote_directory_p (v->get_directory ()))
         f_vbuffer.readin (&f_vwindow, 0);
       else
         {

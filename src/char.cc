@@ -14,14 +14,6 @@ Fgraphic_char_p (lisp cc)
 {
   check_char (cc);
   Char c = xchar_code (cc);
-#if 0
-  return boole ((c >= ' ' && c < CC_DEL)
-                || kana_char_p (c)
-                || (SJISP (c >> 8) && SJIS2P (c & 0xff))
-                || cs_char_charset_bit (c) & (CCSF_ISO8859 | CCSF_JISX0212 \
-                                              | CCSF_KSC5601 | CCSF_GB2312 \
-                                              | CCSF_BIG5));
-#else
   if ((c >= ' ' && c < CC_DEL) || kana_char_p (c))
     return Qt;
   if (c < 0x100)
@@ -29,7 +21,6 @@ Fgraphic_char_p (lisp cc)
   if (code_charset_bit (c) & (ccsf_utf16_undef_char | ccsf_utf16_surrogate))
     return Qnil;
   return boole (i2w (c) != ucs2_t (-1));
-#endif
 }
 
 lisp

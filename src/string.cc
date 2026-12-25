@@ -204,6 +204,41 @@ w2s (char *b, char *be, const Char *s, size_t size)
   return b;
 }
 
+// 表示用に Shift_JIS にする。w2s は Shift_JIS にない文字の内部コードをそのまま
+// 出すので文字化けするが、これは ? にする。元の文字列に戻せないなら 0 を返す。
+int
+w2s_display (char *b, const Char *s, size_t size)
+{
+  int lossless = 1;
+  for (const Char *const se = s + size; s < se; s++)
+    {
+      Char c = *s;
+      if (DBCP (c) && code_charset (c) != ccs_cp932)
+        {
+          lossless = 0;
+          if (s < se - 1
+              && ((utf16_surrogate_high_p (c) && utf16_surrogate_low_p (s[1]))
+                  || (utf16_undef_char_high_p (c) && utf16_undef_char_low_p (s[1]))))
+            {
+              s++;
+              c = DEFCHAR;
+            }
+          else
+            {
+              ucs2_t wc = i2w (c);
+              c = wc == ucs2_t (-1) ? Char (-1) : wc2cp932 (wc);
+              if (c == Char (-1))
+                c = DEFCHAR;
+            }
+        }
+      if (DBCP (c))
+        *b++ = c >> 8;
+      *b++ = char (c);
+    }
+  *b = 0;
+  return lossless;
+}
+
 char *
 w2s_quote (char *b, char *be, const Char *s, size_t size, int qc, int qe)
 {

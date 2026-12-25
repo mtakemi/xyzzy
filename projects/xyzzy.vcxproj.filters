@@ -547,6 +547,9 @@
     <ClInclude Include="..\src\message.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\memchk.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\mman.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>

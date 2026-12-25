@@ -7,12 +7,10 @@
 buffer_bar *buffer_bar::b_bar;
 Buffer *buffer_bar::b_last_buffer;
 
-#pragma warning (disable: 4355)
 buffer_bar::buffer_bar (dock_frame &frame)
      : tab_bar (frame, Vbuffer_bar), b_drop_target (this), b_drop_index (-1)
 {
 }
-#pragma warning (default: 4355)
 
 Buffer *
 buffer_bar::current () const
@@ -105,11 +103,8 @@ buffer_bar::need_text (TOOLTIPTEXT &ttt)
     return 0;
 
   lisp x;
-  if (stringp (bp->lfile_name))
-    x = bp->lfile_name;
-  else if (stringp (bp->lalternate_file_name))
-    x = bp->lalternate_file_name;
-  else
+  x = bp->display_file_name ();
+  if (x == Qnil)
     x = bp->lbuffer_name;
 
   w2s (b_ttbuf, b_ttbuf + TTBUFSIZE, x);

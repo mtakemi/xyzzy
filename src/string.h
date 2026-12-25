@@ -100,6 +100,7 @@ char *w2s (char *, const Char *, size_t);
 char *w2s (const Char *, size_t);
 char *w2s (char *, char *, const Char *, size_t);
 char *w2s_quote (char *, char *, const Char *, size_t, int, int);
+int w2s_display (char *, const Char *, size_t);
 
 size_t s2wl (const char *string, const char *se, int zero_term);
 Char *s2w (Char *b, const char *string, const char *se, int zero_term);

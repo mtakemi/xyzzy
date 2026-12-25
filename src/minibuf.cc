@@ -284,11 +284,21 @@ read_filename (const Char *prompt, long prompt_length, lisp type,
                lisp title, lisp defalt, lisp history)
 {
   Buffer *bp = selected_buffer ();
-  return read_minibuffer (prompt, prompt_length,
-                          (defalt != Qnil
-                           ? defalt
-                           : (symbol_value (Vinsert_default_directory, bp) != Qnil
-                              ? bp->ldirectory : Qnil)),
+  if (defalt == Qnil && symbol_value (Vinsert_default_directory, bp) != Qnil)
+    {
+      defalt = bp->ldirectory;
+      // *minibuffer-default-directory-function* が関数なら、バッファと補完の
+      // 種類を渡して呼び、文字列を返したらそれを既定のディレクトリにする
+      // (リモートのファイルを扱う拡張が、リモートのファイルのバッファで /ssh:HOST:DIR/ を返す)
+      lisp fn = symbol_value (Vminibuffer_default_directory_function, bp);
+      if (fn != Qnil && fn != Qunbound)
+        {
+          lisp dir = funcall_2 (fn, bp->lbp, type);
+          if (stringp (dir))
+            defalt = dir;
+        }
+    }
+  return read_minibuffer (prompt, prompt_length, defalt,
                           type, Qnil,
                           (history != Qnil
                            ? history
@@ -557,12 +567,12 @@ completion::complete_symbol ()
           complete_symbol (xpackage_external (package));
       }
 
-  // �p�b�P�[�W���̕⊮
+  // パッケージ名の補完
   if (!mss.pkg_end ())
     for (lisp p = xsymbol_value (Vpackage_list); consp (p); p = xcdr (p))
       {
         lisp x = xcar (p);
-        // �Ȃɂ� export ���Ă��Ȃ��p�b�P�[�W�͕⊮���ɏo���Ȃ�
+        // なにも export していないパッケージは補完候補に出さない
         if (count_symbols (xpackage_external (x)) <= 0)
           continue;
         do_completion (xpackage_name (x), 0);

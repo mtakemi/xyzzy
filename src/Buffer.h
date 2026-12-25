@@ -60,7 +60,7 @@ struct Chunk
   Chunk *c_next;
   Char *c_text;
   u_char *c_breaks;
-  short c_used;
+  int c_used;	// 正規表現で文字列を調べるときは、文字列の長さが入る (regex.cc)
   short c_nlines;
   short c_nbreaks;
   short c_first_eol;
@@ -443,6 +443,9 @@ struct Buffer
   lisp ldirectory;
   lisp lfile_name;
   lisp lalternate_file_name;
+  // set-buffer-display-file-name で設定した (ファイル名 表示する名前 %b の前に付ける文字列)。
+  // ファイル名が変わったら使わない。
+  lisp ldisplay_file_name;
   lisp lminibuffer_buffer;
   lisp ldialog_title;
   lisp lminibuffer_default;
@@ -477,7 +480,7 @@ struct Buffer
   int b_hjump_columns;
 
   static int b_default_fold_mode;
-  int b_fold_columns;  // �܂�Ԃ��J����(-1: ���Ȃ�)
+  int b_fold_columns;  // 折り返しカラム(-1: しない)
   enum {FOLD_DEFAULT = -2, FOLD_NONE = -1, FOLD_WINDOW = 0};
   int b_fold_mode;
 
@@ -602,6 +605,21 @@ struct Buffer
   int read_only_p () const
     {return symbol_value (Vbuffer_read_only, this) != Qnil;}
   void check_read_only () const;
+
+  /// <summary>
+  /// set-buffer-display-file-name の設定がいまのファイル名に対するものなら 0 以外を返す。
+  /// </summary>
+  int display_file_name_p () const;
+  /// <summary>
+  /// 表示に使うファイル名を返す。set-buffer-display-file-name で設定した名前、
+  /// ファイル名、代わりのファイル名 (set-buffer-alternate-file-name) の順に使う。
+  /// どれもなければ nil。
+  /// </summary>
+  lisp display_file_name () const;
+  /// <summary>
+  /// モードラインなどの %b でバッファ名の前に付ける文字列を返す (なければ nil)。
+  /// </summary>
+  lisp display_identification () const;
 
   int delete_surplus_undo ();
   UndoInfo *setup_save_undo ();

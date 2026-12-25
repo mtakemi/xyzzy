@@ -43,30 +43,12 @@ Fmake_syntax_table ()
     xchar_syntax (p, i) = SCkanji;
   for (; i <= 0xff; i++)
     xchar_syntax (p, i) = SCjunk;
-#if 0
-  for (const char *s = "&*+-/<=>_|"; *s; s++)
-    xchar_syntax (p, *s) = SCsymbol;
-#endif
   for (i = '0'; i <= '9'; i++)
     xchar_syntax (p, i) = SCword;
   for (i = 'A'; i <= 'Z'; i++)
     xchar_syntax (p, i) = SCword;
   for (i = 'a'; i <= 'z'; i++)
     xchar_syntax (p, i) = SCword;
-#if 0
-  xchar_syntax (p, '(') = SCopen;
-  xchar_syntax (p, '{') = SCopen;
-  xchar_syntax (p, '[') = SCopen;
-  xchar_syntax (p, ')') = SCclose;
-  xchar_syntax (p, '}') = SCclose;
-  xchar_syntax (p, ']') = SCclose;
-  xchar_match (p, '(') = ')';
-  xchar_match (p, '{') = '}';
-  xchar_match (p, '[') = ']';
-  xchar_match (p, ')') = '(';
-  xchar_match (p, '}') = '{';
-  xchar_match (p, ']') = '[';
-#endif
   return x;
 }
 
@@ -884,7 +866,7 @@ Buffer::skip_single_char_comment (Point &point, int dir, syntax_code match) cons
     }
 }
 
-/* POINT.P_POINT ‚ÍŽg—p‚µ‚È‚¢ */
+/* POINT.P_POINT ã¯ä½¿ç”¨ã—ãªã„ */
 int
 Buffer::column_comment_p (const syntax_table *tab, const Point &point) const
 {
@@ -2459,18 +2441,6 @@ Buffer::c_goto_match_if (Point &point) const
   return n;
 }
 
-#if 0
-static void
-debug_print (const Buffer *bp, const char *s, const Point &p, int n)
-{
-  Point point (p);
-  printf ("%s: ", s);
-  for (int i = 0; i < n && !bp->eobp (point); i++, bp->forward_char (point, 1))
-    putchar (point.ch ());
-  printf ("\n");
-  fflush (stdout);
-}
-#endif
 
 int
 Buffer::c_beginning_of_stmt (Point &point, int syntax_opt, Point *templ) const

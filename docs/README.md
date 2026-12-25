@@ -4,7 +4,7 @@ xyzzy README
 概要
 ----
 
-xyzzy は Windows XP 以降で動作する日本語テキストエディタのようなものです。
+xyzzy は Windows 10 以降で動作する日本語テキストエディタのようなものです。
 以下のような特徴があります。
 
   * テキストファイルを読んだり書いたりできる
@@ -187,7 +187,13 @@ xyzzy がすでに動作している場合、<b>-image</b>、<b>-config</b>、<b
 起動する必要があります。
 
 
+ほかの説明
+----------
+
+  * [64bit 版 (x64) への移行ガイド](x64-migration.md)
+
+
 使用条件など
 ------------
 
-[LICENSE](https://github.com/xyzzy-022/xyzzy/blob/develop/LICENSE) を参照してください。
+[LICENSE](https://github.com/mtakemi/xyzzy/blob/develop/LICENSE) を参照してください。

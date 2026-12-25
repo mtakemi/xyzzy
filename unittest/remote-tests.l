@@ -1,0 +1,229 @@
+;;; -*- Mode: Lisp; Package: user; Encoding: utf-8 -*-
+;;; remote-tests.l
+;;;
+;;; lisp/remote.l (リモートのファイルを扱う拡張の差し込み口) のテスト。
+;;; ほかに拡張がなくても動くように、一時フォルダを /fake:x:/ として見せる見本の
+;;; 拡張を使う。
+
+(require "grepd")
+
+(defvar *remote-tests-root* nil)
+(defvar *remote-tests-calls* nil)
+
+(defun remote-tests--local (name)
+  (if (string-match "^/fake:x:/?\\(.*\\)$" name)
+      (concat *remote-tests-root* (match-string 1))
+    name))
+
+(defun remote-tests--handler (operation &rest args)
+  (push operation *remote-tests-calls*)
+  (let ((name (car args)))
+    (case operation
+      (:find-file
+       (let ((buffer (ed::find-file-internal (remote-tests--local name))))
+	 (set-buffer-display-file-name name buffer)
+	 buffer))
+      (:write-file
+       (write-region (point-min) (point-max) (remote-tests--local name)))
+      (:save-buffer-as
+       (write-region (point-min) (point-max) (remote-tests--local name))
+       (set-buffer-file-name (remote-tests--local name))
+       (set-buffer-display-file-name name)
+       t)
+      (:call-with-local-copy
+       (funcall (second args) (remote-tests--local name)))
+      (:file-exist-p (file-exist-p (remote-tests--local name)))
+      (:connected-p t)
+      (:expand-file-name (subseq name (string-match "/fake:" name)))
+      (:complete (values (concat name "!") (list "!") ""))
+      (:buffer-directory
+       (let ((file (ed::buffer-persistent-file-name name)))
+	 (and file (string-match "^/fake:.*/" file)
+	      (subseq file 0 (match-end 0)))))
+      (:filer-copy (list (car args) (second args) (third args) (fourth args)))
+      (:filer-merge-pathnames (concat (second args) name))
+      (:grep-source
+       (let ((files (list "a.txt" "b.txt")))
+	 #'(lambda ()
+	     (let ((f (pop files)))
+	       (and f (values (concat "/fake:x:/" f)
+			      #'(lambda ()
+				  (insert-file-contents (concat *remote-tests-root* f)))))))))
+      (:shell (list :shell name))
+      (:terminal-command (list "fake" name)))))
+
+(defmacro with-remote-tests-handler ((&rest files) &body body)
+  "/fake: だけが登録された状態で BODY を実行する。FILES は ((名前 中身) ...)。"
+  `(with-temp-dirs (dir)
+     (let ((*remote-tests-root* (append-trail-slash dir))
+	   (*remote-tests-calls* nil)
+	   (ed::*remote-file-handlers* nil)
+	   (ed::*remote-file-methods-regexp* nil)
+	   (ed::*remote-file-prefixes* nil))
+       (register-remote-file-handler '("fake") 'remote-tests--handler)
+       (dolist (f ',files)
+	 (with-open-file (s (concat *remote-tests-root* (first f)) :direction :output)
+	   (princ (second f) s)))
+       (unwind-protect
+	   (save-window-excursion
+	     (save-excursion ,@body))
+	 (dolist (b (buffer-list))
+	   (when (string-match "^/fake:" (or (ed::buffer-persistent-file-name b) ""))
+	     (set-buffer-modified-p nil b)
+	     (delete-buffer b)))
+	 (dolist (f (directory *remote-tests-root* :absolute t))
+	   (delete-file f))))))
+
+(defmacro without-remote-tests-handlers (&body body)
+  "拡張が何もない状態で BODY を実行する。"
+  `(let ((ed::*remote-file-handlers* nil)
+	 (ed::*remote-file-methods-regexp* nil)
+	 (ed::*remote-file-prefixes* nil))
+     ,@body))
+
+;;; 登録と名前
+
+(deftest remote-file-name-p ()
+  (with-remote-tests-handler ()
+    (mapcar #'(lambda (fn)
+		(mapcar #'(lambda (name) (and (funcall fn name) t))
+			'("/fake:x:/a" "/fake:x:/a/" "/fake:x" "C:/foo//fake:x:/a" "/ssh:h:/a" "C:/a" nil)))
+	    '(remote-file-name-p ed::remote-completion-name-p ed::remote-directory-name-p
+	      ed::filer-remote-name-p ed::remote-file-unknown-name-p)))
+  => ((t t nil t nil nil nil)
+      (t t t t nil nil nil)
+      (nil t nil nil nil nil nil)
+      (t t nil nil nil nil nil)
+      (nil nil nil nil t nil nil)))
+
+(deftest remote-file-name-p-without-handler ()
+  "拡張がなければ、どれも普通の名前として扱う"
+  (without-remote-tests-handlers
+    (mapcar #'(lambda (fn) (and (funcall fn "/fake:x:/a/") t))
+	    '(remote-file-name-p ed::remote-completion-name-p ed::remote-directory-name-p
+	      ed::filer-remote-name-p remote-buffer-directory)))
+  => (nil nil nil nil nil))
+
+(deftest register-remote-file-handler ()
+  "同じ方式は置き換え、ほかは残す"
+  (without-remote-tests-handlers
+    (register-remote-file-handler '("aa" "bb") 'h1)
+    (register-remote-file-handler '("bb" "cc") 'h2)
+    (values (mapcar #'ed::remote-file-handler '("/aa:x:/" "/bb:x:/" "/cc:x:/"))
+	    ed::*remote-file-prefixes*
+	    (ed::remote-file-host "/bb:me@x:/a:b")))
+  => (h1 h2 h2)
+  => ("/aa:" "/bb:" "/cc:")
+  => "/bb:me@x:")
+
+(deftest register-remote-file-handler-drive ()
+  "ドライブの名前と区別できない名前は登録できない"
+  (without-remote-tests-handlers
+    (register-remote-file-handler '("c") 'h1))
+  !! simple-error)
+
+(deftest remote-file-operation-unknown ()
+  (without-remote-tests-handlers
+    (remote-file-operation :find-file "/fake:x:/a"))
+  !! simple-error)
+
+(deftest remote-files-operation-mixed ()
+  "違う拡張のファイルを、一緒には扱わない"
+  (without-remote-tests-handlers
+    (register-remote-file-handler '("aa") 'h1)
+    (register-remote-file-handler '("bb") 'h2)
+    (ed::remote-files-operation :filer-copy '("/aa:x:/a" "/bb:x:/")))
+  !! simple-error)
+
+;;; 本体のコマンド
+
+(deftest remote-find-file ()
+  (with-remote-tests-handler (("a.txt" "abc"))
+    (find-file "/fake:x:/a.txt")
+    (list (buffer-substring (point-min) (point-max))
+	  (ed::buffer-persistent-file-name)
+	  (remote-buffer-directory)
+	  (ed::grep-default-directory)
+	  (eq (selected-buffer) (ed::find-persistent-file-buffer "/fake:x:/a.txt"))))
+  => ("abc" "/fake:x:/a.txt" "/fake:x:/" "/fake:x:/" t))
+
+(deftest remote-write-and-insert-file ()
+  (with-remote-tests-handler (("a.txt" "abc"))
+    (with-temp-buffer
+      (insert "xyz")
+      (write-file "/fake:x:/b.txt" t)
+      (insert-file "/fake:x:/a.txt")
+      (insert-file "/fake:x:/b.txt")
+      (buffer-substring (point-min) (point-max))))
+  => "xyzxyzabc")
+
+(deftest remote-emacs-write-file ()
+  (with-remote-tests-handler ()
+    (let ((buffer (create-new-buffer "*remote-tests*")))
+      (set-buffer buffer)
+      (insert "xyz")
+      (emacs-write-file "/fake:x:/c.txt")
+      (list (ed::buffer-persistent-file-name)
+	    (file-exist-p (concat *remote-tests-root* "c.txt")))))
+  => ("/fake:x:/c.txt" t))
+
+(deftest remote-complete ()
+  (with-remote-tests-handler ()
+    (with-temp-buffer
+      (insert "/fake:x:/a")
+      (ed::do-completion-internal (point-min) (point-max) :file-name)
+      (buffer-substring (point-min) (point-max))))
+  => "/fake:x:/a!")
+
+(deftest remote-filer-functions ()
+  (with-remote-tests-handler ()
+    (list (ed::filer-merge-pathnames "b" "/fake:x:/a/")
+	  (ed::filer-merge-pathnames "b" "C:/a/")
+	  (ed::filer-remote-operation :filer-copy '("C:/a" "/fake:x:/") '("C:/a") "/fake:x:/" 3 nil)))
+  => ("/fake:x:/a/b" "C:/a/b" (("C:/a") "/fake:x:/" 3 nil)))
+
+(deftest remote-grep ()
+  (with-remote-tests-handler (("a.txt" "foo") ("b.txt" "bar"))
+    (let ((ed::*grep-regexp-search* nil) (ed::*grep-subdir* nil))
+      (declare (special ed::*grep-regexp-search* ed::*grep-subdir*))
+      (ed::scan-files "bar" (quote ("*")) "/fake:x:/" nil)
+      (set-buffer "*grep*")
+      (prog1 (and (progn (goto-char (point-min)) (scan-buffer "/fake:x:/b.txt")) t)
+	(delete-buffer "*grep*"))))
+  => t)
+
+(deftest remote-shell-and-terminal ()
+  "シェルと端末は、拡張に任せる"
+  (with-remote-tests-handler (("a.txt" "abc"))
+    (find-file "/fake:x:/a.txt")
+    (let ((command nil))
+      (require "terminal")
+      (with-fake-functions ((ed::terminal-windows-terminal () nil)
+			    (call-process (line &rest args) (setq command line)))
+	(open-terminal))
+      (require "shell")
+      (list (shell) command)))
+  => ((:shell "/fake:x:/") "fake /fake:x:/"))
+
+(deftest wsl-shell-without-handler ()
+  "WSL のシェルを扱う拡張がなければ、ローカルのシェルを開く"
+  (without-remote-tests-handlers
+    (let ((command nil))
+      (require "shell")
+      (with-fake-functions ((default-directory (&optional buffer) "//wsl$/Ubuntu/etc/")
+			    (make-process (line &rest args) (setq command line)))
+	(save-window-excursion
+	  (save-excursion
+	    (unwind-protect
+		(shell)
+	      (delete-buffer "*Shell*")))))
+      (and (stringp command) t)))
+  => t)
+
+(deftest session-keeps-names-without-handler ()
+  "拡張を読み込んでいなければ、開かずに、セッションの記録に残す"
+  (without-remote-tests-handlers
+    (let ((ed::*session-unopened-remote-info* nil))
+      (ed::restore-buffer-info '(("/fake:x:/a" 0 text-mode nil)))
+      (mapcar #'car ed::*session-unopened-remote-info*)))
+  => ("/fake:x:/a"))

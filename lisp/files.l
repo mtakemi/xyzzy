@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -20,7 +20,9 @@
 	  *auto-encoding-alist* *find-file-no-auto-encoding*
 	  *find-file-auto-encoding-use-utf8n*
 	  find-file-read-only *find-file-read-only-hook*
-	  *auto-mode-last-buffer* *find-file-auto-mode-function*))
+	  *auto-mode-last-buffer* *find-file-auto-mode-function*
+	  *find-file-default-encoding* *confirm-encoding-alist*
+	  *remote-default-eol-code*))
 
 ;; files
 
@@ -42,6 +44,173 @@
 (defvar *auto-mode-last-buffer* nil)
 (defvar *find-file-auto-mode-function* nil)
 
+;;; リモート (lisp/remote.l) と WSL のファイルの改行コード
+;;;
+;;; Linux のシェルスクリプトなどは CRLF だと動かないので、新しいファイルは LF にする。
+
+(defvar *remote-default-eol-code* *eol-lf*
+  "リモートと WSL の新しいファイル (改行のないファイルも) に使う改行コード。ローカルの
+*default-eol-code* (既定は CRLF) の代わり。nil なら *default-eol-code* を使う。")
+
+(defun wsl-file-name-p (filename)
+  "FILENAME が WSL のファイルの名前 (//wsl.localhost/DISTRO/PATH か //wsl$/DISTRO/PATH)
+なら t を返す。"
+  (and (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/[^/]" filename) t))
+
+(defun wsl-split-file-name (filename)
+  "WSL のファイルの名前 FILENAME を、ディストリビューションの名前と、その中のパスに分けて、
+多値で返す。"
+  (when (string-matchp "^//wsl\\(\\.localhost\\|\\$\\)/\\([^/]+\\)\\(/.*\\)?$" filename)
+    (values (match-string 2) (or (match-string 3) "/"))))
+
+(defun wsl-program ()
+  "wsl.exe のフルパスを返す。"
+  ;; 32bit 版の xyzzy からは System32 が SysWOW64 に見えるので Sysnative を探す
+  (dolist (dir (list (merge-pathnames "Sysnative/" (get-windows-directory))
+		     (get-system-directory))
+	       (error "wsl.exe が見つかりません"))
+    (let ((file (merge-pathnames "wsl.exe" dir)))
+      (when (file-exist-p file)
+	(return (map-slash-to-backslash file))))))
+
+(defun set-linux-default-eol-code (buffer)
+  "BUFFER に改行がない (新しいファイルも) なら、改行コードを *remote-default-eol-code* に
+する。改行のあるファイルの改行コードと、フックなどで *default-eol-code* から変えたものは
+そのまま。"
+  (when (and *remote-default-eol-code*
+	     (eql (buffer-eol-code buffer) *default-eol-code*)
+	     (save-excursion
+	       (set-buffer buffer)
+	       (save-excursion
+		 (save-restriction
+		   (widen)
+		   (goto-char (point-min))
+		   (not (scan-buffer "\n"))))))
+    (set-buffer-eol-code *remote-default-eol-code* buffer)))
+
+(defun new-buffer-linux-eol-code ()
+  "カレントバッファをリモートか WSL に保存するときの改行コードを返す。ファイルのない
+(まだ保存していない) バッファで、改行コードが既定値のままなら *remote-default-eol-code*。
+変えなくてよければ nil。"
+  (and (null (get-buffer-file-name))
+       (eql (buffer-eol-code) *default-eol-code*)
+       *remote-default-eol-code*))
+
+;;; 文字コードを判定できないファイルの文字コード
+;;;
+;;; *default-fileio-encoding* (Shift_JIS) は、Lisp が一時的に使うものも含めて、すべての
+;;; バッファに使われる。バッファで作ったデータをファイルに保存して、あとで Shift_JIS として
+;;; 読む Lisp があるので、これは変えない。利用者が開いたファイルと、新しく作って保存する
+;;; ファイルだけを UTF-8 にする。.bat のように、UTF-8 の日本語を正しく読めないことがある
+;;; ファイルは、日本語を含むときだけ、保存する前に確認する。
+
+(defvar *find-file-default-encoding* *encoding-utf8n*
+  "新しいファイルと、文字コードを判定できないファイル (ASCII だけのもの) に使う文字コード。
+nil なら *default-fileio-encoding* を使う。*default-fileio-encoding* を Shift_JIS 以外に
+変えているときも、そちらを使う。")
+
+(defvar *confirm-encoding-alist*
+  '(("\\.\\(bat\\|cmd\\|vbs\\|wsf\\|reg\\|ini\\|inf\\)$" . *encoding-sjis*)
+    ;; Windows PowerShell 5.1 は、BOM がないと Shift_JIS として読む
+    ("\\.ps[dm]?1$" . *encoding-utf8*))
+  "*find-file-default-encoding* のままだと、日本語を正しく読めないことがあるファイルの、
+(ファイル名の正規表現 . 勧める文字コード) のリスト。日本語などを含むときだけ、保存する
+前に確認する。大文字と小文字は区別しない。文字コードは変数の名前でもよい。nil なら
+確認しない。")
+
+;; *find-file-default-encoding* で決めた文字コード。確認が済んだら nil にする
+(defvar-local buffer-default-encoding nil)
+(pushnew 'buffer-default-encoding *protected-local-variables*)
+
+(defun find-file-default-encoding ()
+  "新しいファイルに使う文字コードを返す。*default-fileio-encoding* のままにするなら nil。"
+  (and (eq *default-fileio-encoding* *encoding-sjis*)
+       *find-file-default-encoding*))
+
+(defun set-buffer-default-encoding (encoding)
+  (set-buffer-fileio-encoding encoding)
+  (setq buffer-default-encoding encoding))
+
+(defun buffer-default-encoding-p ()
+  "カレントバッファの文字コードが、既定のものから変えられていなければ t を返す。"
+  (eq (buffer-fileio-encoding)
+      (or buffer-default-encoding *default-fileio-encoding*)))
+
+(defun buffer-ascii-only-p ()
+  (save-excursion
+    (save-restriction
+      (widen)
+      (goto-char (point-min))
+      (skip-chars-forward (format nil "~C-~C" (code-char 0) (code-char 127)))
+      (= (point) (point-max)))))
+
+(defun find-file-set-default-encoding (file-exists)
+  "ファイルを読み込んだカレントバッファの文字コードを判定できていなければ、
+find-file-default-encoding にする。"
+  (let ((encoding (find-file-default-encoding)))
+    (when (and encoding
+	       (eq (buffer-fileio-encoding) *default-fileio-encoding*)
+	       (or (not file-exists)
+		   (and (eq *expected-fileio-encoding* *encoding-auto*)
+			(buffer-ascii-only-p))))
+      (set-buffer-default-encoding encoding))))
+
+(defun new-buffer-default-encoding ()
+  "カレントバッファが、ファイルのない (まだ保存していない) バッファで、文字コードを
+変えていなければ、保存するときの文字コードを返す。変えなくてよければ nil。"
+  (and (null (get-buffer-file-name))
+       (buffer-default-encoding-p)
+       (find-file-default-encoding)))
+
+(defun confirm-encoding-candidate (filename encoding)
+  "カレントバッファを FILENAME に ENCODING で保存すると、日本語などを正しく読めないことが
+あるなら、代わりに勧める文字コードを返す。なければ nil。"
+  (let ((other (cdr (assoc filename *confirm-encoding-alist*
+			   :test #'(lambda (name re) (string-matchp re name))))))
+    (when (and other (symbolp other))
+      (setq other (symbol-value other)))
+    (and other
+	 (not (eq other encoding))
+	 ;; Linux では UTF-8 でよい
+	 (not (wsl-file-name-p filename))
+	 (not (remote-file-name-p filename))
+	 (not (buffer-ascii-only-p))
+	 ;; Shift_JIS にない文字があれば、変えると失われる
+	 (or (not (eq other *encoding-sjis*))
+	     (si:shift-jis-string-p
+	      (save-restriction
+		(widen)
+		(buffer-substring (point-min) (point-max)))))
+	 other)))
+
+(defun confirm-buffer-encoding (filename encoding)
+  "カレントバッファを FILENAME に保存する文字コードを返す。ENCODING では正しく読めない
+ことがあれば、別の文字コードにするかを確認する。キャンセルしたら quit。"
+  (let ((other (confirm-encoding-candidate filename encoding)))
+    (if (and other
+	     (yes-no-or-cancel-p
+	      "~A~%~%この種類のファイルは、~A の日本語を正しく読めないことがあります。~%~A で保存しますか?"
+	      (file-namestring filename)
+	      (char-encoding-display-name encoding)
+	      (char-encoding-display-name other)))
+	other
+      encoding)))
+
+(defun confirm-encoding-before-save ()
+  "*before-save-buffer-hook* に入れる関数。既定の文字コードのまま保存すると正しく読めない
+ことがあれば、confirm-buffer-encoding で確認する。答えはファイルを閉じるまで有効。"
+  (let ((filename (buffer-persistent-file-name))
+	(encoding buffer-default-encoding))
+    (when (and filename
+	       encoding
+	       (eq (buffer-fileio-encoding) encoding)
+	       (confirm-encoding-candidate filename encoding))
+      (set-buffer-fileio-encoding (confirm-buffer-encoding filename encoding))
+      (setq buffer-default-encoding nil)))
+  nil)
+
+(add-hook '*before-save-buffer-hook* 'confirm-encoding-before-save)
+
 (defun find-file-lock-file ()
   (when (and lock-file
 	     (not (eq lock-file :edit)))
@@ -56,10 +225,10 @@
   (if (or nowarn
 	  (verify-visited-file-modtime buffer)
 	  (cond ((not (file-exist-p filename))
-		 (error "�t�@�C�����폜����Ă��܂�" filename))
+		 (error "ファイルが削除されています" filename))
 		((yes-or-no-p (if (buffer-modified-p buffer)
-				  "�N��������Ƀt�@�C����ύX���Ă��܂��B\n�ύX���e��j�����ăf�B�X�N����ǂ݂Ȃ����܂���?"
-				"�N��������Ƀt�@�C����ύX���Ă��܂��B\n�f�B�X�N����ǂ݂Ȃ����܂���?"))
+				  "誰かが勝手にファイルを変更しています。\n変更内容を破棄してディスクから読みなおしますか?"
+				"誰かが勝手にファイルを変更しています。\nディスクから読みなおしますか?"))
 		 (save-excursion
 		   (set-buffer buffer)
 		   (when eol-code
@@ -74,13 +243,13 @@
   (cond ((file-writable-p filename)
 	 (unless nomsg
 	   (if buffer-read-only
-	       (message "~a�͑��̃v���Z�X���㏑���֎~�ŊJ���Ă��܂��B~d�s�ǂݍ��݂܂���"
+	       (message "~aは他のプロセスが上書き禁止で開いています。~d行読み込みました"
 			filename nlines)
-	     (message "~d�s�ǂݍ��݂܂���" nlines))))
+	     (message "~d行読み込みました" nlines))))
 	(t
 	 (setq buffer-read-only t)
 	 (or nomsg
-	     (message "~a�͏������݋֎~�t�@�C���ł��B~d�s�ǂݍ��݂܂���"
+	     (message "~aは書き込み禁止ファイルです。~d行読み込みました"
 		      filename nlines)))))
 
 (defun find-file-readin (filename nowarn nomsg)
@@ -97,7 +266,7 @@
 	   (unless noerror
 	     (set-buffer-truncated-p t)
 	     (or nowarn
-		 (message-box (format nil "~a�̓�����������Ȃ��đS���ǂݍ��߂܂���ł����B"
+		 (message-box (format nil "~aはメモリが足りなくて全部読み込めませんでした。"
 				      filename)
 			      nil '(:exclamation))))
 	   (find-file-lock-file)
@@ -106,7 +275,7 @@
 	(t
 	 (clear-visited-file-modtime)
 	 (or nomsg
-	     (message "�V�����t�@�C���ł�"))
+	     (message "新しいファイルです"))
 	 nil)))
 
 (defun find-file-scan-params ()
@@ -242,11 +411,11 @@
   (if (file-exist-p filename)
       (setq filename (truename filename)))
   (when (special-file-p filename)
-    (error "~a�̓f�o�C�X�t�@�C���ł�" filename))
+    (error "~aはデバイスファイルです" filename))
   (when (file-directory-p filename)
-    (error "~a�̓f�B���N�g���ł�" filename))
+    (error "~aはディレクトリです" filename))
   (unless (valid-path-p filename)
-    (error "~a\n�t�@�C���܂��̓f�B���N�g����������܂���" filename))
+    (error "~a\nファイルまたはディレクトリが見つかりません" filename))
   (let ((buffer (get-file-buffer filename)))
     (if buffer
 	(unwind-protect
@@ -269,8 +438,12 @@
 		 (or encoding *expected-fileio-encoding*)))
 	    (declare (special *expected-fileio-encoding*))
 	    (setq file-exists (find-file-readin filename nowarn nomsg))
+	    (when (and (null eol-code) (wsl-file-name-p filename))
+	      (set-linux-default-eol-code buffer))
 	    (when file-exists
 	      (setq params (find-file-scan-params))))
+	  (unless encoding
+	    (find-file-set-default-encoding file-exists))
 	  (when read-only
 	    (setq buffer-read-only t))
 	  (when (or file-exists
@@ -292,7 +465,7 @@
   (interactive "FFind other file: \n0zEncoding: "
     :title0 "Find other file"
     :default0 (and *find-other-file-requires-file-name*
-		   (get-buffer-file-name)))
+		   (buffer-persistent-file-name)))
   (when (kill-buffer (selected-buffer))
     (find-file filename encoding nomsg)))
 
@@ -319,17 +492,21 @@
   (let ((*expected-fileio-encoding* (or encoding *expected-fileio-encoding*)))
     (declare (special *expected-fileio-encoding*))
     (when buffer-read-only
-      (error "�������݋֎~�o�b�t�@�ł�"))
+      (error "書き込み禁止バッファです"))
+    (when (remote-file-name-p filename)
+      (return-from read-file
+	(remote-file-operation
+	 :call-with-local-copy filename #'(lambda (temp) (read-file temp encoding nomsg)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
-      (error "~a�̓f�o�C�X�t�@�C���ł�" filename))
+      (error "~aはデバイスファイルです" filename))
     (when (file-directory-p filename)
-      (error "~a�̓f�B���N�g���ł�" filename))
+      (error "~aはディレクトリです" filename))
     (unless (and (valid-path-p filename)
 		 (file-exist-p filename))
-      (error "~a\n�t�@�C���܂��̓f�B���N�g����������܂���" filename))
+      (error "~a\nファイルまたはディレクトリが見つかりません" filename))
     (when (and (need-buffer-save-p (selected-buffer))
-	       (not (no-or-yes-p "�o�b�t�@���ύX����Ă��܂��B�ύX���e��j�����܂���?")))
+	       (not (no-or-yes-p "バッファが変更されています。変更内容を破棄しますか?")))
       (return-from read-file nil))
     (erase-buffer (selected-buffer))
     (or nomsg
@@ -337,24 +514,28 @@
     (multiple-value-bind (nlines noerror)
 	(insert-file-contents filename t)
       (unless noerror
-	(warn "~a\n������������Ȃ��Ă��ׂēǂݍ��߂܂���ł���" filename)
+	(warn "~a\nメモリが足りなくてすべて読み込めませんでした" filename)
 	(set-buffer-truncated-p t))
       (or nomsg
-	  (message "~d�s�ǂݍ��݂܂���" nlines))
+	  (message "~d行読み込みました" nlines))
       nlines)))
 
 (defun insert-file (filename &optional encoding)
   (interactive "*fInsert file: \n0zEncoding: " :title0 "Insert file")
   (let ((*expected-fileio-encoding* (or encoding *expected-fileio-encoding*)))
     (declare (special *expected-fileio-encoding*))
+    (when (remote-file-name-p filename)
+      (return-from insert-file
+	(remote-file-operation
+	 :call-with-local-copy filename #'(lambda (temp) (insert-file temp encoding)))))
     (setq filename (namestring filename))
     (when (special-file-p filename)
-      (error "~a�̓f�o�C�X�t�@�C���ł�" filename))
+      (error "~aはデバイスファイルです" filename))
     (when (file-directory-p filename)
-      (error "~a�̓f�B���N�g���ł�" filename))
+      (error "~aはディレクトリです" filename))
     (unless (and (valid-path-p filename)
 		 (file-exist-p filename))
-      (error "~a\n�t�@�C���܂��̓f�B���N�g����������܂���" filename))
+      (error "~a\nファイルまたはディレクトリが見つかりません" filename))
     (insert-file-contents filename)))
 
 (defun save-some-buffers (&optional verbose (fn #'write-file))
@@ -368,18 +549,18 @@
 	    (if (not (file-visited-p))
 		(progn
 		  (refresh-screen)
-		  (if (yes-no-or-cancel-p "~a���Z�[�u���܂���?" buffer)
+		  (if (yes-no-or-cancel-p "~aをセーブしますか?" buffer)
 		      (when (call-interactively fn)
 			(setq count (1+ count)))
 		    (not-modified)))
 	      (when (or (not verbose)
 			(progn
 			  (refresh-screen)
-			  (yes-no-or-cancel-p "~a~%���Z�[�u���܂���?"
-					      (get-buffer-file-name))))
+			  (yes-no-or-cancel-p "~a~%をセーブしますか?"
+					      (buffer-visible-file-name))))
 		(save-buffer)
 		(setq count (1+ count)))))))
-      (message "~d�̃t�@�C�����Z�[�u���܂���" count))))
+      (message "~d個のファイルをセーブしました" count))))
 
 (defun save-buffers-kill-xyzzy (&optional verbose)
   (interactive "p")
@@ -389,7 +570,20 @@
 (defun write-file (filename &optional nomsg append char-encoding eol-code)
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
+  (when (remote-file-name-p filename)
+    (return-from write-file
+      (remote-file-operation :write-file filename nomsg append char-encoding eol-code)))
   (setq filename (namestring filename))
+  (when (and (null eol-code) (not append) (wsl-file-name-p filename))
+    (setq eol-code (new-buffer-linux-eol-code)))
+  ;; Lisp が一時的なバッファを書き出すときは変えない
+  (when (and (interactive-p) (null char-encoding) (not append))
+    (let ((encoding (or (new-buffer-default-encoding)
+			(and buffer-default-encoding
+			     (buffer-default-encoding-p)
+			     buffer-default-encoding))))
+      (when encoding
+	(setq char-encoding (confirm-buffer-encoding filename encoding)))))
   (save-restriction
     (widen)
     (write-region (point-min) (point-max) filename append char-encoding eol-code)
@@ -400,8 +594,17 @@
 (defun emacs-write-file (filename)
   (interactive "FWrite file: "
     :title0 "Write File" :default0 *default-write-file-directory*)
-  (and (rename filename)
-       (save-buffer)))
+  (when (remote-file-name-p filename)
+    (return-from emacs-write-file (remote-file-operation :save-buffer-as filename)))
+  (let ((eol-code (and (wsl-file-name-p (namestring filename))
+		       (new-buffer-linux-eol-code)))
+	(encoding (and (interactive-p) (new-buffer-default-encoding))))
+    (when (rename filename)
+      (when encoding
+	(set-buffer-default-encoding encoding))
+      (when eol-code
+	(set-buffer-eol-code eol-code))
+      (save-buffer))))
 
 (defun append-file (filename &optional nomsg char-encoding eol-code)
   (interactive "FAppend file: " :title0 "Append File")
@@ -412,7 +615,11 @@
 
 (defun new-file ()
   (interactive)
-  (switch-to-buffer (create-new-buffer "*untitled*")))
+  (prog1
+      (switch-to-buffer (create-new-buffer "*untitled*"))
+    (let ((encoding (find-file-default-encoding)))
+      (when encoding
+	(set-buffer-default-encoding encoding)))))
 
 (defun save-all-buffers ()
   (interactive)
@@ -452,7 +659,7 @@
 		 (setq file (merge-pathnames (substitute-string filename "^[/\\]" "") dir))
 		 (extract-archive arcname dir filename)
 		 (unless (file-exist-p file)
-		   (error "~a~%�Ȃ񂩒m��񂯂ǉ𓀂ł��܂���ł���" file))
+		   (error "~a~%なんか知らんけど解凍できませんでした" file))
 		 (prog1
 		     (find-file file)
 		   (set-default-directory (directory-namestring arcname))
@@ -476,4 +683,3 @@
 (define-key ctl-x-map #\i 'insert-file)
 (define-key ctl-x-map #\C-w 'write-file)
 (define-key ctl-x-4-map #\f 'find-file-other-window)
-

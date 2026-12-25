@@ -2,6 +2,7 @@
 #include "ed.h"
 #include "ldialog.h"
 #include "ColorDialog.h"
+#include "msgbox.h"
 #include "privctrl.h"
 
 dlgctrl *
@@ -81,7 +82,8 @@ Dialog::send_ltext (int id, int msg, WPARAM wparam, lisp init, dlg_txtwidth *dt)
   if (stringp (init))
     {
       char *b = (char *)alloca (xstring_length (init) * 2 + 1);
-      char *be = w2s (b, init);
+      w2s_display (b, xstring_contents (init), xstring_length (init));
+      char *be = b + strlen (b);
       if (dt)
         {
           SIZE sz;
@@ -446,7 +448,7 @@ Dialog::listbox_init (dlgctrl *c, lisp init)
         {
           int nitems = SendDlgItemMessage (d_hwnd, id, LB_GETCOUNT, 0, 0);
           for (int i = 0; i < nitems; i++)
-            if (SendDlgItemMessage (d_hwnd, id, LB_GETITEMDATA, i, 0) == LONG (init))
+            if (SendDlgItemMessage (d_hwnd, id, LB_GETITEMDATA, i, 0) == LRESULT (init))
               {
                 if (style & (LBS_MULTIPLESEL | LBS_EXTENDEDSEL))
                   SendDlgItemMessage (d_hwnd, id, LB_SETSEL, 1, i);
@@ -625,7 +627,7 @@ Dialog::combobox_init (dlgctrl *c, lisp init)
         {
           int nitems = SendDlgItemMessage (d_hwnd, id, CB_GETCOUNT, 0, 0);
           for (int i = 0; i < nitems; i++)
-            if (SendDlgItemMessage (d_hwnd, id, CB_GETITEMDATA, i, 0) == LONG (init))
+            if (SendDlgItemMessage (d_hwnd, id, CB_GETITEMDATA, i, 0) == LRESULT (init))
               {
                 SendDlgItemMessage (d_hwnd, id, CB_SETCURSEL, i, 0);
                 break;
@@ -1096,7 +1098,7 @@ lb_match_p (int ch, lisp item)
 static int
 lb_match_p (HWND hwnd, int index, lisp columns, int ch, int lindex)
 {
-  int data = SendMessage (hwnd, LB_GETITEMDATA, index, 0);
+  LRESULT data = SendMessage (hwnd, LB_GETITEMDATA, index, 0);
   if (!data || data == LB_ERR)
     return 0;
   lisp item = lisp (data);
@@ -1204,7 +1206,7 @@ Dialog::measure_item (HWND hwnd, MEASUREITEMSTRUCT *mis)
     }
 }
 
-BOOL CALLBACK
+INT_PTR CALLBACK
 ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 {
   switch (msg)
@@ -1213,7 +1215,7 @@ ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
       {
         Dialog *d = (Dialog *)lparam;
         d->d_hwnd = dlg;
-        SetWindowLong (dlg, DWL_USER, lparam);
+        SetWindowLongPtr (dlg, DWLP_USER, lparam);
         set_window_icon (dlg);
         d->center_window ();
         d->init_items ();
@@ -1222,7 +1224,7 @@ ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_NOTIFY:
       {
-        Dialog *d = (Dialog *)GetWindowLong (dlg, DWL_USER);
+        Dialog *d = (Dialog *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->process_notify ((NMHDR *)lparam);
@@ -1238,7 +1240,7 @@ ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
         default:
           {
-            Dialog *d = (Dialog *)GetWindowLong (dlg, DWL_USER);
+            Dialog *d = (Dialog *)GetWindowLongPtr (dlg, DWLP_USER);
             if (!d)
               return 0;
             d->process_command (LOWORD (wparam), HIWORD (wparam));
@@ -1249,7 +1251,7 @@ ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_DRAWITEM:
       {
-        Dialog *d = (Dialog *)GetWindowLong (dlg, DWL_USER);
+        Dialog *d = (Dialog *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->draw_item (wparam, (DRAWITEMSTRUCT *)lparam);
@@ -1258,7 +1260,7 @@ ldialog_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_PRIVATE_LISTBOX_CHAR:
       {
-        Dialog *d = (Dialog *)GetWindowLong (dlg, DWL_USER);
+        Dialog *d = (Dialog *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->listbox_char (wparam, lparam);
@@ -1576,7 +1578,7 @@ Dialog::create_dialog_template (lisp dialog, lisp handlers,
           item = xcdr (item);
           lisp lstyle = xcar (item);
           item = xcdr (item);
-          if (DWORD (w) & (sizeof (DWORD) - 1))
+          if (pointer_t (w) & (sizeof (DWORD) - 1))
             *w++ = 0;
           DLGITEMTEMPLATE *tmpl = (DLGITEMTEMPLATE *)w;
           tmpl->style = fixnum_value (lstyle);
@@ -1704,6 +1706,8 @@ Dialog::~Dialog ()
 lisp
 Fdialog_box (lisp dialog, lisp init, lisp handlers)
 {
+  if (log_dialog ("dialog-box"))
+    return Qnil;
   Dialog d (init);
   d.create_dialog_template (dialog, handlers,
                             (DS_MODALFRAME | WS_POPUP | WS_VISIBLE
@@ -1725,7 +1729,7 @@ Fdialog_box (lisp dialog, lisp init, lisp handlers)
   return d.d_retval;
 }
 
-BOOL CALLBACK
+INT_PTR CALLBACK
 lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 {
   switch (msg)
@@ -1740,14 +1744,14 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
             center_window (GetParent (dlg));
             set_window_icon (GetParent (dlg));
           }
-        SetWindowLong (dlg, DWL_USER, LPARAM (d));
+        SetWindowLongPtr (dlg, DWLP_USER, LPARAM (d));
         d->init_items ();
       }
       return 1;
 
     case WM_NOTIFY:
       {
-        PropPage *d = (PropPage *)GetWindowLong (dlg, DWL_USER);
+        PropPage *d = (PropPage *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         switch (((NMHDR *)lparam)->code)
@@ -1773,7 +1777,7 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_COMMAND:
       {
-        PropPage *d = (PropPage *)GetWindowLong (dlg, DWL_USER);
+        PropPage *d = (PropPage *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->process_command (LOWORD (wparam), HIWORD (wparam));
@@ -1782,7 +1786,7 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_DRAWITEM:
       {
-        PropPage *d = (PropPage *)GetWindowLong (dlg, DWL_USER);
+        PropPage *d = (PropPage *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->draw_item (wparam, (DRAWITEMSTRUCT *)lparam);
@@ -1791,7 +1795,7 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
 
     case WM_PRIVATE_LISTBOX_CHAR:
       {
-        PropPage *d = (PropPage *)GetWindowLong (dlg, DWL_USER);
+        PropPage *d = (PropPage *)GetWindowLongPtr (dlg, DWLP_USER);
         if (!d)
           return 0;
         d->listbox_char (wparam, lparam);
@@ -1801,12 +1805,6 @@ lprop_page_proc (HWND dlg, UINT msg, WPARAM wparam, LPARAM lparam)
     case WM_MEASUREITEM:
       return PropPage::measure_item (dlg, (MEASUREITEMSTRUCT *)lparam);
 
-#if 0
-    case WM_ACTIVATEAPP:
-      PostThreadMessage (app.quit_thread_id, WM_PRIVATE_ACTIVATEAPP,
-                         wparam, lparam);
-      return 0;
-#endif
     default:
       return 0;
     }
@@ -1857,7 +1855,7 @@ PropPage::get_result ()
 void
 PropPage::kill_active ()
 {
-  SetWindowLong (d_hwnd, DWL_MSGRESULT, !get_result ());
+  SetWindowLongPtr (d_hwnd, DWLP_MSGRESULT, !get_result ());
 }
 
 void

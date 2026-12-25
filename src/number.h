@@ -8,6 +8,10 @@ class llong_int: public lisp_object
 {
 public:
   long value;
+#ifdef _WIN64
+  // ldata の空きリストのポインタ (8 バイト) が入る大きさにする
+  long pad_for_free_list;
+#endif
 };
 
 # define long_int_p(X) typep ((X), Tlong_int)
@@ -39,20 +43,20 @@ make_long_int (long x)
 inline int
 short_int_p (lisp x)
 {
-  return (u_long (x) & SHORT_INT_TEST_BITS) == Lshort_int;
+  return (pointer_t (x) & SHORT_INT_TEST_BITS) == Lshort_int;
 }
 
 inline lisp
 make_short_int (long x)
 {
-  return lisp ((u_long (x) << LSHORT_INT_SHIFT) | Lshort_int);
+  return lisp ((pointer_t (x) << LSHORT_INT_SHIFT) | Lshort_int);
 }
 
 inline long
 xshort_int_value (lisp x)
 {
   assert (short_int_p (x));
-  return long (x) >> LSHORT_INT_SHIFT;
+  return long (intptr_t (x) >> LSHORT_INT_SHIFT);
 }
 
 # include "bignum.h"
@@ -180,6 +184,10 @@ class lsingle_float: public lisp_object
 {
 public:
   float value;
+#ifdef _WIN64
+  // ldata の空きリストのポインタ (8 バイト) が入る大きさにする
+  float pad_for_free_list;
+#endif
 };
 
 class ldouble_float: public lisp_object
@@ -337,6 +345,28 @@ inline double
 fract_to_double_float (const lfraction *x)
 {
   return coerce_to_double_float (x->num) / coerce_to_double_float (x->den);
+}
+
+// ポインタの値と Lisp の整数を相互に変換する。x86 では従来どおり 32bit の
+// fixnum / unsigned long として扱い、x64 では 64bit の整数として扱う。
+inline lisp
+make_pointer_integer (const void *p)
+{
+#ifdef _WIN64
+  return make_integer (int64_t (reinterpret_cast <intptr_t> (p)));
+#else
+  return make_fixnum (long (p));
+#endif
+}
+
+inline void *
+pointer_integer_value (lisp x)
+{
+#ifdef _WIN64
+  return reinterpret_cast <void *> (intptr_t (coerce_to_int64 (x)));
+#else
+  return reinterpret_cast <void *> (unsigned_long_value (x));
+#endif
 }
 
 #endif

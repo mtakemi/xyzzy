@@ -109,7 +109,7 @@ Fsi_www_url_encode (lisp input, lisp output, lisp literal_chars)
               p += 2;
               if (c < sizeof lc)
                 {
-                  c2 = min (c2, Char (sizeof lc));
+                  c2 = min (c2, Char (sizeof lc - 1));
                   for (; c <= c2; c++)
                     lc[c] = 1;
                 }

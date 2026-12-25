@@ -3,6 +3,7 @@
 #include "lex.h"
 #include "symtable.h"
 #include "mainframe.h"
+#include "memchk.h"
 
 lisp Qnil;
 lisp Qunbound;
@@ -213,99 +214,6 @@ ldata <T, F>::free_all_reps ()
   l_ld.free_all_reps ();
 }
 
-#if 0
-template <class T>
-static void
-delete_lisp_object (T *obj)
-{
-  delete obj;
-}
-
-static void
-cleanup_object (ldata_rep *lp, u_int size, void (*delete_fn)(void *))
-{
-  for (; lp; lp = lp->dr_next)
-    for (char *d = lp->dr_data, *de = d + size * LDATASIZE_NOBJS (size);
-         d < de; d += size)
-      if (bitisset (lp->dr_used, bit_index (d)))
-        (*delete_fn)(d);
-}
-
-template <class T, u_int F>
-void
-ldata <T, F>::cleanup ()
-{
-  cleanup_object (l_ld.ld_rep, sizeof (T),
-                  (void (*)(void *))(void (*)(T *))delete_lisp_object);
-}
-
-static void
-sweep_object (ldataP &ld, u_int size, void (*delete_fn)(void *), int &xnuses, int &xnfrees)
-{
-  int nuses = 0, nfrees = 0;
-
-  ld.ld_freep = 0;
-  for (ldata_rep *lp = ld.ld_rep, *next; lp; lp = next)
-    {
-      next = lp->dr_next;
-      char *d = lp->dr_data;
-      char *de = d + size * LDATASIZE_NOBJS (size);
-
-      for (int i = 0; i < numberof (lp->dr_gc); i++)
-        if (lp->dr_gc[i])
-          goto doit;
-
-      for (; d < de; d += size)
-        if (bitisset (lp->dr_used, bit_index (d)))
-          (*delete_fn)(d);
-
-#ifdef DEBUG_GC
-      memset (lp->dr_data, 0, de - lp->dr_data);
-#endif
-      ld.free (lp);
-      continue;
-
-    doit:
-      for (; d < de; d += size)
-        {
-          int index = bit_index (d);
-          if (bitisset (lp->dr_gc, index))
-            {
-              assert (bitisset (lp->dr_used, index));
-              nuses++;
-              bitclr (lp->dr_gc, index);
-            }
-          else
-            {
-              if (bitisset (lp->dr_used, index))
-                {
-                  (*delete_fn)(d);
-                  bitclr (lp->dr_used, index);
-#ifdef DEBUG_GC
-                  memset (d, 0, size);
-#endif
-                }
-              ((ldata_free_rep *)d)->lf_next = ld.ld_freep;
-              ld.ld_freep = (ldata_free_rep *)d;
-              nfrees++;
-            }
-        }
-    }
-
-  xnuses = nuses;
-  xnfrees = nfrees;
-}
-
-template <class T, u_int F>
-void
-ldata <T, F>::sweep ()
-{
-  sweep_object (l_ld, sizeof (T),
-                (void (*)(void *))(void (*)(T *))delete_lisp_object,
-                l_nuses, l_nfrees);
-}
-
-#else
 template <class T, u_int F>
 void
 ldata <T, F>::sweep ()
@@ -366,7 +274,6 @@ ldata <T, F>::cleanup ()
       if (bitisset (lp->dr_used, bit_index (d)))
         delete d;
 }
-#endif
 
 /*GENERIC_FUNCTION*/
 void
@@ -778,8 +685,14 @@ gc_mark_in_stack ()
   jmp_buf regs;
   setjmp (regs);
 
+  // regs に退避したレジスタの内容も含めて、スタックを保守的に走査する。
+  // x64 では regs が tem より下位のアドレスに置かれることがあり、また
+  // int の変数はポインタの境界に揃っているとは限らないので、両方の
+  // 低い方から始めて、ポインタの境界に揃える。
   int tem = 0;
-  lisp *beg = (lisp *)&tem, *end = (lisp *)app.initial_stack;
+  char *lo = (char *)&tem < (char *)regs ? (char *)&tem : (char *)regs;
+  lisp *beg = (lisp *)(pointer_t (lo) & ~pointer_t (sizeof (lisp) - 1));
+  lisp *end = (lisp *)app.initial_stack;
   for (; beg < end; beg++)
     {
       lisp p = *beg;
@@ -790,7 +703,7 @@ gc_mark_in_stack ()
         continue;
 
       ldata_rep *r = (ldata_rep *)(pointer_t (p) & ~LDATA_PAGE_MASK);
-      if (IsBadWritePtr (r, LDATA_PAGE_SIZE))
+      if (!writable_memory_p (r, LDATA_PAGE_SIZE))
         continue;
 
       int index = bit_index (p);
@@ -814,7 +727,7 @@ gc_mark_object ()
   gc_mark (cl_vars);
   gc_mark (sys_vars);
   gc_mark (kwd_vars);
-  lisp olist = xsymbol_value (Vdll_module_list); // module�͂��Ƃł��
+  lisp olist = xsymbol_value (Vdll_module_list); // moduleはあとでやる
   xsymbol_value (Vdll_module_list) = Qnil;
   gc_mark (unint_vars);
   xsymbol_value (Vdll_module_list) = olist;
@@ -930,14 +843,6 @@ lisp
 Fgc (lisp nomsg)
 {
   gc (nomsg && nomsg != Qnil);
-#if 0
-  int i = 1;
-#define DECLARE_LDATA(a, b) \
-  multiple_value::value (i++) = ldata <a, b>::countof ();
-#include "dataP.h"
-  multiple_value::value (0) = Qnil;
-  multiple_value::count () = i;
-#endif
   return Qnil;
 }
 

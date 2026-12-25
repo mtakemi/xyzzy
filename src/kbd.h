@@ -18,6 +18,10 @@ class kbd_queue
   int nsaved;
   Char macro_char ();
   kbd_macro_context *kbd_macro;
+  // 秘密の文字を読んでいる間は 0 以外 (マクロに記録せず、マクロからも読まない)
+  int secret_mode;
+  // 実行中のキーボードマクロの入れ子の数 (最後のキーの処理が終わるまで数える)
+  int macro_depth;
   int last_ime_status;
   enum {ACTIVATE = 1, DEACTIVATE = 2, LAST_ACTIVE = 4};
   int delayed_activate;
@@ -87,6 +91,8 @@ public:
   input_mode mode () const;
   int save_p () const;
   int macro_is_running () const;
+  int set_secret_mode (int);
+  int executing_macro_p () const {return macro_depth > 0;}
   int disablep () const;
   int idlep () const;
   void start_macro ();
@@ -129,7 +135,7 @@ public:
   int kbd_mblead_p (int) const;
   static const class FontObject &kbd_encoding_font ();
   LANGID get_kbd_langid () const
-    {return LANGID (get_kbd_layout ());}
+    {return LANGID (reinterpret_cast <UINT_PTR> (get_kbd_layout ()));}
   HKL get_kbd_layout () const;
   int ime_property () const {return ime_prop;}
   int unicode_kbd_p () const {return unicode_kbd;}
@@ -167,7 +173,15 @@ kbd_queue::save_p () const
 inline int
 kbd_queue::macro_is_running () const
 {
-  return int (kbd_macro);
+  return kbd_macro != 0;
+}
+
+inline int
+kbd_queue::set_secret_mode (int f)
+{
+  int o = secret_mode;
+  secret_mode = f;
+  return o;
 }
 
 inline int
@@ -245,8 +259,9 @@ public:
 
 inline
 kbd_macro_context::kbd_macro_context (kbd_queue &q, lisp s)
-     : kbdq (q), string (s), index (0)
+     : last (0), kbdq (q), string (s), index (0)
 {
+  kbdq.macro_depth++;
   if (!xstring_length (string))
     return;
   last = kbdq.kbd_macro;
@@ -256,6 +271,7 @@ kbd_macro_context::kbd_macro_context (kbd_queue &q, lisp s)
 inline
 kbd_macro_context::~kbd_macro_context ()
 {
+  kbdq.macro_depth--;
   if (kbdq.kbd_macro == this)
     kbdq.kbd_macro = last;
 }

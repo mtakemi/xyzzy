@@ -36,9 +36,9 @@ subclass_parent (HWND hwnd)
   if (GetProp (parent, ATOM2STR (hprop)))
     return 1;
   if (!SetProp (parent, ATOM2STR (hprop),
-                HANDLE (GetWindowLong (parent, GWL_WNDPROC))))
+                HANDLE (GetWindowLongPtr (parent, GWLP_WNDPROC))))
     return 0;
-  return SetWindowLong (parent, GWL_WNDPROC, LONG (ParentWndProc));
+  return SetWindowLongPtr (parent, GWLP_WNDPROC, LONG_PTR (ParentWndProc));
 }
 
 item_data *
@@ -65,10 +65,8 @@ InitPrivateControls ()
   if (PrivateControlsInitialized)
     return;
 
-  OSVERSIONINFO o;
-  o.dwOSVersionInfoSize = sizeof o;
-  GetVersionEx (&o);
-  Win4p = o.dwMajorVersion >= 4;
+  // Windows NT 4.0/95 以降か。サポート対象の Windows 10 以降では常に真。
+  Win4p = 1;
 
   InitCommonControls ();
 

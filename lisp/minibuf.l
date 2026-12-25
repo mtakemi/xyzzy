@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -8,6 +8,7 @@
 (in-package "editor")
 
 (export '(*minibuffer-maximum-history-count* *enable-recursive-minibuffers*
+	  *minibuffer-default-directory-function*
 	  *minibuffer-enable-add-to-menu* add-history
 	  *minibuffer-file-name-history*
 	  *minibuffer-directory-name-history*
@@ -39,6 +40,12 @@
 (defvar *minibuffer-popup-completion-list* nil)
 
 (defvar *enable-recursive-minibuffers* nil)
+
+;; ファイル名を読むミニバッファに入れる既定のディレクトリを決める関数。
+;; バッファと補完の種類 (:file-name-list など) を引数にして呼ばれ、文字列を
+;; 返したらそれを、nil を返したらバッファの default-directory を入れる
+;; (insert-default-directory が non-nil で、:default の指定がないとき)。
+(defvar *minibuffer-default-directory-function* nil)
 
 (defvar *minibuffer-enable-add-to-menu* t)
 
@@ -231,6 +238,28 @@
   (interactive "*")
   (minibuffer-complete t))
 
+(defun minibuffer-select-in-filer (dir type)
+  "ファイラーで DIR のファイルを選ばせ、それを入力してミニバッファを終わる。
+選ばなければミニバッファも中止する。"
+  (toggle-ime nil)
+  (multiple-value-bind (files result)
+      (filer dir (eq type :file-name-list)
+	     (minibuffer-dialog-title))
+    (unless result
+      (quit-recursive-edit t))
+    (delete-region (point-min) (point-max))
+    (cond ((stringp files)
+	   ;; リモートの名前に namestring を使うと、ローカルのパスになってしまう
+	   (unless (filer-remote-name-p files)
+	     (setq files (namestring files)))
+	   (insert files))
+	  ((consp files)
+	   (insert (car files))
+	   (let ((*minibuffer-enable-add-to-menu* nil))
+	     (dolist (x (cdr files))
+	       (minibuffer-add-history nil x)))))
+    (exit-recursive-edit files)))
+
 (defun minibuffer-exit-check ()
   (let ((type (minibuffer-completion-type)))
     (case type
@@ -244,6 +273,21 @@
 	 t))
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
+	 ;; リモートのディレクトリなら、ローカルと同じようにファイラーで選ばせる
+	 (when (and (eq type :file-name-list)
+		    (remote-file-name-p contents))
+	   (let ((dir (remote-file-operation :minibuffer-directory contents)))
+	     (when dir
+	       (minibuffer-select-in-filer dir type))
+	     (return-from minibuffer-exit-check t)))
+	 ;; write-file など、ほかのコマンドではファイラーを使わずに、補完の一覧を
+	 ;; 表示する
+	 (when (and (not (eq type :directory-name))
+		    (remote-directory-name-p contents))
+	   (completion-message
+	    (do-completion-internal (point-min) (point-max) type nil nil nil nil
+				    *minibuffer-popup-completion-list*))
+	   (return-from minibuffer-exit-check nil))
 	 (if (string-match "[/\\]\\.$" contents)
 	     (progn
 	       (delete-region (point-min) (point-max))
@@ -258,23 +302,7 @@
 		  (exit-recursive-edit)))
 	   (if (or (file-directory-p file)
 		   (wild-pathname-p file))
-	       (progn
-		 (toggle-ime nil)
-		 (multiple-value-bind (files result)
-		     (filer file (eq type :file-name-list)
-			    (minibuffer-dialog-title))
-		   (unless result
-		     (quit-recursive-edit t))
-		   (delete-region (point-min) (point-max))
-		   (cond ((stringp files)
-			  (setq files (namestring files))
-			  (insert files))
-			 ((consp files)
-			  (insert (car files))
-			  (let ((*minibuffer-enable-add-to-menu* nil))
-			    (dolist (x (cdr files))
-			      (minibuffer-add-history nil x)))))
-		   (exit-recursive-edit files)))
+	       (minibuffer-select-in-filer file type)
 	     t))))
       (:integer
        (if (ignore-errors (parse-integer (buffer-substring (point-min) (point-max))

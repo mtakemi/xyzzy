@@ -935,6 +935,10 @@ static symbols sys[] =
 #undef environ
   SI_DEFUN3 (environ, 0, 0, 0),
   SI_DEFUN3 (getenv, 1, 0, 0),
+  SI_DEFUN3 (unicode-file-information, 1, 0, 0),
+  SI_DEFUN3 (unicode-create-directory, 1, 0, 0),
+  SI_DEFUN3 (unicode-move-file, 2, 1, 0),
+  SI_DEFUN3 (shift-jis-string-p, 1, 0, 0),
   SI_DEFUN3 (putenv, 1, 1, 0),
   SI_DEFUN3 (getpid, 0, 0, 0),
   SI_DEFUN3 (delete-registry-tree, 0, 0, 0),
@@ -1014,6 +1018,7 @@ static symbols sys[] =
 
   /* lread.cc */
   SI_DEFUN3 (*load-library, 1, 0, FFneed_rest),
+  SI_DEFUN3 (*open-lisp-source, 1, 0, 0),
   SI_DEFUN3 (*set-readtable-case, 2, 0, 0),
 
   SI_DEFUN2X ("\"-reader", double_quote_reader, 2, 0, 0),
@@ -1062,7 +1067,9 @@ static symbols sys[] =
   /* listen.cc */
   SI_DEFVAR2 (*accept-kill-xyzzy*),
 
-  SI_DEFUN3 (inflate-stream, 1, 1, 0),
+  SI_DEFUN3 (inflate-stream, 1, 2, 0),
+  SI_DEFUN3 (kbd-macro-running-p, 0, 0, 0),
+  SI_DEFUN3 (set-kbd-secret-mode, 1, 0, 0),
   //SI_DEFUN3 (deflate-stream, 1, 2, 0),
 };
 
@@ -1149,6 +1156,7 @@ static symbols kwd[] =
   DEFKWD2 (x64),
   DEFKWD2 (ia64),
   DEFKWD2 (wow64),
+  DEFKWD2 (win64),
   DEFKWD2 (no-dup),
   DEFKWD2 (case-fold),
   DEFKWD2 (reverse),
@@ -1212,6 +1220,7 @@ static symbols kwd[] =
   DEFKWD2 (environ),
   DEFKWD2 (exec-directory),
   DEFKWD2 (no-std-handles),
+  DEFKWD2 (pseudo-console),
   DEFKWD2 (run),
   DEFKWD2 (exit),
   DEFKWD2 (default),
@@ -1778,6 +1787,8 @@ static symbols ed[] =
   DEFUN3 (get-buffer-file-name, 0, 1, 0),
   DEFUN3 (set-buffer-alternate-file-name, 1, 1, 0),
   DEFUN3 (get-buffer-alternate-file-name, 0, 1, 0),
+  DEFUN3 (set-buffer-display-file-name, 1, 2, 0),
+  DEFUN3 (get-buffer-display-file-name, 0, 1, 0),
   DEFUN3 (default-directory, 0, 1, 0),
   DEFUN3 (set-default-directory, 1, 1, 0),
   DEFCMD3 (rename-buffer, 1, 1, 0, "sRename buffer: "),
@@ -1870,14 +1881,6 @@ static symbols ed[] =
   DEFUN3 (find-text-attribute-point, 1, 0, 0),
   DEFUN3 (delete-text-attribute-point, 1, 0, 0),
   MAKE_SYMBOL2 (*clipboard-char-encoding*),
-#if 0
-  MAKE_SYMBOL2 (*pre-insert-hook*),
-  MAKE_SYMBOL2 (*post-insert-hook*),
-  MAKE_SYMBOL2 (*pre-delete-hook*),
-  MAKE_SYMBOL2 (*post-delete-hook*),
-  MAKE_SYMBOL2 (*pre-modify-hook*),
-  MAKE_SYMBOL2 (*post-modify-hook*),
-#endif
   /* data.cc */
   DEFUN3 (dump-xyzzy, 0, 1, 0),
   DEFUN3 (xyzzy-dumped-p, 0, 0, 0),
@@ -2093,6 +2096,7 @@ static symbols ed[] =
   DEFUN3 (set-window, 1, 0, 0),
   DEFCMD3 (enlarge-window, 0, 2, 0, "p"),
   MAKE_SYMBOL2 (insert-default-directory),
+  DEFVAR2 (*minibuffer-default-directory-function*),
   DEFUN3 (screen-width, 0, 0, 0),
   DEFUN3 (screen-height, 0, 0, 0),
   DEFUN3 (window-width, 0, 1, 0),
@@ -2285,7 +2289,7 @@ static symbols ed[] =
   DEFCMD3 (save-buffer, 0, 2, 0, ""),
   DEFUN3 (delete-auto-save-file, 1, 0, 0),
   DEFUN3 (do-auto-save, 0, 1, 0),
-  DEFCMD3 (write-region, 3, 3, 0, "r\nFÉtÉ@ÉCÉãñº: \np"),
+  DEFCMD3 (write-region, 3, 3, 0, "r\nF„Éï„Ç°„Ç§„É´Âêç: \np"),
   MAKE_SYMBOL2 (to-ascii-fileio),
   MAKE_SYMBOL2 (to-kanji-fileio),
   MAKE_SYMBOL2 (to-kana-fileio),
@@ -2410,8 +2414,13 @@ static symbols ed[] =
   DEFUN3 (set-process-filter, 2, 0, 0),
   DEFUN3 (process-filter, 1, 0, 0),
   DEFUN3 (set-process-sentinel, 2, 0, 0),
+  DEFUN3 (set-process-query-on-exit-flag, 2, 0, 0),
+  DEFUN3 (process-query-on-exit-flag, 1, 0, 0),
   DEFUN3 (process-sentinel, 1, 0, 0),
   DEFUN3 (process-marker, 1, 0, 0),
+  DEFUN3 (process-send-console-string, 2, 0, 0),
+  DEFUN3 (set-process-console-filter, 2, 0, 0),
+  DEFUN3 (process-console-filter, 1, 0, 0),
   DEFUN3 (shell-execute, 1, 2, FFneed_rest),
   DEFVAR2 (*xyzzyenv-show-flag*),
   DEFVAR2 (*default-process-encoding*),
@@ -2526,6 +2535,9 @@ static symbols ed[] =
   DEFUN3 (dde-execute, 2, 0, 0),
   DEFUN3 (dde-poke, 3, 0, 0),
   DEFUN3 (dde-request, 2, 1, 0),
+  DEFUN3 (start-dde-server, 0, 0, 0),
+  DEFUN3 (stop-dde-server, 0, 0, 0),
+  DEFUN3 (dde-server-running-p, 0, 0, 0),
   DEFVAR2 (*dde-timeout*),
 
   /* filer.cc */
@@ -2579,6 +2591,10 @@ static symbols ed[] =
   DEFVAR2 (*filer-guide-text*),
   DEFVAR2 (*filer-retrieve-icon*),
   MAKE_SYMBOL2 (*filer-drag-and-drop-helper),
+  MAKE_SYMBOL2 (*filer-remote-set-directory),
+  MAKE_SYMBOL2 (*filer-remote-list-directory),
+  MAKE_SYMBOL2 (*filer-remote-directory-available-p),
+  MAKE_SYMBOL2 (*remote-file-prefixes*),
   MAKE_SYMBOL2 (*filer-chdir-hook*),
   DEFVAR2 (*filer-chdir-primary-p*),
   DEFUN3 (filer-viewer, 0, 0, 0),
@@ -2979,21 +2995,25 @@ print_string ()
   soffset = 0;
 }
 
+/// <summary>
+/// Prints P as a C string literal.  Control characters and non-ASCII bytes
+/// (Shift_JIS) are written as octal escapes, so that the generated source is
+/// ASCII and the compiler keeps the bytes as they are.
+/// </summary>
 static void
 putq (const char *p)
 {
   putchar ('"');
-  while (*p)
+  for (; *p; p++)
     {
-      if ((*p & 0xff) < ' ')
-        printf ("\\%03o", *p++);
+      int c = *p & 0xff;
+      if (c < ' ' || c >= 0x80)
+        printf ("\\%03o", c);
       else
         {
-          if (*p == '\\' || *p == '"')
+          if (c == '\\' || c == '"')
             putchar ('\\');
-          putchar (*p);
-          if (_ismbblead (*p++ & 0xff))
-            putchar (*p++);
+          putchar (c);
         }
     }
   putchar ('"');
@@ -3051,7 +3071,7 @@ process_interactive ()
 static void
 print_version ()
 {
-  printf ("int dump_version = %d;\n", time (0));
+  printf ("int dump_version = %d;\n", static_cast <int> (time (0)));
 }
 
 void

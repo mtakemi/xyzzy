@@ -1,7 +1,8 @@
 #ifndef _sock_h_
 #define _sock_h_
 
-#include <winsock.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
 
 class sock_error
 {
@@ -53,12 +54,13 @@ public:
       virtual int length () const = 0;
     };
 
+  // 名前解決。いずれも Winsock のエラーコードを返す (成功なら 0)。
   class netdb
     {
     public:
-      static hostent *host (const char *);
-      static hostent *host (const void *, int, int);
-      static servent *serv (const char *, const char *);
+      static int host (const char *hostname, in_addr *addr);
+      static int name (const in_addr &addr, char *buf, int size);
+      static int serv (const char *service, const char *proto, u_short *port);
     };
   friend netdb;
 
@@ -118,8 +120,6 @@ public:
   virtual void close (int = 0);
   void shutdown (int, int);
 
-  static void cancel ();
-
   void send_timeout (int sec, int usec = 0)
     {s_wtimeo.tv_sec = sec; s_wtimeo.tv_usec = usec;}
   void recv_timeout (int sec, int usec = 0)
@@ -134,6 +134,9 @@ public:
 
   int readablep (const timeval &) const;
   int writablep (const timeval &) const;
+  // 無期限に待つ (待っている間もイベントを処理する)
+  int readablep () const;
+  int writablep () const;
   int readablep (int sec, int usec = 0) const
     {return readablep (sotimeval (sec, usec));}
   int writablep (int sec, int usec = 0) const
@@ -143,6 +146,12 @@ public:
   SOCKET &socket () {return s_so;}
 
 protected:
+  enum wait_type {wait_read, wait_write, wait_connect};
+  int wait_ready (wait_type, const timeval *, const char *) const;
+
+  /// <summary>ソケットから受信しなくても読めるデータがあれば true。</summary>
+  virtual bool pending_input_p () const {return false;}
+
   void sflush_buf (int);
   int srefill ();
 
@@ -159,7 +168,7 @@ public:
   int sgets (char *, size_t);
   void sungetc (int c);
   int no_hang_p () const
-    {return s_rbuf.b_cnt > 0 || readablep (0);}
+    {return s_rbuf.b_cnt > 0 || pending_input_p () || readablep (0);}
 
   void set_eof_error_p (int f) {s_eof_error_p = f;}
   const int eof_error_p () const {return s_eof_error_p;}

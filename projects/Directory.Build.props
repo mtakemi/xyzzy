@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  projects/ の全プロジェクト (xyzzy.sln と etc.sln) に共通の設定。MSBuild が自動的に読み込む。
+
+  ソースは UTF-8 で書き、実行ファイルに入る文字列は従来どおり Shift_JIS (CP932) にする。
+  xyzzy の内部や Win32 の A 系の API は Shift_JIS の文字列を前提にしているので、
+  /execution-charset を UTF-8 にしてはいけない (/utf-8 も使わない)。
+  リソース (.rc) は各ファイルの先頭の #pragma code_page(65001) で UTF-8 を指定している。
+-->
+<Project>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalOptions>/source-charset:utf-8 /execution-charset:.932 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

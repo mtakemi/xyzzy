@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -29,54 +29,94 @@
 
 (defvar *gresreg-directory-name-hook* nil)
 
+(defun gresreg-file (f file-buffer pattern replacement query save)
+  "ãƒ•ã‚¡ã‚¤ãƒ« F ã‚’ç½®æ›ã—ã€ç½®æ›ã—ãŸæ•°ã‚’è¿”ã™ã€‚FILE-BUFFER ã¯ã€F ã‚’ã™ã§ã«é–‹ã„ã¦ã„ã‚‹ãƒãƒƒãƒ•ã‚¡ã€‚"
+  (set-buffer (if file-buffer
+		  file-buffer
+		(find-file-internal f nil nil nil t)))
+  (let ((n 0))
+    (unless buffer-read-only
+      (save-excursion
+	(goto-char (point-min))
+	(setq n (perform-replace pattern replacement
+				 query
+				 *gresreg-regexp-search*
+				 nil t))
+	(when (and save (not (zerop n)))
+	  (save-buffer))))
+    (unless (or file-buffer
+		(buffer-modified-p (selected-buffer)))
+      (delete-buffer (selected-buffer)))
+    n))
+
+(defun gresreg-remote-files (pattern file dir)
+  "ãƒªãƒ¢ãƒ¼ãƒˆã® DIR ã‹ã‚‰ã€PATTERN ãŒè¦‹ã¤ã‹ã‚‹ãƒ•ã‚¡ã‚¤ãƒ«ã®åå‰ã®ãƒªã‚¹ãƒˆã‚’è¿”ã™ã€‚"
+  (let ((dirs (if (consp dir) dir (list dir))))
+    (remote-files-operation
+     :grep-matching-files dirs
+     (remote-files-operation :grep-source dirs pattern *gresreg-regexp-search*
+			     *gresreg-case-fold-search* file dir *gresreg-subdir*)
+     (grep-scanner (if *gresreg-regexp-search*
+		       (compile-regexp pattern *gresreg-case-fold-search*)
+		     pattern)
+		   *gresreg-case-fold-search* *gresreg-word-search*))))
+
 (defun gresreg-process (pattern replacement file dir query save)
-  (let ((dirlist (if (consp dir) (glob-expand-list dir) (glob-expand dir))))
-    (unless dirlist
-      (error "~A~%ƒfƒBƒŒƒNƒgƒŠ‚ªŒ©‚Â‚©‚è‚Ü‚¹‚ñ" dir))
+  (let* ((remote (grep-remote-p dir))
+	 (files (and remote (gresreg-remote-files pattern file dir)))
+	 (dirlist (cond (remote nil)
+			((consp dir) (glob-expand-list dir))
+			(t (glob-expand dir)))))
+    (unless (or remote dirlist)
+      (error "~A~%ãƒ‡ã‚£ãƒ¬ã‚¯ãƒˆãƒªãŒè¦‹ã¤ã‹ã‚Šã¾ã›ã‚“" dir))
+    ;; ãƒªãƒ¢ãƒ¼ãƒˆã§ã¯ãƒãƒƒã‚¯ã‚¢ãƒƒãƒ—ãŒæ®‹ã‚‰ãªã„
+    (when (and files save (not query)
+	       (not (yes-or-no-p "ãƒªãƒ¢ãƒ¼ãƒˆã® ~D å€‹ã®ãƒ•ã‚¡ã‚¤ãƒ«ã‚’ç½®æ›ã—ã¦ä¿å­˜ã—ã¾ã™ã€‚å…ƒã«æˆ»ã›ã¾ã›ã‚“ã€‚ç¶šã‘ã¾ã™ã‹?"
+				 (length files))))
+      (quit))
     (when *gresreg-regexp-search*
       (setq pattern (compile-regexp pattern *gresreg-case-fold-search*)))
     (let ((count 0)
+	  (failed nil)
 	  (*query-replace-map* *query-gresreg-map*)
 	  (*case-fold-search* *gresreg-case-fold-search*)
 	  (*word-search* *gresreg-word-search*))
       (declare (special *query-replace-map*))
       (when (catch 'quit
 	      (save-excursion
-		(glob-exec dirlist
-			   :recursive *gresreg-subdir*
-			   :file-only t :wild file
-			   :absolute t
-			   :test 'grep-not-ignored-directories-p
-			   :callback
-			   #'(lambda (f)
-			       (message "Processing ~a..." f)
-			       (let ((file-buffer (get-file-buffer f)))
-				 (set-buffer (if file-buffer
-						 file-buffer
-					       (find-file-internal f nil nil nil t)))
-				 (unless buffer-read-only
-				   (save-excursion
-				     (goto-char (point-min))
-				     (let ((n (perform-replace pattern replacement
-							       query
-							       *gresreg-regexp-search*
-							       nil t)))
-				       (setq count (+ count n))
-				       (when (and save (not (zerop n)))
-					 (save-buffer)))))
-				 (unless (or file-buffer
-					     (buffer-modified-p (selected-buffer)))
-				   (delete-buffer (selected-buffer))))))
-		nil))
+		(if remote
+		    (dolist (f files)
+		      (message "Processing ~a..." f)
+		      ;; æ›¸ãè¾¼ã‚ãªã„ãƒ•ã‚¡ã‚¤ãƒ«ãªã©ãŒã‚ã£ã¦ã‚‚ã€æ®‹ã‚Šã‚’ç¶šã‘ã‚‹
+		      (handler-case
+			  (setq count (+ count (gresreg-file f (find-persistent-file-buffer f)
+							     pattern replacement query save)))
+			(error (c)
+			  (push (format nil "~A" c) failed))))
+		  (glob-exec dirlist
+			     :recursive *gresreg-subdir*
+			     :file-only t :wild file
+			     :absolute t
+			     :test 'grep-not-ignored-directories-p
+			     :callback
+			     #'(lambda (f)
+				 (message "Processing ~a..." f)
+				 (setq count (+ count (gresreg-file f (get-file-buffer f)
+								    pattern replacement
+								    query save)))))))
+	      nil)
 	(quit))
-      (message "~DŒÂ‚Ì•¶š—ñ‚ğ’uŠ·‚µ‚Ü‚µ‚½" count))))
+      (when failed
+	(error "~Då€‹ã®æ–‡å­—åˆ—ã‚’ç½®æ›ã—ã¾ã—ãŸãŒã€~D å€‹ã®ãƒ•ã‚¡ã‚¤ãƒ«ã‚’å‡¦ç†ã§ãã¾ã›ã‚“ã§ã—ãŸã€‚~%~%~A"
+	       count (length failed) (car (last failed))))
+      (message "~Då€‹ã®æ–‡å­—åˆ—ã‚’ç½®æ›ã—ã¾ã—ãŸ" count))))
 
 (defun gresreg-dialog-1 (template dirlist)
   (let ((pattern (selection-start-end (start end)
 		   (buffer-substring start end)))
 	(no-dirs (if dirlist
 		     (dolist (d dirlist ':disable)
-		       (if (file-directory-p d)
+		       (if (grep-directory-p d)
 			   (return))))))
     (multiple-value-bind (result data)
 	(dialog-box template
@@ -92,7 +132,7 @@
 						  (funcall *gresreg-directory-name-hook*))))
 				    (if (stringp dir)
 					dir
-				      (default-directory)))))
+				      (grep-default-directory)))))
 			  (cons 'dir *gresreg-directory-history*)
 			  (cons 'case-fold (cfs2dialog *gresreg-case-fold-search*))
 			  (cons 'escseq *gresreg-understand-escape-sequences*)
@@ -103,14 +143,13 @@
 		    `((word :disable (regexp))
 		      (file :disable ,no-dirs)
 		      (file-static :disable ,no-dirs)
-		      (pat :non-null "ŒŸõ•¶š—ñ‚ğ“ü—Í‚µ‚Ä" :enable (query all))
-		      (ref :related dir :directory-name-dialog (:title "QÆ"))))
+		      (pat :non-null "æ¤œç´¢æ–‡å­—åˆ—ã‚’å…¥åŠ›ã—ã¦" :enable (query all))
+		      (ref :related dir :directory-name-dialog (:title "å‚ç…§"))))
       (when result
 	(let ((pattern (cdr (assoc 'pat data)))
 	      (replacement (cdr (assoc 'rep data)))
 	      (file (or (cdr (assoc 'file data)) "*"))
-	      (dir (or dirlist (namestring (or (cdr (assoc 'dir data))
-					       (default-directory))))))
+	      (dir (or dirlist (grep-directory-name (cdr (assoc 'dir data))))))
 	  (when pattern
 	    (si:*activate-toplevel)
 	    (add-history pattern '*minibuffer-search-string-history*)
@@ -138,22 +177,22 @@
 		      (:caption "Gresreg")
 		      (:font 9 "MS UI Gothic")
 		      (:control
-		       (:static nil "ŒŸõ(&S):" #x50020000 7 10 42 8)
+		       (:static nil "æ¤œç´¢(&S):" #x50020000 7 10 42 8)
 		       (:combobox pat nil #x50210042 50 8 157 96)
-		       (:static nil "’uŠ·(&R):" #x50020000 7 27 42 8)
+		       (:static nil "ç½®æ›(&R):" #x50020000 7 27 42 8)
 		       (:combobox rep nil #x50210042 50 25 157 96)
-		       (:static nil "ƒtƒ@ƒCƒ‹–¼(&F):" #x50020000 7 44 42 8)
+		       (:static nil "ãƒ•ã‚¡ã‚¤ãƒ«å(&F):" #x50020000 7 44 42 8)
 		       (:combobox file nil #x50210042 50 42 157 96)
-		       (:static nil "ƒfƒBƒŒƒNƒgƒŠ(&D):" #x50020000 7 62 42 8)
+		       (:static nil "ãƒ‡ã‚£ãƒ¬ã‚¯ãƒˆãƒª(&D):" #x50020000 7 62 42 8)
 		       (:combobox dir nil #x50210042 50 59 157 96)
-		       (:button case-fold "‘å•¶š¬•¶š‚ğ‹æ•Ê‚·‚é(&C)" #x50010006 50 77 113 10)
-		       (:button word "’PŒê’PˆÊ‚ÅŒŸõ‚·‚é(&W)" #x50010003 50 90 100 10)
-		       (:button regexp "³‹K•\Œ»(&E)" #x50010003 50 103 62 10)
-		       (:button escseq "ƒGƒXƒP[ƒvƒV[ƒPƒ“ƒX‚ğ—‰ğ‚µ‚ë(&Y)" #x50010003 50 116 105 10)
-		       (:button subdir "‚Â‚¢‚Å‚ÉƒTƒuƒfƒBƒŒƒNƒgƒŠ‚à(&U)" #x50010003 50 129 103 10)
-		       (:button save "Ÿè‚ÉƒZ[ƒu‚µ‚ë(&V)" #x50010003 50 142 79 10)
-		       (:button query "Šm”F‚ ‚è(&Q)" #x50010001 214 7 50 14)
-		       (:button all "‘S‚Ä’uŠ·(&A)" #x50010000 214 24 50 14)
-		       (:button IDCANCEL "ƒLƒƒƒ“ƒZƒ‹" #x50010000 214 42 50 14)
-		       (:button ref "QÆ(&N)..." #x50010000 214 59 50 14)))
+		       (:button case-fold "å¤§æ–‡å­—å°æ–‡å­—ã‚’åŒºåˆ¥ã™ã‚‹(&C)" #x50010006 50 77 113 10)
+		       (:button word "å˜èªå˜ä½ã§æ¤œç´¢ã™ã‚‹(&W)" #x50010003 50 90 100 10)
+		       (:button regexp "æ­£è¦è¡¨ç¾(&E)" #x50010003 50 103 62 10)
+		       (:button escseq "ã‚¨ã‚¹ã‚±ãƒ¼ãƒ—ã‚·ãƒ¼ã‚±ãƒ³ã‚¹ã‚’ç†è§£ã—ã‚(&Y)" #x50010003 50 116 105 10)
+		       (:button subdir "ã¤ã„ã§ã«ã‚µãƒ–ãƒ‡ã‚£ãƒ¬ã‚¯ãƒˆãƒªã‚‚(&U)" #x50010003 50 129 103 10)
+		       (:button save "å‹æ‰‹ã«ã‚»ãƒ¼ãƒ–ã—ã‚(&V)" #x50010003 50 142 79 10)
+		       (:button query "ç¢ºèªã‚ã‚Š(&Q)" #x50010001 214 7 50 14)
+		       (:button all "å…¨ã¦ç½®æ›(&A)" #x50010000 214 24 50 14)
+		       (:button IDCANCEL "ã‚­ãƒ£ãƒ³ã‚»ãƒ«" #x50010000 214 42 50 14)
+		       (:button ref "å‚ç…§(&N)..." #x50010000 214 59 50 14)))
 		    nil))

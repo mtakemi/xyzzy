@@ -1,4 +1,4 @@
-;;; -*- mode: lisp; package: user -*-
+;;; -*- mode: lisp; package: user; Encoding: utf-8 -*-
 
 (in-package :user)
 
@@ -31,7 +31,7 @@
        (read-char stream nil nil t) ; discard 2nd >
        (if (peek-char #\space stream nil #1# t)
          (read-char stream nil nil t) ; discard following space
-         (error 'reader-error :stream stream :datum "•s³‚ÈŠú‘Òo—Í‚Å‚·"))
+         (error 'reader-error :stream stream :datum "ä¸æ­£ãªæœŸå¾…å‡ºåŠ›ã§ã™"))
        (list :expected-output
              (with-output-to-string (s)
                (while (and (setf next (read-char stream nil nil t))
@@ -119,6 +119,9 @@
                                `(progn))
                            (multiple-value-list ,form)))
                  (error (error)
+                   (list :error error))
+                 ;; C-g ãªã©ã§ãƒ†ã‚¹ãƒˆã®å®Ÿè¡Œãã®ã‚‚ã®ãŒæ­¢ã¾ã‚‰ãªã„ã‚ˆã†ã«ã™ã‚‹
+                 (quit (error)
                    (list :error error)))
                ,(when output-stream-var
                   `(get-output-stream-string *output-capture-stream*))))))
@@ -134,7 +137,8 @@
                                   (list expn-1 (macroexpand '(+ 1 2)))))
                               (handler-case
                                   (list* :return (progn (multiple-value-list (+ 1 2))))
-                                (error (error) (list :error error)))
+                                (error (error) (list :error error))
+                                (quit (error) (list :error error)))
                               nil)))))
   (ASSERT (equal (make-test-thunk-form '(princ :hello) '*standard-output*)
                  `(lambda ()
@@ -147,7 +151,8 @@
                                   (list* :return
                                          (let ((*standard-output* *output-capture-stream*))
                                            (multiple-value-list (princ :hello))))
-                                (error (error) (list :error error)))
+                                (error (error) (list :error error))
+                                (quit (error) (list :error error)))
                               (get-output-stream-string *output-capture-stream*)))))))
 
 
@@ -197,7 +202,7 @@
     (let ((head (first forms-and-expectations)))
       (when (or (member head '(=> !! ==))
                 (output-expectation-p head))
-        (error "ƒeƒXƒg®‚È‚µ‚ÉŠú‘Ò‚Æ‚ÈIH: ~S" forms-and-expectations))
+        (error "ãƒ†ã‚¹ãƒˆå¼ãªã—ã«æœŸå¾…ã¨ãªï¼ï¼Ÿ: ~S" forms-and-expectations))
       (recur (cdr forms-and-expectations) (list head) nil))))
 
 #+unittest-meta-test
@@ -816,6 +821,10 @@ Returns list of failures."
       (unless (eq r :continue-run-tests)
         (return r)))))
 
+(defvar *run-tests-finish-hook* nil
+  "å…¨ãƒ†ã‚¹ãƒˆã®å®Ÿè¡ŒãŒçµ‚ã‚ã£ãŸã¨ãã«å‘¼ã°ã‚Œã‚‹ãƒ•ãƒƒã‚¯ã€‚
+å¼•æ•°ã¯çµæœãƒãƒƒãƒ•ã‚¡ã€æˆåŠŸã—ãŸãƒ†ã‚¹ãƒˆæ•°ã€å¤±æ•—ã—ãŸãƒ†ã‚¹ãƒˆæ•°ã€‚")
+
 (defun continue-run-tests-1 ()
   (assert-in-session)
   (cond ((ssn-current-test)
@@ -832,37 +841,38 @@ Returns list of failures."
                 (fail (ssn-fail-count))
                 (total (+ pass fail))
                 (all-passed-p (zerop fail))
-                (out (ssn-report-output)))
+                (out (ssn-report-output))
+                (buffer (buffer-stream-buffer out)))
            (format out "~&----------------------------------------------------------------------~%")
            (format out "Total ~D tests: ~:[~D~;~*All~] passed~@[~*, ~A failed~]~%"
                    total all-passed-p pass (not all-passed-p) fail)
            (format out "Total ~,1F seconds~%" (elapsed-seconds))
-           (let ((buffer (buffer-stream-buffer (ssn-report-output))))
-             (pop-to-buffer buffer)
-             (goto-char (point-max))
-             (unless (interactive-p)
-               (refresh-screen))))
-         (while (stop-timer 'continue-run-tests))
-         (null (setf *current-session* nil))
-         :finish)))
+           (pop-to-buffer buffer)
+           (goto-char (point-max))
+           (unless (interactive-p)
+             (refresh-screen))
+           (while (stop-timer 'continue-run-tests))
+           (setf *current-session* nil)
+           (run-hook-with-args '*run-tests-finish-hook* buffer pass fail)
+           :finish))))
 
 (defparameter *run-tests-continue/rerun/cancel-message*
-  "‘O‰ñ‚ÌƒeƒXƒgÀs‚ª“r’†‚Å’†’f‚³‚ê‚½‚Ü‚ÜI‚í‚Á‚Ä‚¢‚Ü‚¹‚ñB‚Ç‚¤‚·‚éH
+  "å‰å›ã®ãƒ†ã‚¹ãƒˆå®Ÿè¡ŒãŒé€”ä¸­ã§ä¸­æ–­ã•ã‚ŒãŸã¾ã¾çµ‚ã‚ã£ã¦ã„ã¾ã›ã‚“ã€‚ã©ã†ã™ã‚‹ï¼Ÿ
 
-[‘±‚¯‚é] ’†’f‚³‚ê‚½ƒeƒXƒg‚Ì‘±‚«‚©‚ç‘±s‚·‚é
-[‚â‚è’¼‚µ] ‘O‰ñ‚Æ“¯‚¶ƒeƒXƒg‚ğÅ‰‚©‚ç‚â‚è’¼‚·
-[ƒLƒƒƒ“ƒZƒ‹] ‰½‚à‚µ‚È‚¢")
+[ç¶šã‘ã‚‹] ä¸­æ–­ã•ã‚ŒãŸãƒ†ã‚¹ãƒˆã®ç¶šãã‹ã‚‰ç¶šè¡Œã™ã‚‹
+[ã‚„ã‚Šç›´ã—] å‰å›ã¨åŒã˜ãƒ†ã‚¹ãƒˆã‚’æœ€åˆã‹ã‚‰ã‚„ã‚Šç›´ã™
+[ã‚­ãƒ£ãƒ³ã‚»ãƒ«] ä½•ã‚‚ã—ãªã„")
 
 (defun run-tests (&optional (test-list (or *last-test-list* *tests*)))
   (interactive)
   (setf *test-start-time* (get-internal-real-time))
   (unless (null *current-session*)
     (case (message-box *run-tests-continue/rerun/cancel-message*
-                       "Às’†‚ÌƒeƒXƒg‚ª‚ ‚è‚Ü‚·"
+                       "å®Ÿè¡Œä¸­ã®ãƒ†ã‚¹ãƒˆãŒã‚ã‚Šã¾ã™"
                        '(:exclamation :button1)
-                       :button1 "‘±‚¯‚é"
-                       :button2 "‚â‚è’¼‚µ"
-                       :button3 "ƒLƒƒƒ“ƒZƒ‹")
+                       :button1 "ç¶šã‘ã‚‹"
+                       :button2 "ã‚„ã‚Šç›´ã—"
+                       :button3 "ã‚­ãƒ£ãƒ³ã‚»ãƒ«")
       (:button1 (return-from run-tests (continue-run-tests)))
       (:button2 (setf *current-session* nil))
       (:button3 (quit))))
@@ -975,10 +985,10 @@ Returns list of failures."
 
 ;;;;; execute in another xyzzy
 ;;;
-;;; ’ˆÓ:
-;;; - readable ‚Éˆóš‚Å‚«‚È‚¢‚à‚Ì‚ª BODY ‚ÉŠÜ‚Ü‚ê‚Ä‚¢‚é‚ÆƒAƒEƒg
-;;; - –ß‚è’l‚à readable ‚Éˆóš‚Å‚«‚È‚¢‚à‚Ì‚ÍƒAƒEƒg
-;;; - ƒŒƒLƒVƒJƒ‹•Ï”‚ğ‚¿‚ß‚È‚¢...
+;;; æ³¨æ„:
+;;; - readable ã«å°å­—ã§ããªã„ã‚‚ã®ãŒ BODY ã«å«ã¾ã‚Œã¦ã„ã‚‹ã¨ã‚¢ã‚¦ãƒˆ
+;;; - æˆ»ã‚Šå€¤ã‚‚ readable ã«å°å­—ã§ããªã„ã‚‚ã®ã¯ã‚¢ã‚¦ãƒˆ
+;;; - ãƒ¬ã‚­ã‚·ã‚«ãƒ«å¤‰æ•°ã‚’æŒã¡è¾¼ã‚ãªã„...
 
 (defun eval-in-another-xyzzy--make-command-string (form options result-filename)
   (let ((out (gensym "tmpfile-stream-")))

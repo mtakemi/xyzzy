@@ -97,8 +97,12 @@ public:
 };
 
 lisp
-Fsi_inflate_stream (lisp input, lisp output)
+Fsi_inflate_stream (lisp input, lisp output, lisp lmax)
 {
+  // 展開後の大きさの上限 (小さいデータから巨大な出力を作られるのを防ぐ)
+  double max_bytes = lmax && lmax != Qnil ? coerce_to_double_float (lmax) : -1;
+  double total = 0;
+
   z_inflate_stream z;
   u_char ibuf[ZBUFSIZE];
   u_char obuf[ZBUFSIZE];
@@ -132,98 +136,19 @@ Fsi_inflate_stream (lisp input, lisp output)
 
       if (!z.avail_out)
         {
+          total += sizeof obuf;
+          if (max_bytes >= 0 && total > max_bytes)
+            FEsimple_error (Egzip_data_too_long);
           write_bytes (os, obuf, sizeof obuf);
           z.next_out = obuf;
           z.avail_out = sizeof obuf;
         }
     }
 
+  if (max_bytes >= 0 && total + (sizeof obuf - z.avail_out) > max_bytes)
+    FEsimple_error (Egzip_data_too_long);
   write_bytes (os, obuf, sizeof obuf - z.avail_out);
   os->flush (1);
   return os.result ();
 }
 
-#if 0
-class z_deflate_stream: public z_stream_s
-{
-public:
-  z_deflate_stream ()
-    {
-      zalloc = 0;
-      zfree = 0;
-      opaque = 0;
-    }
-  ~z_deflate_stream ()
-    {
-      if (zalloc)
-        deflateEnd (this);
-    }
-};
-
-lisp
-Fsi_deflate_stream (lisp input, lisp output, lisp llevel)
-{
-  z_deflate_stream z;
-  u_char ibuf[ZBUFSIZE];
-  u_char obuf[ZBUFSIZE];
-
-  int level;
-  if (!llevel || llevel == Qnil)
-    level = Z_DEFAULT_COMPRESSION;
-  else
-    {
-      level = fixnum_value (llevel);
-      if (level < 0 || level > 9)
-        FErange_error (llevel);
-    }
-
-  xstream_ibyte_helper is (input);
-  xstream_obyte_helper os (output);
-
-  if (deflateInit2 (&z, level, Z_DEFLATED, -MAX_WBITS,
-                    DEF_MEM_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK)
-    FEstorage_error ();
-
-  os->put (gz_magic[0]);
-  os->put (gz_magic[1]);
-  os->put (Z_DEFLATED);
-  for (int i = 0; i < 6; i++)
-    os->put (0);
-  os->put (OS_CODE);
-
-  z.avail_in = 0;
-  z.next_out = obuf;
-  z.avail_out = sizeof obuf;
-
-  int flush = Z_NO_FLUSH;
-  while (1)
-    {
-      if (!z.avail_in)
-        {
-          z.next_in = ibuf;
-          z.avail_in = read_bytes (is, ibuf, sizeof ibuf);
-          if (z.avail_in < sizeof ibuf)
-            flush = Z_FINISH;
-        }
-
-      int r = deflate (&z, flush);
-      if (r == Z_STREAM_END)
-        break;
-      if (r != Z_OK)
-        FEstorage_error ();
-
-      if (!z.avail_out)
-        {
-          write_bytes (os, obuf, sizeof obuf);
-          z.next_out = obuf;
-          z.avail_out = sizeof obuf;
-        }
-    }
-
-  write_bytes (os, obuf, sizeof obuf - z.avail_out);
-  write crc;
-  write size;
-  os->flush (1);
-  return os.result ();
-}
-#endif

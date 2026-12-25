@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -81,11 +81,11 @@
 (setq *drag-and-drop-auto-activate* t)
 
 (defvar *file-dialog-filter*
-  '(("�e�L�X�g�t�@�C��(*.txt;*.doc;*.log)" . "*.txt;*.doc;*.log")
+  '(("テキストファイル(*.txt;*.doc;*.log)" . "*.txt;*.doc;*.log")
     ("C/C++(*.c;*.cpp;*.cxx;*.h)" . "*.c;*.cpp;*.cxx;*.cc;*.h;*.hxx")
     ("Lisp(*.l;*.lisp)" . "*.l;*.lisp")
     ("HTML(*.htm;*.html)" . "*.htm;*.html")
-    ("���ׂẴt�@�C��(*.*)" . "*.*")))
+    ("すべてのファイル(*.*)" . "*.*")))
 
 (defvar *file-dialog-filter-index* 5)
 
@@ -102,9 +102,9 @@
 
 (defvar *kinsoku-mode* 15)
 (defvar *kinsoku-bol-chars*
-  "!),.:;?]}�����߁A�B�C�D�E�F�G�H�I�J�K�L�R�S�T�U�X�f�h�j�l�n�p�r�t�v�x�z����")
+  "!),.:;?]}｡｣､･ﾞﾟ、。，．・：；？！゛゜´ヽヾゝゞ々’”）〕］｝〉》」』】＞≫")
 (defvar *kinsoku-eol-chars*
-  "([{��M�e�g�i�k�m�o�q�s�u�w�y����")
+  "([{｢｀‘“（〔［｛〈《「『【＜≪")
 (defvar *kinsoku-extend-limit* 3)
 (defvar *kinsoku-shorten-limit* 10)
 (defvar *fill-kinsoku-mode* 15)
@@ -150,20 +150,26 @@
   '(:7-zip :bga32 :cab32 :ish32 :tar32 :unarj32 :ungca32
     :unlha32 :unrar32 :unzip32 :yz1 :zip32j))
 
+;; 64bit 版の xyzzy は 32bit の DLL を読み込めないので、64bit 版がある DLL は
+;; その名前にする (src/arc-if.h の ARCHIVER_DLL_NAME と合わせる)
 (mapc #'(lambda (x)
 	  (setf (get (car x) 'archiver-dll-file-name) (cdr x)))
       '((:ish32 . "ISH32.DLL")
-	(:tar32 . "tar32.dll")
-	(:unlha32 . "UNLHA32.DLL")
+	#-win64 (:tar32 . "tar32.dll")
+	#+win64 (:tar32 . "tar64.dll")
+	#-win64 (:unlha32 . "UNLHA32.DLL")
+	#+win64 (:unlha32 . "UnLha64x.dll")
 	(:unarj32 . "UNARJ32J.DLL")
 	(:unzip32 . "UNZIP32.DLL")
 	(:zip32j . "ZIP32J.DLL")
 	(:cab32 . "cab32.dll")
-	(:unrar32 . "unrar32.dll")
+	#-win64 (:unrar32 . "unrar32.dll")
+	#+win64 (:unrar32 . "unrar64j.dll")
 	(:bga32 . "Bga32.dll")
 	(:yz1 . "Yz1.dll")
 	(:ungca32 . "UnGCA32.dll")
-	(:7-zip . "7-zip32.dll")))
+	#-win64 (:7-zip . "7-zip32.dll")
+	#+win64 (:7-zip . "7-zip64.dll")))
 
 (export '(make-tags-file make-tags-file-dialog *maketags-list*))
 (autoload 'make-tags-file "maketags" t)
@@ -212,9 +218,6 @@
 (export '(c-curve dragon-curve))
 (autoload 'c-curve "ccurve" t)
 (autoload 'dragon-curve "ccurve" t)
-
-(export 'gomoku)
-(autoload 'gomoku "gomoku" t)
 
 (export 'view-nifty-log)
 (autoload 'view-nifty-log "niftylog" t)
@@ -267,6 +270,18 @@
 
 (export 'shell)
 (autoload 'shell "shell" t)
+(export '(open-terminal *open-terminal-use-windows-terminal*))
+(autoload 'open-terminal "terminal" t)
+
+;; パスワードなどの入力と記憶。secret.l を読み込む前に .xyzzy で設定できるようにする
+(export '(read-secret-string secret-get secret-put secret-forget secret-keys
+	  clear-secrets *secret-cache* *secret-cache-expiry* *clear-secrets-hook*))
+(autoload 'read-secret-string "secret")
+(autoload 'secret-get "secret")
+(autoload 'secret-put "secret")
+(autoload 'secret-forget "secret")
+(autoload 'secret-keys "secret")
+(autoload 'clear-secrets "secret" t)
 
 (export 'hide-ifdef)
 (autoload 'hide-ifdef "hideif" t)
@@ -301,6 +316,15 @@
 
 (export 'compare-windows)
 (autoload 'compare-windows "comparew" t)
+
+;; http.l を読み込む前に .xyzzy で設定できるようにする
+(export '(*http-proxy* *http-no-proxy*))
+
+;; NetInstaller。.xyzzy で (require "ni/setup") と書いてもよい
+(export '(netinstaller ni-autoload ni-toggle))
+(autoload 'netinstaller "netinst/setup" t)
+(autoload 'ni-autoload "netinst/setup" t)
+(autoload 'ni-toggle "netinst/setup" t)
 
 (export 'version-up-xyzzy)
 (autoload 'version-up-xyzzy "verup" t)

@@ -13,6 +13,22 @@ assert_failed (const char *file, int line)
   wsprintf (msg, "Assertion failed: %s: %d\n", file, line);
   OutputDebugString (msg);
 
+  // 環境変数 XYZZY_ASSERT_LOG が指すファイルに追記して、ダイアログを
+  // 出さずに終了する (テストを自動で実行するとき用)。
+  char log[MAX_PATH];
+  if (GetEnvironmentVariable ("XYZZY_ASSERT_LOG", log, sizeof log))
+    {
+      HANDLE h = CreateFile (log, FILE_APPEND_DATA, FILE_SHARE_READ, 0,
+                             OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+      if (h != INVALID_HANDLE_VALUE)
+        {
+          DWORD n;
+          WriteFile (h, msg, lstrlen (msg), &n, 0);
+          CloseHandle (h);
+        }
+      TerminateProcess (GetCurrentProcess (), 3);
+    }
+
   if (InterlockedIncrement (&double_fault) > 0)
     InterlockedDecrement (&double_fault);
   else
