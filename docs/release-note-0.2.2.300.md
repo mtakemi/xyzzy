@@ -183,7 +183,8 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     `M-x netinstaller` で、拡張を一覧から選んでインストール・更新・削除できます。
     https のサイトと GitHub のリポジトリに対応し、zip は書庫 DLL がなくても展開できます。lzh などには書庫 DLL が必要です。
 
-    以前から NetInstaller を使っている場合は、site-lisp/ni を削除してください。残っていると、以前のものが読み込まれることがあります。
+    以前から NetInstaller を使っている場合は、site-lisp/ni だけを xyzzy のフォルダの外へ移動してください。残っていると、以前のものが読み込まれることがあります。
+    site-lisp/ni-autoload と site-lisp/ni-before-uninstall は、消さずに残してください。
     登録したサイトやインストールの記録は、そのまま使えます。
 
   * 64bit 版の書庫 DLL に対応しました (64bit 版のみ)
