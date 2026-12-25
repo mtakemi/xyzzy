@@ -639,17 +639,7 @@ Window::scroll_window_horizontally (long ncolumns, int abs)
     }
   else
     {
-#if 0 /* とりあえずちゃんと計算できているようにしたつもりだが、どーだろ? */
-      /* こんなところでこんなことをやるのはめちゃめちゃみっともないが、
-         ウィンドウサイズが更新されないタイミングがあるみたいなのでしょうがない。
-         つーか、このあたりの作りがたぶん間違っているのだが。*/
-      RECT r;
-      GetClientRect (w_hwnd, &r);
-      int cx = max (0L, ((r.right - sysdep.edge.cx - app.text_font.cell ().cx / 2)
-                         / app.text_font.cell ().cx));
-#else
       int cx = w_ech.cx;
-#endif
       if (flags () & WF_LINE_NUMBER)
         cx -= LINENUM_COLUMNS + 1;
       if (w_point.p_offset != w_point.p_chunk->c_used)
@@ -787,90 +777,6 @@ iso8859_word_char_p (Char cc)
                                   && wc <= 0x4ff)))))));
 }
 
-#if 0
-static inline int
-word_char_fwd_p (Char cc, const syntax_table *tab)
-{
-  if (DBCP (cc))
-    return iso8859_word_char_p (cc);
-  syntax_code sc = syntax_code (xchar_syntax (tab, cc));
-  return sc == SCword || sc == SCsymbol || sc == SCtag_end;
-}
-
-static inline int
-word_char_bwd_p (Char cc, const syntax_table *tab, syntax_code &last)
-{
-  if (last == SCtag_start)
-    return 0;
-  if (DBCP (cc))
-    {
-      if (!iso8859_word_char_p (cc))
-        return 0;
-      last = SCword;
-      return 1;
-    }
-  syntax_code sc = syntax_code (xchar_syntax (tab, cc));
-  switch (sc)
-    {
-    case SCword:
-    case SCsymbol:
-      last = SCword;
-      return 1;
-
-    case SCtag_start:
-    case SCquote:
-    case SCsymbol_prefix:
-      last = SCtag_start;
-      return 1;
-
-    default:
-      return 0;
-    }
-}
-
-static void
-word_wrap (const Buffer *bp, fold_info &f)
-{
-  const syntax_table *tab = xsyntax_table (bp->lsyntax_table);
-  Char cc;
-  if (f.p == f.pe)
-    {
-      Chunk *cp = f.cp->c_next;
-      if (!cp)
-        return;
-      cc = *cp->c_text;
-    }
-  else
-    cc = *f.p;
-  if (!word_char_fwd_p (cc, tab))
-    return;
-
-  syntax_code last = SCword;
-  const Char *p = f.p;
-  Chunk *cp = f.cp;
-  while (1)
-    {
-      if (p == cp->c_text)
-        {
-          cp = cp->c_prev;
-          if (!cp)
-            break;
-          p = cp->c_text + cp->c_used - 1;
-        }
-      else
-        p--;
-      if (p == f.p0)
-        break;
-      if (!word_char_bwd_p (*p, tab, last))
-        {
-          f.cp = cp;
-          f.p = p + 1;
-          f.pe = cp->c_text + cp->c_used;
-          return;
-        }
-    }
-}
-#else
 
 static inline int
 word_char_p (Char cc)
@@ -918,7 +824,6 @@ word_wrap (const Buffer *bp, fold_info &f)
         }
     }
 }
-#endif
 
 static inline int
 in_chars (Char c, const Char *p, const Char *const pe)

@@ -1,0 +1,116 @@
+# v0.2.2.300 のようなタグを push すると、ビルドとテストを行い、zip と SHA-256 を付けた
+# Release の下書きを作る。zip には、このワークフローでビルドしたことの証明
+# (artifact attestation) を付ける。下書きは、内容を確かめてから手で公開する。
+#
+# Actions の画面から手で実行すると (workflow_dispatch)、zip を作るところまでを試せる。
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build, test and archive (x64)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    # リポジトリのコードを動かすので、書き込みの権限は与えない
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      # テキストファイルは LF のまま取り出す (.gitattributes では指定していない)
+      - run: git config --global core.autocrlf false
+      # ほかの人が作った Action は、中身が変わらないようにコミットで指定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # バージョンの表示に git describe を使う
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check version
+        id: version
+        shell: pwsh
+        run: |
+          $h = Get-Content src/version.h -Raw
+          $v = ('MAJOR_VERSION', 'MINOR_VERSION', 'MAJOR_REVISION', 'MINOR_REVISION' | ForEach-Object {
+            if ($h -notmatch "PROGRAM_$_\s+(\d+)") { throw "PROGRAM_$_ not found in src/version.h" }
+            $Matches[1]
+          }) -join '.'
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cne "v$v") {
+              throw "Tag $env:GITHUB_REF_NAME does not match src/version.h ($v)"
+            }
+            $note = Get-Content "docs/release-note-$v.md" -Raw -ErrorAction Stop
+            if ($note -match 'リリース日: *未定') { throw "Set the release date in docs/release-note-$v.md" }
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Build (Release)
+        run: call build.bat Release Build minimal x64 "/p:GenerateDebugInformation=false"
+      - name: Byte compile
+        run: call bytecompile.bat
+        timeout-minutes: 10
+      # テストが作るファイルが入らないように、テストの前に zip にする
+      - name: Archive
+        run: call archive.bat ${{ steps.version.outputs.version }}
+      # ダイアログが出ると xyzzy が終了しないので、時間を区切る
+      - name: Test
+        run: call run-tests.bat -batch
+        timeout-minutes: 15
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xyzzy-zip
+          path: _dist/xyzzy-${{ steps.version.outputs.version }}.zip
+          if-no-files-found: error
+
+  release:
+    name: Attest and create a draft release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xyzzy-zip
+      - name: SHA-256
+        run: sha256sum "xyzzy-$VERSION.zip" | tee "xyzzy-$VERSION.zip.sha256"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: xyzzy-${{ env.VERSION }}.zip
+      - name: Create a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notes.md <<EOF
+          変更点は[リリースノート]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/release-note-$VERSION.md)を参照してください。
+
+          Windows 10 以降の 64bit 版です。zip を展開して xyzzy.exe を実行してください。
+
+          SHA-256: \`$(cut -d' ' -f1 "xyzzy-$VERSION.zip.sha256")\`
+
+          exe には Windows のコード署名がないので、初めて実行するときに警告が出ることがあります。
+          この zip が GitHub Actions で作られたことは、[GitHub CLI](https://cli.github.com/) で確かめられます。
+
+              gh attestation verify xyzzy-$VERSION.zip --repo $GITHUB_REPOSITORY
+          EOF
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
+            --title "xyzzy $VERSION" --notes-file notes.md \
+            "xyzzy-$VERSION.zip" "xyzzy-$VERSION.zip.sha256"

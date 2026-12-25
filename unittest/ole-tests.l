@@ -1,8 +1,11 @@
+;;; -*- Encoding: utf-8 -*-
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (require "ole"))
 
+;; ScriptControl (msscript.ocx) ã«ã¯ 32bit ç‰ˆã—ã‹ãªã„
+#-win64
 (deftest ole-method-null-and-empty ()
-  "ole-method‚ÅNull’l‚ÆEmpty’l‚ð“n‚·"
+  "ole-methodã§Nullå€¤ã¨Emptyå€¤ã‚’æ¸¡ã™"
   (unwind-protect
       (let ((sc (ole-create-object "ScriptControl")))
         (ole-putprop sc 'Language "JScript")
@@ -121,3 +124,19 @@
                   (format nil "~S" (ole-create-object "MSXML2.XMLHTTP"))))
   => non-nil
   => non-nil)
+
+(deftest ole-enumerator-skip-count ()
+  (let ((dic (ole-create-object "Scripting.Dictionary")))
+    (dolist (x '("a" "b" "c" "d" "e"))
+      (ole-method dic 'Add x t))
+    (let ((e (ole-enumerator-create dic)))
+      (values (ole-enumerator-skip e)
+	      (ole-enumerator-next e)
+	      (ole-enumerator-skip e 2)
+	      (ole-enumerator-next e)
+	      (ole-enumerator-skip e))))
+  => t
+  => "b"
+  => t
+  => "e"
+  => nil)

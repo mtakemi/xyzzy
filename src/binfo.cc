@@ -22,6 +22,10 @@ buffer_info::modified (char *b, int pound) const
         c2 = '#';
       *b++ = c1;
       *b++ = c2;
+      // リモートのファイル (set-buffer-display-file-name を設定したバッファ) なら、
+      // Emacs のモードラインと同じく @ を付ける
+      if (b_bufp->display_file_name_p ())
+        *b++ = '@';
     }
   else
     *b++ = b_bufp->b_modified ? '*' : ' ';
@@ -43,6 +47,10 @@ buffer_info::read_only (char *b, int pound) const
 char *
 buffer_info::buffer_name (char *b, char *be) const
 {
+  // set-buffer-display-file-name で渡した文字列 (リモートのファイルならホスト名など) を前に付ける
+  lisp ident = b_bufp->display_identification ();
+  if (stringp (ident))
+    b = w2s (b, be, ident);
   b = b_bufp->buffer_name (b, be);
   if (b == be - 1)
     *b++ = ' ';
@@ -53,8 +61,7 @@ char *
 buffer_info::file_name (char *b, char *be, int pound) const
 {
   lisp name;
-  if (stringp (name = b_bufp->lfile_name)
-      || stringp (name = b_bufp->lalternate_file_name))
+  if (stringp (name = b_bufp->display_file_name ()))
     {
       if (!pound)
         b = stpncpy (b, "File: ", be - b);
@@ -149,7 +156,7 @@ buffer_info::ime_mode (char *b, char *be) const
     return b;
   *b_ime = 1;
   return stpncpy (b, (app.ime_open_mode == kbd_queue::IME_MODE_ON
-                      ? "��" : "--"),
+                      ? "あ" : "--"),
                   be - b);
 }
 
@@ -199,7 +206,7 @@ buffer_info::admin_user (char *b, char *be) const
   if (Fadmin_user_p () == Qt)
     {
       int f = 0;
-      b = stpncpy (b, "�Ǘ���: ", be - b);
+      b = stpncpy (b, "管理者: ", be - b);
     }
   return b;
 }

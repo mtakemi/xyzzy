@@ -138,20 +138,6 @@ user_tool_bar::update_ui ()
               flags = MF_ENABLED | MF_UNCHECKED;
           }
 
-#if 0
-        TBBUTTON tb;
-        if (get_button (i, tb))
-          {
-            BYTE ostate = tb.fsState;
-            tb.fsState = 0;
-            if (!(flags & MF_GRAYED))
-              tb.fsState |= TBSTATE_ENABLED;
-            if (flags & MF_CHECKED)
-              tb.fsState |= TBSTATE_CHECKED | TBSTATE_PRESSED;
-            if (tb.fsState != ostate)
-              set_button (i, tb);
-          }
-#else
         int ostate = get_state (u_item[i].ti_id);
         int state = ostate;
         if (flags & MF_GRAYED)
@@ -164,7 +150,6 @@ user_tool_bar::update_ui ()
           state &= ~(TBSTATE_CHECKED | TBSTATE_PRESSED);
         if (state != ostate)
           set_state (u_item[i].ti_id, state);
-#endif
       }
 }
 
@@ -243,7 +228,7 @@ void
 user_tool_bar::create (lisp bitmap, lisp items)
 {
   check_string (bitmap);
-  char bm_path[MAX_PATH + 1];
+  char bm_path[PATH_MAX + 1];
   pathname2cstr (bitmap, bm_path);
 
   u_nitems = 0;

@@ -124,7 +124,7 @@ public:
   int Win6p () const
     {return os_ver.dwMajorVersion >= 6;}
   int Win6_1p () const
-    {return os_ver.dwMajorVersion >= 6 && os_ver.dwMinorVersion >= 1;}
+    {return version () >= WIN7_VERSION;}
   int Win95p () const
     {return wintype == WINTYPE_WINDOWS_95;}
   int Win98p () const

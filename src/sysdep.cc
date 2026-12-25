@@ -5,10 +5,39 @@
 
 Sysdep sysdep;
 
+// GetVersionEx は非推奨で、マニフェストで対応 OS を宣言していないアプリには
+// Windows 8.1 以降でも 6.2 (Windows 8) を返す。RtlGetVersion は常に実際の
+// バージョンを返すので、こちらを使う。
+static void
+get_os_version (OSVERSIONINFO &ver)
+{
+  typedef LONG (WINAPI *RTLGETVERSION)(OSVERSIONINFOW *);
+  RTLGETVERSION RtlGetVersion =
+    reinterpret_cast <RTLGETVERSION> (GetProcAddress (GetModuleHandle ("ntdll.dll"),
+                                                      "RtlGetVersion"));
+  OSVERSIONINFOW w;
+  memset (&w, 0, sizeof w);
+  w.dwOSVersionInfoSize = sizeof w;
+  if (RtlGetVersion && RtlGetVersion (&w) == 0)
+    {
+      ver.dwMajorVersion = w.dwMajorVersion;
+      ver.dwMinorVersion = w.dwMinorVersion;
+      ver.dwBuildNumber = w.dwBuildNumber;
+      ver.dwPlatformId = w.dwPlatformId;
+      if (!WideCharToMultiByte (CP_ACP, 0, w.szCSDVersion, -1,
+                                ver.szCSDVersion, sizeof ver.szCSDVersion, 0, 0))
+        *ver.szCSDVersion = 0;
+      return;
+    }
+#pragma warning (suppress: 4996)
+  GetVersionEx (&ver);
+}
+
 Sysdep::Sysdep ()
 {
+  memset (&os_ver, 0, sizeof os_ver);
   os_ver.dwOSVersionInfoSize = sizeof os_ver;
-  GetVersionEx (&os_ver);
+  get_os_version (os_ver);
 
   init_wintype ();
   init_machine_type ();
@@ -120,7 +149,7 @@ Sysdep::init_wintype ()
       else if (Win6p ())
         {
           wintype = WINTYPE_WINDOWS_NT6;
-          // �ݒ�t�@�C���̃p�X (user-config-path) ���ς�邽�� wxp �̂܂܂Ƃ���
+          // 設定ファイルのパス (user-config-path) が変わるため wxp のままとする
           windows_short_name = "wxp";
           if (version () >= WIN7_VERSION)
               windows_name = "7";

@@ -5,13 +5,19 @@
 #include "sockinet.h"
 #include "sockimpl.h"
 
+// inet_ntoa の代わり。返す文字列は次の呼び出しまで有効。
 const char *
 sockinet::ntoa (in_addr in)
 {
-  const char *a = WS_CALL (inet_ntoa)(in);
-  if (!a)
+  static char buf[INET_ADDRSTRLEN];
+  sockaddr_in sin;
+  memset (&sin, 0, sizeof sin);
+  sin.sin_family = AF_INET;
+  sin.sin_addr = in;
+  if (WS_CALL (getnameinfo)((sockaddr *)&sin, sizeof sin, buf, sizeof buf,
+                            0, 0, NI_NUMERICHOST))
     throw sock_error ("inet_ntoa");
-  return a;
+  return buf;
 }
 
 sockinet::saddr::saddr ()
@@ -74,15 +80,24 @@ sockinet::saddr::set_addr (u_long addr)
 void
 sockinet::saddr::set_addr (const char *hostname)
 {
-  sin_addr.s_addr = WS_CALL (inet_addr)(hostname);
-  if (sin_addr.s_addr == INADDR_NONE)
+  // 数値のアドレス (inet_addr の代わり)
+  addrinfo hints;
+  memset (&hints, 0, sizeof hints);
+  hints.ai_family = AF_INET;
+  hints.ai_flags = AI_NUMERICHOST;
+  addrinfo *res = 0;
+  if (!WS_CALL (getaddrinfo)(hostname, 0, &hints, &res))
     {
-      hostent *e = netdb::host (hostname);
-      if (!e)
-        throw sock_error ("gethostbyname");
-      sin_family = e->h_addrtype;
-      memcpy (&sin_addr, e->h_addr, e->h_length);
+      sin_addr = ((sockaddr_in *)res->ai_addr)->sin_addr;
+      WS_CALL (freeaddrinfo)(res);
+      return;
     }
+
+  // ホスト名 (gethostbyname の代わり)
+  int e = netdb::host (hostname, &sin_addr);
+  if (e)
+    throw sock_error ("gethostbyname", e);
+  sin_family = af_inet;
 }
 
 void
@@ -99,10 +114,9 @@ sockinet::saddr::set_port (const char *service, const char *proto)
     sin_port = WS_CALL (htons)(n);
   else
     {
-      servent *sv = netdb::serv (service, proto);
-      if (!sv)
-        throw sock_error ("getservbyname");
-      sin_port = sv->s_port;
+      int e = netdb::serv (service, proto, &sin_port);
+      if (e)
+        throw sock_error ("getservbyname", e);
     }
 }
 
@@ -150,6 +164,6 @@ sockinet::saddr::hostname () const
   if (sin_addr.s_addr == WS_CALL (htonl)(INADDR_NONE)
       || sin_addr.s_addr == WS_CALL (htonl)(INADDR_ANY))
     return 0;
-  hostent *hp = netdb::host (&sin_addr, sizeof sin_addr, sin_family);
-  return hp ? hp->h_name : 0;
+  static char buf[NI_MAXHOST];
+  return netdb::name (sin_addr, buf, sizeof buf) ? 0 : buf;
 }

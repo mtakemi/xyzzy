@@ -2,8 +2,6 @@
 #ifndef _cdecl_h_
 # define _cdecl_h_
 
-# pragma warning (disable: 4201)
-
 # include <stdio.h>
 # include <stdint.h>
 # include <limits.h>
@@ -15,12 +13,6 @@
 # include <string.h>
 # include <mbstring.h>
 # include <malloc.h>
-
-# pragma warning (default: 4201)
-
-# pragma warning (disable: 4510)
-# pragma warning (disable: 4514)
-# pragma warning (disable: 4610)
 
 # define alloca _alloca
 # define memicmp _memicmp
@@ -43,7 +35,7 @@ typedef u_char u_int8_t;
 typedef u_short u_int16_t;
 typedef u_long u_int32_t;
 
-typedef u_long pointer_t;
+typedef uintptr_t pointer_t;
 
 typedef u_int16_t Char;
 # define CHAR_LIMIT 0x10000

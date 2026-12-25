@@ -427,7 +427,7 @@ create_file_stream (lisp filename, lisp direction, lisp if_exists,
       xfile_stream_alt_pathname (stream) = 0;
     }
 
-  int fd = _open_osfhandle (long (h), access == GENERIC_READ ? _O_RDONLY : 0);
+  int fd = _open_osfhandle (intptr_t (h), access == GENERIC_READ ? _O_RDONLY : 0);
   if (fd == -1)
     {
       CloseHandle (h);
@@ -1572,8 +1572,14 @@ listen_stream (lisp stream)
         case st_file_input:
           {
 #ifdef _MSC_VER
-            if (xfile_stream_input (stream)->_cnt > 0)
-              return 1;
+            {
+              // UCRT FILE is opaque: query the buffered byte count via the CRT.
+              int *count;
+              if (!_get_stream_buffer_pointers (xfile_stream_input (stream),
+                                                0, 0, &count)
+                  && *count > 0)
+                return 1;
+            }
 #else
 # error "Not Supported"
 #endif
@@ -2136,16 +2142,11 @@ void
 create_std_streams ()
 {
   xsymbol_value (Vterminal_io) = create_std_stream (st_file_io, stdin, stdout);
-#if 0
-  xsymbol_value (Vstandard_input) = create_std_stream (st_file_input, stdin, 0);
-  xsymbol_value (Vstandard_output) = create_std_stream (st_file_output, 0, stdout);
-#else
   xsymbol_value (Qkeyboard) = make_keyboard_stream ();
   xsymbol_value (Vstandard_input) = xsymbol_value (Qkeyboard);
   xsymbol_value (Vstatus_window) = make_status_stream ();
   xsymbol_value (Vstandard_output) = xsymbol_value (Vstatus_window);
   xsymbol_value (Vdebug_output) = make_debug_output_stream ();
-#endif
   xsymbol_value (Verror_output) = create_std_stream (st_file_output, 0, stderr);
   xsymbol_value (Vquery_io) = xsymbol_value (Vterminal_io);
   xsymbol_value (Vdebug_io) = xsymbol_value (Vterminal_io);

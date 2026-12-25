@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -23,6 +23,10 @@
   (define-key *shell-mode-map* #\C-j 'shell-alternate-send-input)
   (define-key *shell-mode-map* '(#\C-c #\C-c) 'shell-send-interrupt))
 
+(defun shell-remote-p ()
+  "リモートや WSL のシェル (lisp/remote.l の拡張が作ったもの) のバッファなら t を返す。"
+  (and (remote-call-handlers :shell-buffer-p (selected-buffer)) t))
+
 (defun shell-mode ()
   (setq mode-name "Shell")
   (setq buffer-mode 'shell-mode)
@@ -31,7 +35,9 @@
   (setq auto-save nil)
   (setq kept-undo-information nil)
   (set-buffer-fold-width 80)
-  (cond ((string-matchp *eshell* "command.com$")
+  (cond ((shell-remote-p)
+	 (setq *shell-ret* "\n" *shell-echo* nil))
+	((string-matchp *eshell* "command.com$")
 	 (setq *shell-ret* "\r" *shell-echo* t))
 	((string-matchp *eshell* "cmd.exe$")
 	 (setq *shell-ret* "\n" *shell-echo* t))
@@ -39,15 +45,38 @@
 	 (setq *shell-ret* "\n" *shell-echo* nil)))
   (run-hooks '*shell-mode-hook*))
 
-(defun shell ()
-  (interactive)
-  (set-buffer (get-buffer-create "*Shell*"))
-  (let ((proc (buffer-process (selected-buffer))))
-    (and proc (eq (process-status proc) ':run)
-	 (return-from shell t)))
+(defun shell-wsl-directory ()
+  "カレントバッファのディレクトリが WSL のディレクトリ (//wsl.localhost/DISTRO/PATH など)
+なら、それを返す。ローカルのシェルのバッファでは、そのままそのシェルを使うので nil。"
+  (let ((dir (default-directory)))
+    (and (not (eq buffer-mode 'shell-mode))
+	 (wsl-file-name-p dir)
+	 dir)))
+
+(defun shell (&optional local)
+  "シェルのバッファを開く。リモートのファイル (/ssh:HOST:PATH など) のバッファでは、
+そのホストのシェルを開く。WSL のファイル (//wsl.localhost/DISTRO/PATH など) のバッファでは、
+そのディストリビューションのシェルを開く。LOCAL (前置引数) が non-nil なら、必ずローカルの
+シェルを開く。"
+  (interactive "p")
+  (let* ((remote (remote-buffer-directory))
+	 (dir (and (not local) (or remote (shell-wsl-directory)))))
+    (when dir
+      (if (wsl-file-name-p dir)
+	  ;; 扱う拡張がなければ、ローカルのシェルを開く
+	  (when (remote-call-handlers :wsl-shell dir)
+	    (return-from shell t))
+	(return-from shell (remote-file-operation :shell dir))))
+    (set-buffer (get-buffer-create "*Shell*"))
+    (let ((proc (buffer-process (selected-buffer))))
+      (and proc (eq (process-status proc) ':run)
+	   (return-from shell t)))
+    ;; 作業用コピーのフォルダでは始めない
+    (when remote
+      (set-default-directory (user-homedir-pathname))))
   (goto-char (point-max))
   (shell-mode)
-  (make-process *eshell* :output (selected-buffer)))
+  (make-process (resolve-command *eshell*) :output (selected-buffer)))
 
 ;;;
 ;;; This code is loosely based on version 0.1 by Yutaka Oiwa <oiwa@is.s.u-tokyo.ac.jp>.
@@ -55,6 +84,8 @@
 
 (defun shell-send-input ()
   (interactive)
+  (when (and (shell-remote-p) (remote-call-handlers :shell-answer-prompt))
+    (return-from shell-send-input t))
   (let ((process (buffer-process (selected-buffer)))
 	start end prompt)
     (when (and process
@@ -83,7 +114,9 @@
 	       (unless *shell-echo*
 		 (insert cmd "\n"))))
 	(set-marker (process-marker process))
-	(process-send-string process (concatenate 'string cmd *shell-ret*))))))
+	(process-send-string process (concatenate 'string cmd *shell-ret*))
+	(when (shell-remote-p)
+	  (remote-call-handlers :shell-note-input))))))
 
 (defun shell-alternate-send-input ()
   (interactive)
@@ -91,4 +124,8 @@
     (declare (special *shell-ret*))
     (shell-send-input)))
 
-(setf (symbol-function 'shell-send-interrupt) #'kill-subprocess)
+(defun shell-send-interrupt ()
+  (interactive)
+  (if (shell-remote-p)
+      (remote-call-handlers :shell-interrupt)
+    (kill-subprocess)))

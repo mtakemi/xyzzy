@@ -49,7 +49,7 @@
 	    (setq temp (make-temp-file-name))
 	    (setq stdout (make-temp-file-name))
 	    (write-region beg end temp nil *encoding-euc-jp*)
-	    (unless (zerop (call-process (concat *ispell-command* " -ll " *ispell-option*)
+	    (unless (zerop (call-process (concat (resolve-command *ispell-command*) " -ll " *ispell-option*)
 					 :input temp
 					 :output stdout
 					 :error nil
@@ -72,7 +72,7 @@
 	    (insert "*" word)
 	    (setq file (make-temp-file-name))
 	    (write-file file t))
-	  (unless (zerop (call-process (concat *ispell-command* " -a " *ispell-option*)
+	  (unless (zerop (call-process (concat (resolve-command *ispell-command*) " -a " *ispell-option*)
 				       :input file
 				       :output nil
 				       :show :hide

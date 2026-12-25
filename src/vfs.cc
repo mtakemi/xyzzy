@@ -12,7 +12,7 @@ public:
   const char *remote;
 
 private:
-  static BOOL CALLBACK netpass_dlgproc (HWND, UINT, WPARAM, LPARAM);
+  static INT_PTR CALLBACK netpass_dlgproc (HWND, UINT, WPARAM, LPARAM);
   BOOL dlgproc (UINT, WPARAM, LPARAM);
   void do_command (int, int);
   void init_dialog ();
@@ -70,19 +70,19 @@ NetPassDlg::dlgproc (UINT msg, WPARAM wparam, LPARAM lparam)
     }
 }
 
-BOOL CALLBACK
+INT_PTR CALLBACK
 NetPassDlg::netpass_dlgproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
   NetPassDlg *p;
   if (msg == WM_INITDIALOG)
     {
       p = (NetPassDlg *)lparam;
-      SetWindowLong (hwnd, DWL_USER, lparam);
+      SetWindowLongPtr (hwnd, DWLP_USER, lparam);
       p->hwnd = hwnd;
     }
   else
     {
-      p = (NetPassDlg *)GetWindowLong (hwnd, DWL_USER);
+      p = (NetPassDlg *)GetWindowLongPtr (hwnd, DWLP_USER);
       if (!p)
         return 0;
     }
@@ -249,6 +249,19 @@ WINFS::CreateFile (LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
           SetLastError (e);
           if (a != -1 && a & FILE_ATTRIBUTE_DIRECTORY)
             return r;
+          // 隠しファイルやシステムファイルは、同じ属性を指定しないと CREATE_ALWAYS で
+          // 上書きできない。属性はそのまま残る
+          const DWORD hs = FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+          if (a != -1 && dwCreationDisposition == CREATE_ALWAYS
+              && (a & hs) != (dwFlagsAndAttributes & hs))
+            {
+              r = ::CreateFile (lpFileName, dwDesiredAccess, dwShareMode,
+                                lpSecurityAttributes, dwCreationDisposition,
+                                dwFlagsAndAttributes | (a & hs), hTemplateFile);
+              if (r != INVALID_HANDLE_VALUE)
+                return r;
+              SetLastError (e);
+            }
         }
     }
   if (askpass (lpFileName))
@@ -301,8 +314,8 @@ GetDiskFreeSpaceFAT32 (LPCSTR lpRootPathName, LPDWORD lpSectorsPerCluster,
   DIOC_REGISTERS regs = {0};
   regs.reg_EAX = 0x7303;
   regs.reg_ECX = sizeof dfs;
-  regs.reg_EDX = DWORD (lpRootPathName);
-  regs.reg_EDI = DWORD (&dfs);
+  regs.reg_EDX = DWORD (pointer_t (lpRootPathName));
+  regs.reg_EDI = DWORD (pointer_t (&dfs));
 
   DWORD nbytes;
   if (!DeviceIoControl (hvwin32, VWIN32_DIOC_DOS_DRIVEINFO,
@@ -410,10 +423,124 @@ WINFS::GetVolumeInformation (LPCSTR lpRootPathName, LPSTR lpVolumeNameBuffer,
                                      lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize));
 }
 
+/// <summary>
+/// Loads a DLL given by name only from the directory of xyzzy.exe, the
+/// system directory, the Windows directory and the directories in PATH,
+/// in this order.
+/// </summary>
+/// <remarks>
+/// This is the order that LoadLibrary searches in xyzzy (the current
+/// directory is excluded by SetDllDirectory ("") in init_app).  Some DLLs
+/// (e.g. 7-zip32.dll / 7-zip64.dll based on 7-Zip 16 or later) call
+/// SetDefaultDllDirectories (LOAD_LIBRARY_SEARCH_SYSTEM32) whenever they
+/// run a command, and after that LoadLibrary searches only the system
+/// directory for the whole process.  This keeps DLLs in the other
+/// directories loadable.
+/// </remarks>
+/// <param name="name">The file name of the DLL, without a directory.</param>
+/// <returns>The module handle, or NULL if the DLL is not found.</returns>
+static HMODULE
+load_library_from_legacy_path (LPCSTR name)
+{
+  if (!*name || find_slash (name) || strchr (name, ':'))
+    return 0;
+
+  char file[PATH_MAX + 1];
+  size_t l = strlen (name);
+  if (l + 5 > sizeof file)
+    return 0;
+  strcpy (file, name);
+  if (file[l - 1] == '.')
+    file[l - 1] = 0;
+  else if (!strchr (file, '.'))
+    strcat (file, ".dll");
+
+  DWORD pathl = GetEnvironmentVariable ("PATH", 0, 0);
+  char *path_env = static_cast <char *> (alloca (pathl + 1));
+  if (!pathl || GetEnvironmentVariable ("PATH", path_env, pathl) >= pathl)
+    *path_env = 0;
+
+  char exe_dir[PATH_MAX + 1], sys_dir[PATH_MAX + 1], win_dir[PATH_MAX + 1];
+  DWORD n = GetModuleFileName (0, exe_dir, sizeof exe_dir);
+  if (!n || n >= sizeof exe_dir)
+    *exe_dir = 0;
+  else
+    {
+      char *sl = jrindex (exe_dir, '\\');
+      if (sl)
+        *sl = 0;
+    }
+  n = GetSystemDirectory (sys_dir, sizeof sys_dir);
+  if (!n || n >= sizeof sys_dir)
+    *sys_dir = 0;
+  n = GetWindowsDirectory (win_dir, sizeof win_dir);
+  if (!n || n >= sizeof win_dir)
+    *win_dir = 0;
+
+  const char *fixed[] = {exe_dir, sys_dir, win_dir};
+  const char *p = path_env;
+  for (int i = 0;; i++)
+    {
+      char dir[PATH_MAX + 1];
+      if (i < static_cast <int> (_countof (fixed)))
+        {
+          if (strlen (fixed[i]) >= sizeof dir)
+            continue;
+          strcpy (dir, fixed[i]);
+        }
+      else
+        {
+          if (!*p)
+            break;
+          const char *e = strchr (p, ';');
+          if (!e)
+            e = p + strlen (p);
+          const char *b = p;
+          p = *e ? e + 1 : e;
+          if (*b == '"' && e - b >= 2 && e[-1] == '"')
+            {
+              b++;
+              e--;
+            }
+          if (e - b >= static_cast <ptrdiff_t> (sizeof dir))
+            continue;
+          memcpy (dir, b, e - b);
+          dir[e - b] = 0;
+        }
+      if (!*dir)
+        continue;
+
+      char full[PATH_MAX * 2 + 2];
+      if (strlen (dir) + 1 + strlen (file) >= sizeof full)
+        continue;
+      strcpy (full, dir);
+      const char *last = jrindex (full, '\\');
+      if (!last || last[1])
+        strcat (full, "\\");
+      strcat (full, file);
+      DWORD a = GetFileAttributes (full);
+      if (a == INVALID_FILE_ATTRIBUTES || a & FILE_ATTRIBUTE_DIRECTORY)
+        continue;
+      HMODULE h = LoadLibraryEx (full, 0, LOAD_WITH_ALTERED_SEARCH_PATH);
+      if (h)
+        return h;
+    }
+  return 0;
+}
+
 HMODULE WINAPI
 WINFS::LoadLibrary (LPCSTR lpLibFileName)
 {
-  WINFS_CALL1 (HMODULE, NULL, lpLibFileName, LoadLibrary (lpLibFileName));
+  HMODULE h = ::LoadLibrary (lpLibFileName);
+  if (!h && askpass (lpLibFileName))
+    h = ::LoadLibrary (lpLibFileName);
+  if (!h && GetLastError () == ERROR_MOD_NOT_FOUND)
+    {
+      h = load_library_from_legacy_path (lpLibFileName);
+      if (!h)
+        SetLastError (ERROR_MOD_NOT_FOUND);
+    }
+  return h;
 }
 
 static BOOL

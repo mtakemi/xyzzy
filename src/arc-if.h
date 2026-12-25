@@ -5,6 +5,22 @@
 
 #define COMMARC_EMULATE_FNS
 
+// DLL name of an archiver library for this process.  A 64-bit process
+// cannot load a 32-bit DLL, so the x64 build loads the 64-bit port where
+// one exists.  The ports export the same functions (same prefix, same
+// INDIVIDUALINFO layout) as the 32-bit DLLs.
+//   7-zip32.dll -> 7-zip64.dll  (ayakawa / 7-zip32_ungarbled)
+//   TAR32.DLL   -> TAR64.DLL    (tar32 2.48 or later)
+//   UNRAR32.DLL -> UNRAR64J.DLL (rururutan/unrar32; needs RarLab's unrar64.dll)
+//   UNLHA32.DLL -> UnLha64x.dll (akiya/UnLha64x; a subset of UNLHA32, no SFX)
+// The other archivers have no known 64-bit port; the x64 build keeps the
+// 32-bit name, fails to load it and reports the archiver as unavailable.
+#ifdef _WIN64
+# define ARCHIVER_DLL_NAME(NAME32, NAME64) NAME64
+#else
+# define ARCHIVER_DLL_NAME(NAME32, NAME64) NAME32
+#endif
+
 #define METHOD_INDEX(NAME) AI_ ## NAME ## _INDEX
 #define METHOD_TYPE(NAME) AI_ ## NAME ## _PROC
 
@@ -132,7 +148,7 @@ public:
 class TarInterface: public ArchiverInterface
 {
 public:
-  TarInterface () : ArchiverInterface ("TAR32.DLL", "Tar") {}
+  TarInterface () : ArchiverInterface (ARCHIVER_DLL_NAME ("TAR32.DLL", "TAR64.DLL"), "Tar") {}
   int get_archive_type (const char *path) const
     {DEFNAMEDMETHOD ("TarGetArchiveType", -1, int (WINAPI *)(LPCSTR), (path));}
 };
@@ -146,7 +162,7 @@ public:
 class UnlhaInterface: public ArchiverInterface
 {
 public:
-  UnlhaInterface () : ArchiverInterface ("UNLHA32.DLL", "Unlha") {}
+  UnlhaInterface () : ArchiverInterface (ARCHIVER_DLL_NAME ("UNLHA32.DLL", "UnLha64x.dll"), "Unlha") {}
 };
 
 class UnzipInterface: public ArchiverInterface
@@ -175,7 +191,7 @@ public:
 class UnrarInterface: public ArchiverInterface
 {
 public:
-  UnrarInterface () : ArchiverInterface ("UNRAR32.DLL", "Unrar") {}
+  UnrarInterface () : ArchiverInterface (ARCHIVER_DLL_NAME ("UNRAR32.DLL", "UNRAR64J.DLL"), "Unrar") {}
 };
 
 class BgaInterface: public ArchiverInterface
@@ -208,7 +224,7 @@ public:
 class SevenZipInterface: public ArchiverInterface
 {
 public:
-  SevenZipInterface () : ArchiverInterface ("7-zip32.dll", "SevenZip") {}
+  SevenZipInterface () : ArchiverInterface (ARCHIVER_DLL_NAME ("7-zip32.dll", "7-zip64.dll"), "SevenZip") {}
 };
 
 #endif

@@ -1,3 +1,6 @@
+;;; -*- Mode: Lisp; Encoding: utf-8 -*-
+;;; xyzzy のソースを xyzzy で編集するときの設定 (.editorconfig と合わせる)
+;;; タブはそのまま使い、表示の幅は 2 にする
 (defvar *xyzzy-src-path-regex* "xyzzy[^/]*/src")
 (defvar *xyzzy-lisp-path-regex* "xyzzy[^/]*/lisp")
 
@@ -5,6 +8,7 @@
   (when (and (get-buffer-file-name)
              (string-matchp *xyzzy-src-path-regex*
                             (get-buffer-file-name)))
+    (set-tab-columns 2 (selected-buffer))
     (c++-set-gnu-style-indent)))
 (add-hook '*c++-mode-hook* 'set-xyzzy-src-indent t)
 
@@ -29,7 +33,7 @@
   (when (and (get-buffer-file-name)
              (string-matchp *xyzzy-lisp-path-regex*
                             (get-buffer-file-name)))
-    (set-tab-columns 8 (selected-buffer))
+    (set-tab-columns 2 (selected-buffer))
     (setq indent-tabs-mode t)))
 (add-hook '*lisp-mode-hook* 'set-xyzzy-lisp-indent t)
 

@@ -1,12 +1,15 @@
-// stdafx.h : �W���̃V�X�e�� �C���N���[�h �t�@�C���̃C���N���[�h �t�@�C���A�܂���
-// �Q�Ɖ񐔂������A�����܂�ύX����Ȃ��A�v���W�F�N�g��p�̃C���N���[�h �t�@�C��
-// ���L�q���܂��B
+// stdafx.h : 標準のシステム インクルード ファイルのインクルード ファイル、または
+// 参照回数が多く、かつあまり変更されない、プロジェクト専用のインクルード ファイル
+// を記述します。
 //
 
 #pragma once
 
 #include "targetver.h"
 
+// winsock2.h は windows.h より先にインクルードする (windows.h が winsock.h を読むため)
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 
 #include <commctrl.h>
@@ -47,5 +50,4 @@
 #include <windows.h>
 #include <winioctl.h>
 #include <winreg.h>
-#include <winsock.h>
 #include <wtypes.h>

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ed.h"
 #include "dockbar.h"
+#include "memchk.h"
 #include "mman.h"
 
 const char dock_bar::b_dock_bar_prop[] = "dock_bar::prop";
@@ -36,7 +37,7 @@ dock_bar::subclass ()
 {
   if (!SetProp (b_hwnd, b_dock_bar_prop, HANDLE (this)))
     return 0;
-  b_wndproc = (WNDPROC)SetWindowLong (b_hwnd, GWL_WNDPROC, LONG (WNDPROC (wndproc)));
+  b_wndproc = (WNDPROC)SetWindowLongPtr (b_hwnd, GWLP_WNDPROC, LONG_PTR (WNDPROC (wndproc)));
   if (b_wndproc)
     return 1;
   RemoveProp (b_hwnd, b_dock_bar_prop);
@@ -48,7 +49,7 @@ dock_bar::unsubclass ()
 {
   if (b_wndproc)
     {
-      SetWindowLong (b_hwnd, GWL_WNDPROC, LONG (b_wndproc));
+      SetWindowLongPtr (b_hwnd, GWLP_WNDPROC, LONG_PTR (b_wndproc));
       RemoveProp (b_hwnd, b_dock_bar_prop);
       b_wndproc = 0;
     }
@@ -151,12 +152,7 @@ dock_bar::erase_non_client () const
   HDC hdc = GetWindowDC (b_hwnd);
   draw_borders (hdc, wr);
   ExcludeClipRect (hdc, cr.left, cr.top, cr.right, cr.bottom);
-#if 0
-  IntersectClipRect (hdc, wr.left, wr.top, wr.right, wr.bottom);
-  sendmsg (WM_ERASEBKGND, WPARAM (hdc), 0);
-#else
   fill_rect (hdc, wr, sysdep.btn_face);
-#endif
   adjust_gripper (hdc, wr, cr);
   draw_gripper (hdc, wr);
   ReleaseDC (b_hwnd, hdc);
@@ -335,7 +331,7 @@ tool_bar::create (HWND hwnd_parent, DWORD style, UINT id)
 {
   if (!dock_bar::create (0, TOOLBARCLASSNAME, 0,
                          style, 0, 0, 0, 0, hwnd_parent,
-                         (HMENU)id, app.hinst, 0))
+                         (HMENU)(UINT_PTR)id, app.hinst, 0))
     return 0;
   sendmsg (TB_BUTTONSTRUCTSIZE, sizeof (TBBUTTON), 0);
   return 1;
@@ -410,7 +406,7 @@ tool_bar::set_bitmap ()
 
   TBADDBITMAP tbab;
   tbab.hInst = 0;
-  tbab.nID = (UINT)(HBITMAP)*t_bm;
+  tbab.nID = (UINT_PTR)(HBITMAP)*t_bm;
   add_bitmap (tbab, bm.bmWidth / 16);
 }
 
@@ -491,7 +487,7 @@ tab_bar::create (HWND hwnd_parent)
   return 1;
 }
 
-DWORD
+LPARAM
 tab_bar::nth (int i) const
 {
   TC_ITEM ti;
@@ -506,10 +502,10 @@ tab_bar::modify_spin ()
   if (!hwnd_spin)
     return;
 
-  HWND *buf = (HWND *)GetWindowLong (b_hwnd, 0);
+  HWND *buf = (HWND *)GetWindowLongPtr (b_hwnd, 0);
 
   int offset;
-  if (IsBadWritePtr (buf, sizeof *buf * 10)
+  if (!writable_memory_p (buf, sizeof *buf * 10)
       || (buf[offset = 9] != hwnd_spin
           && buf[offset = 6] != hwnd_spin)
       || buf[6] == buf[9])
@@ -1118,12 +1114,12 @@ tab_bar::spin_wndproc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
   switch (msg)
     {
     case UDM_SETRANGE:
-      // �͈͂��t�]����B
+      // 範囲を逆転する。
       lparam = MAKELONG (HIWORD (lparam), LOWORD (lparam));
       break;
 
     case WM_NCDESTROY:
-      SetWindowLong (hwnd, GWL_WNDPROC, LONG (oproc));
+      SetWindowLongPtr (hwnd, GWLP_WNDPROC, LONG_PTR (oproc));
       RemoveProp (hwnd, b_tab_bar_spin_prop);
       break;
     }
@@ -1136,9 +1132,9 @@ tab_bar::parent_notify (UINT msg, UINT id, HWND hwnd)
   if (msg == WM_CREATE && id == IDC_TAB_SPIN
       && !(GetWindowLong (hwnd, GWL_STYLE) & UDS_HORZ))
     {
-      WNDPROC o = (WNDPROC)GetWindowLong (hwnd, GWL_WNDPROC);
+      WNDPROC o = (WNDPROC)GetWindowLongPtr (hwnd, GWLP_WNDPROC);
       if (o && SetProp (hwnd, b_tab_bar_spin_prop, HANDLE (o)))
-        SetWindowLong (hwnd, GWL_WNDPROC, LONG (spin_wndproc));
+        SetWindowLongPtr (hwnd, GWLP_WNDPROC, LONG_PTR (spin_wndproc));
     }
 }
 
@@ -1151,7 +1147,7 @@ tab_bar::notify_spin (NMHDR *nm, LRESULT &r) const
     {
       DWORD range = SendMessage (nm->hwndFrom, UDM_GETRANGE, 0, 0);
 
-      // �͈͂��t�]���Ă���
+      // 範囲が逆転している
       int mn = LOWORD (range), mx = HIWORD (range);
       if (mn < mx)
         {
@@ -1232,7 +1228,7 @@ tab_bar::set_cursor (WPARAM wparam, LPARAM lparam)
   return 0;
 }
 
-/* �Ȃ񂾂����? */
+/* なんだこりゃ? */
 int
 tab_bar::lbtn_down (int x, int y)
 {

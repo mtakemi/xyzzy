@@ -190,12 +190,61 @@ paint_text (HDC hdc, char *s, int l, int fmt, const RECT &r,
     }
 }
 
+// LVN_GETWIDETEXT で得た文字列を左寄せで描く。戻り値は paint_text と同じ。
+static int
+paint_wide_text (HDC hdc, WCHAR *s, int l, const RECT &r,
+                 int offset, int dots, int no_extend)
+{
+  int w = r.right - r.left - 2 * offset;
+  SIZE ext;
+  GetTextExtentPoint32W (hdc, s, l, &ext);
+  int trim = 0;
+  if (l && ext.cx > w)
+    {
+      int n;
+      if (!GetTextExtentExPointW (hdc, s, l, max (w - dots, 0), &n, 0, &ext))
+        n = 0;
+      n = max (n, 1);
+      if (n < l)
+        {
+          // サロゲートペアの途中では切らない
+          if (IS_LOW_SURROGATE (s[n]) && IS_HIGH_SURROGATE (s[n - 1]))
+            n = n > 1 ? n - 1 : n + 1;
+          wcscpy (s + n, L"...");
+          l = n + 3;
+          trim = 1;
+        }
+      GetTextExtentPoint32W (hdc, s, l, &ext);
+    }
+
+  RECT rr = r;
+  int x = r.left + offset;
+  if (no_extend)
+    rr.right = x + ext.cx + offset;
+  ExtTextOutW (hdc, x, (r.top + r.bottom - ext.cy) / 2,
+               ETO_OPAQUE | ETO_CLIPPED, &rr, s, l, 0);
+  return no_extend || trim ? rr.right : x + ext.cx;
+}
+
 static int
 paint_item_text (HWND hwnd, HDC hdc, int item, int subitem, int fmt,
                  const RECT &r, int offset, int dots, int no_extend,
                  LPARAM lparam, const listview_item_data *data)
 {
   char s[1024 + 10];
+  if (!subitem)
+    {
+      LV_WIDETEXT lw;
+      lw.hdr.hwndFrom = hwnd;
+      lw.hdr.idFrom = GetDlgCtrlID (hwnd);
+      lw.hdr.code = LVN_GETWIDETEXT;
+      lw.lw_param = lparam;
+      lw.lw_len = 0;
+      SendMessage (GetParent (hwnd), WM_NOTIFY, lw.hdr.idFrom, LPARAM (&lw));
+      if (lw.lw_len)
+        return paint_wide_text (hdc, lw.lw_text, lw.lw_len, r, offset, dots, no_extend);
+    }
+
   LV_ITEM lvi;
   lvi.iSubItem = subitem;
   lvi.pszText = s;
@@ -839,7 +888,7 @@ process_keydown (HWND hwnd, int vkey, listview_item_data *data)
   send_keydown (hwnd, vkey);
 }
 
-#define upcase(c) CharUpper (LPSTR (c & 0xff))
+#define upcase(c) CharUpper (LPSTR (UINT_PTR ((c) & 0xff)))
 #define eql(c1, c2) (upcase (c1) == upcase (c2))
 
 static int
@@ -1032,6 +1081,8 @@ ListViewExProc (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         listview_item_data *data = get_listview_item_data (hwnd);
         if (data && data->hil_sub)
           ImageList_Destroy (data->hil_sub);
+        if (!data)
+          break;
         if (data->f_in_notify)
           data->f_deleted = 1;
         else

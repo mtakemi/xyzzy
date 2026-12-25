@@ -8,22 +8,6 @@ static int BORDER_SIZE = 3;
 #define GRIPPER_WIDTH 4
 #define MIN_PANE_SIZE 2
 
-#if 0
-#include <stdio.h>
-static void
-log (const char *fmt, ...)
-{
-  FILE *fp = fopen ("foo.log", "a");
-  if (fp)
-    {
-      va_list ap;
-      va_start (ap,fmt);
-      vfprintf (fp, fmt, ap);
-      va_end (ap);
-      fclose (fp);
-    }
-}
-#endif
 
 pane::pane (splitter *spl, HWND hwnd, int cx, int cy, int flags)
      : p_prev (0),
@@ -535,5 +519,5 @@ Fsi_plugin_arg ()
       (FARPROC)xpiSetPanePos,
       0,
     };
-  return make_fixnum (long (procs));
+  return make_pointer_integer (procs);
 }

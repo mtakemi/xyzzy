@@ -19,11 +19,12 @@
 DWORD Dde::dde_inst;
 #ifndef DDE_CLIENT_ONLY
 HSZ Dde::hsz_server;
+bool Dde::server_registered;
 #endif
 
 static HDDEDATA CALLBACK
 dde_callback (UINT type, UINT fmt, HCONV hconv, HSZ sz1, HSZ sz2,
-              HDDEDATA dde_data, DWORD data1, DWORD data2)
+              HDDEDATA dde_data, ULONG_PTR data1, ULONG_PTR data2)
 {
   switch (type)
     {
@@ -93,9 +94,10 @@ Dde::initialize ()
 #endif
   if (e != DMLERR_NO_ERROR)
     throw Exception (e);
-#ifndef DDE_CLIENT_ONLY
-  register_server ();
-#endif
+  // サーバー (サービス Xyzzy、トピック Lisp で Lisp 式を評価する) は、
+  // start-dde-server で登録するまで動かさない。APPCMD_FILTERINITS なので、
+  // 名前を登録していないあいだは XTYP_CONNECT / XTYP_WILDCONNECT が届かない。
+  // クライアントの機能 (dde-initiate など) は登録と関係なく使える。
 }
 
 void
@@ -104,8 +106,16 @@ Dde::cleanup ()
   if (dde_inst)
     {
 #ifndef DDE_CLIENT_ONLY
-      DdeNameService (dde_inst, 0, 0, DNS_UNREGISTER);
-      delete_strings ();
+      if (server_registered)
+        {
+          DdeNameService (dde_inst, 0, 0, DNS_UNREGISTER);
+          server_registered = false;
+        }
+      if (hsz_server)
+        {
+          delete_strings ();
+          hsz_server = 0;
+        }
 #endif
       DdeUninitialize (dde_inst);
       dde_inst = 0;
@@ -158,7 +168,7 @@ Dde::verify_context (CONVCONTEXT *cc)
 HDDEDATA
 Dde::doprocess (DdeCallbackInfo &dci)
 {
-  HDDEDATA result = HDDEDATA (dci.type == XTYP_REQUEST ? 0 : DDE_FNOTPROCESSED);
+  HDDEDATA result = HDDEDATA (UINT_PTR (dci.type == XTYP_REQUEST ? 0 : DDE_FNOTPROCESSED));
   if (dci.fmt && dci.fmt != CF_TEXT)
     return result;
 
@@ -267,11 +277,35 @@ Dde::delete_strings ()
     }
 }
 
-void
-Dde::register_server ()
+/// <summary>
+/// DDE サーバーの名前 (Xyzzy) を登録して、ほかのプロセスからの接続を受け付ける。
+/// すでに登録していれば何もしない。登録したら true を返す。
+/// </summary>
+bool
+Dde::start_server ()
 {
-  create_strings ();
-  DdeNameService (dde_inst, hsz_server, 0, DNS_REGISTER);
+  initialize ();
+  if (server_registered)
+    return true;
+  if (!hsz_server)
+    create_strings ();
+  if (!DdeNameService (dde_inst, hsz_server, 0, DNS_REGISTER))
+    return false;
+  server_registered = true;
+  return true;
+}
+
+/// <summary>
+/// DDE サーバーの名前の登録を取り消して、新しい接続を受け付けないようにする。
+/// </summary>
+void
+Dde::stop_server ()
+{
+  if (dde_inst && server_registered)
+    {
+      DdeNameService (dde_inst, hsz_server, 0, DNS_UNREGISTER);
+      server_registered = false;
+    }
 }
 
 #endif /* not DDE_CLIENT_ONLY */

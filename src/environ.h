@@ -1,6 +1,12 @@
 #ifndef _environ_h_
 # define _environ_h_
 
+// UCRT の <stdlib.h> は environ を _environ のマクロとして定義しているため、
+// クラス名と衝突しないように取り消す。環境変数の配列は _environ を使うこと。
+# ifdef environ
+#  undef environ
+# endif
+
 class environ
 {
 public:

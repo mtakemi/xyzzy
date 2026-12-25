@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -38,7 +38,7 @@
 				       (marker-point x))
 				      ((bufferp x)
 				       (unless (deleted-buffer-p x)
-					 (cons (get-buffer-file-name x)
+					 (cons (buffer-persistent-file-name x)
 					       (buffer-name x))))
 				      (t x)))
 			    x))
@@ -52,7 +52,7 @@
 		  (let ((f (cadr x)))
 		    (when f
 		      (setf (cadr x)
-			    (or (and (car f) (get-file-buffer (car f)))
+			    (or (and (car f) (find-persistent-file-buffer (car f)))
 				(find-buffer (cdr f)))))))
 	      (caddr conf))
 	(cadddr conf)))
@@ -63,7 +63,7 @@
       (mapc #'(lambda (buffer)
 		(when (file-visited-p buffer)
 		  (set-buffer buffer)
-		  (push (list (get-buffer-file-name buffer)
+		  (push (list (buffer-persistent-file-name buffer)
 			      (point)
 			      (cons buffer-mode
 				    (mapcan #'(lambda (mode)
@@ -80,33 +80,94 @@
 				      *buffer-info-variable-list*))
 			info)))
 	    (buffer-list :buffer-bar-order t))
-      (nreverse info))))
+      ;; 開かなかったリモートのファイルも、記録に残す
+      (setq *session-unopened-remote-info*
+	    (remove-if #'(lambda (i) (find-persistent-file-buffer (car i)))
+		       *session-unopened-remote-info*))
+      (nconc (nreverse info) (reverse *session-unopened-remote-info*)))))
+
+;;; リモートのファイル (lisp/remote.l) は /ssh:... の名前で記録する。読み込むときは、
+;;; 接続してよいかを 1 回だけ確認して開く (session-confirm-remote)。
+
+;; 読み込んだセッションにあって、「あとで」と答えたか、開けなかったリモートのファイルの
+;; 情報。次にセッションを保存するときに、記録から消えないように書き戻す
+(defvar *session-unopened-remote-info* nil)
+
+(defun session-confirm-remote (names)
+  "リモートのファイル NAMES を、接続して開いてよいかを確認する。
+:yes なら開き、:no なら開かずに記録からも外す。:later なら、開かないが記録に残し、次に
+セッションを読み込むときにまた確認する (ダイアログを閉じたときも)。"
+  (let* ((max 10)
+	 (answer (message-box
+		  (format nil "リモートのファイルが ~D 個あります。接続して開きますか?~%~{~%  ~A~}~@[~%  ...~]~%~%「いいえ」を選ぶと、記録から外します (次に保存したときから)。~%「あとで」を選ぶと、記録に残し、次もまた確認します。"
+			  (length names)
+			  (subseq names 0 (min max (length names)))
+			  (> (length names) max))
+		  nil '(:yes-no-cancel :question :button1)
+		  :button3 "あとで(&L)")))
+    (if (member answer '(:yes :no))
+	answer
+      :later)))
+
+(defun restore-buffer-info-1 (i)
+  "list-buffer-info の 1 つ分の情報 I のファイルを開いて、状態を戻す。"
+  (let ((file (pop i))
+	(point (pop i))
+	(mode (pop i))
+	(minor nil))
+    (when (listp mode)
+      (setq minor (cdr mode))
+      (setq mode (car mode)))
+    (let ((*find-file-auto-mode-function* mode))
+      (find-file file))
+    (goto-char point)
+    (mapc #'(lambda (f) (and (fboundp f) (funcall f))) minor)
+    (mapc #'(lambda (x)
+	      (when (and (car x) (symbolp (car x)))
+		(make-local-variable (car x))
+		(set (car x) (cdr x))))
+	  (pop i))))
 
 (defun restore-buffer-info (info)
-  (let ((obuffer (selected-buffer)))
-    (mapc #'(lambda (i)
-	      (let ((file (pop i)))
-		(when (file-exist-p file)
-		  (handler-case
-		      (let ((point (pop i))
-			    (mode (pop i))
-			    (minor nil))
-			(when (listp mode)
-			  (setq minor (cdr mode))
-			  (setq mode (car mode)))
-			(let ((*find-file-auto-mode-function* mode))
-			  (find-file file))
-			(goto-char point)
-			(mapc #'(lambda (f) (and (fboundp f) (funcall f))) minor)
-			(mapc #'(lambda (x)
-				  (when (and (car x) (symbolp (car x)))
-				    (make-local-variable (car x))
-				    (set (car x) (cdr x))))
-			      (pop i)))
-		    (file-error (c)
-		      (si:*print-condition c))))))
-	  info)
-    (set-buffer obuffer)))
+  (let* ((obuffer (selected-buffer))
+	 (remote (remove-if-not #'remote-file-name-p (mapcar #'car info)))
+	 (answer (and remote (session-confirm-remote remote)))
+	 (connect (eq answer :yes))
+	 (failed-hosts nil)
+	 (failed nil))
+    (dolist (i info)
+      (let ((file (car i)))
+	(cond ((remote-file-unknown-name-p file)
+	       ;; 拡張を読み込んでいないだけかもしれないので、記録に残す
+	       (push i *session-unopened-remote-info*))
+	      ((not (remote-file-name-p file))
+	       (when (file-exist-p file)
+		 (handler-case
+		     (restore-buffer-info-1 i)
+		   (file-error (c)
+		     (si:*print-condition c)))))
+	      ((or (not connect)
+		   ;; つながらなかったホストには、もう一度つなごうとしない
+		   (member (remote-file-host file) failed-hosts :test #'equal))
+	       (when connect
+		 (push file failed))
+	       (unless (eq answer :no)
+		 (push i *session-unopened-remote-info*)))
+	      (t
+	       (handler-case
+		   (if (remote-file-operation :file-exist-p file)
+		       (restore-buffer-info-1 i)
+		     (push file failed))
+		 ((or error quit) ()
+		   (push file failed)
+		   (push i *session-unopened-remote-info*)
+		   (unless (remote-file-operation :connected-p file)
+		     (push (remote-file-host file) failed-hosts))))))))
+    (set-buffer obuffer)
+    (when failed
+      (message-box (format nil "次のリモートのファイルは開けませんでした。~%~{~%  ~A~}"
+			   (reverse failed))
+		   nil '(:exclamation)))))
 
 (defun save-session-info (s)
   (save-current-pseudo-frame)
@@ -145,7 +206,7 @@
   (setq filename (namestring filename))
   (unless (or nowarn
 	      (not (file-exist-p filename))
-	      (yes-or-no-p "~A~%�͂��łɑ��݂��܂��B�㏑�����܂���?"
+	      (yes-or-no-p "~A~%はすでに存在します。上書きしますか?"
 			   filename))
     (quit))
   (write-session-file filename)
@@ -178,6 +239,7 @@
   (delete-all-pseudo-frames create-new)
   (delete-other-windows)
   (setq *current-session-file-name* nil)
+  (setq *session-unopened-remote-info* nil)
   (clear-message))
 
 (defun close-session-dialog (&optional noask)
@@ -193,7 +255,7 @@
 		     :direction :input
 		     :if-does-not-exist :error)
     (unless (equal (read-line s nil) ";;; xyzzy session file.")
-      (error "�Z�b�V�����t�@�C���ł͂���܂���")))
+      (error "セッションファイルではありません")))
   (unwind-protect
       (progn
 	(or not-close
@@ -205,12 +267,12 @@
   t)
 
 (defvar *session-dialog-filter*
-  '(("�Z�b�V�����t�@�C��(*.ssn)" . "*.ssn")
-    ("���ׂẴt�@�C��(*.*)" . "*.*")))
+  '(("セッションファイル(*.ssn)" . "*.ssn")
+    ("すべてのファイル(*.*)" . "*.*")))
 
 (defun open-session-dialog ()
   (interactive)
-  (let ((file (file-name-dialog :title "�Z�b�V�������J��"
+  (let ((file (file-name-dialog :title "セッションを開く"
 				:initial-directory (session-directory)
 				:filter *session-dialog-filter*
 				:extension "ssn")))
@@ -222,7 +284,7 @@
 (defun save-session-dialog ()
   (interactive)
   (let ((file (file-name-dialog :save t
-				:title "�Z�b�V�����̕ۑ�"
+				:title "セッションの保存"
 				:initial-directory (session-directory)
 				:filter *session-dialog-filter*
 				:extension "ssn"

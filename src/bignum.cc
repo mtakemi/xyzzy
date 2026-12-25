@@ -129,10 +129,6 @@ br_new (int len)
   int size = (len + (BR_PADSIZE - 1)) & ~(BR_PADSIZE - 1);
   if (!size)
     size = BR_PADSIZE;
-#if 0
-  if (size >= BR_MAX)
-    FEbignum_overflow ();
-#endif
   bignum_rep *r = (bignum_rep *)new char[sizeof (bignum_rep)
                                          + (size - 1) * sizeof (u_short)];
   bignum_allocated_bytes += min (BIGNUM_ALLOCATE_MAX, len);
@@ -358,7 +354,7 @@ bignum_rep::to_long () const
     return plusp () ? LONG_MAX : LONG_MIN;
   t = up (t) + br_data[SHORT_PER_LONG - 2];
   if (SHORT_PER_LONG > 2)
-    for (int i = SHORT_PER_LONG - 3; i >= 0; i--)
+    for (int i = int (SHORT_PER_LONG) - 3; i >= 0; i--)
       t = up (t) + br_data[i];
   return plusp () ? t : -long (t);
 }
@@ -931,7 +927,7 @@ round (bignum_rep *&q, bignum_rep *&r,
 inline long
 bignum_rep::log2 () const
 {
-  return static_cast <long> (br_len ? (br_len - 1) * BR_SHIFT + ::log2 (br_data[br_len - 1]) : 0);
+  return static_cast <long> (br_len ? (br_len - 1) * BR_SHIFT + bit_length (br_data[br_len - 1]) : 0);
 }
 
 long
@@ -949,7 +945,7 @@ bignum_rep::howlong () const
       if (i < 0)
         x--;
     }
-  return static_cast <long> ((br_len - 1) * BR_SHIFT + ::log2 (x));
+  return static_cast <long> ((br_len - 1) * BR_SHIFT + bit_length (x));
 }
 
 static bignum_rep *
@@ -1336,7 +1332,7 @@ logcount (const bignum_rep *x)
 int
 bignum_rep::fmtwidth (u_long base) const
 {
-  return (br_len + 1) * BR_SHIFT / (::log2 (base) - 1) + 16;
+  return (br_len + 1) * BR_SHIFT / (bit_length (base) - 1) + 16;
 }
 
 char *
@@ -1390,7 +1386,7 @@ ato_bignum_rep (bignum_rep *&br, const Char *p, int pl, int radix)
 {
   static bignum_rep_long brl (0);
   const Char *pe = p + pl;
-  int width = static_cast <int> (pl * log2 (radix) / BR_SHIFT + 1);
+  int width = static_cast <int> (pl * bit_length (radix) / BR_SHIFT + 1);
   bignum_rep *rep;
   if (width <= SHORT_PER_LONG)
     {

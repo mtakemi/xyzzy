@@ -18,9 +18,9 @@ ole_object::QueryInterface (IUnknown *self, REFIID siid, REFIID reqiid, void **v
       self->AddRef ();
       return S_OK;
     }
-  /* ƒ}ƒjƒ…ƒAƒ‹ŠÔˆá‚Á‚Ä‚ñ‚¶‚á‚ñB’N‚¾A
+  /* ãƒžãƒ‹ãƒ¥ã‚¢ãƒ«é–“é•ã£ã¦ã‚“ã˜ã‚ƒã‚“ã€‚èª°ã ã€
      S_OK if the interface is supported, S_FALSE if not.
-     ‚È‚ñ‚Ä‘‚¢‚½‚Ì‚Í? */
+     ãªã‚“ã¦æ›¸ã„ãŸã®ã¯? */
   return E_NOINTERFACE;
 }
 
@@ -247,13 +247,8 @@ make_idl (HWND hwnd, lisp ldir, void *param,
       lvi.stateMask = LVIS_FOCUSED;
       if (ListView_GetItem (hwnd, &lvi))
         {
-#if 0
-          MultiByteToWideChar (CP_ACP, 0, ((filer_data *)lvi.lParam)->name,
-                               -1, w, sz);
-#else
           const filer_data *f = (const filer_data *)lvi.lParam;
           MultiByteToWideChar (CP_ACP, 0, *f->name ? f->name : "..", -1, w, sz);
-#endif
           ole_error (sf->ParseDisplayName (hwnd, 0, w, &eaten,
                                            &idls[nstored], 0));
           if (lvi.state & LVIS_FOCUSED)
@@ -275,34 +270,14 @@ drag_file_name (HWND hwnd, IShellFolder *sf,
   safe_com <IDataObject> data_obj;
   ole_error (sf->GetUIObjectOf (hwnd, nidls, (const ITEMIDLIST **)idls,
                                 IID_IDataObject, 0, (void **)&data_obj));
-#if 0
-  POINT point, pcl;
-  GetCursorPos (&point);
-  pcl = point;
-  ScreenToClient (hwnd, &pcl);
-  HIMAGELIST hil = ListView_CreateDragImage (hwnd, item, &pcl);
-  if (hil)
-    {
-      ImageList_BeginDrag (hil, 0, 8, 8);
-      ImageList_DragEnter (GetDesktopWindow (), point.x, point.y);
-    }
-#endif
   filer_drop_source drop_src;
   DWORD effect = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
   HRESULT hr = DoDragDrop (data_obj, &drop_src, effect, &effect);
   ole_error (hr);
 
-#if 0
-  if (hil)
-    {
-      ImageList_DragLeave (GetDesktopWindow ());
-      ImageList_EndDrag ();
-      ImageList_Destroy (hil);
-    }
-#endif
   return (hr == DRAGDROP_S_DROP
-          && effect != DROPEFFECT_COPY     // ??? ‚È‚ñ‚ÅNT4‚¾‚ÆDROPEFFECT_MOVE‚ª
-          && effect != DROPEFFECT_LINK);   // •Ô‚Á‚Ä‚±‚È‚¢?
+          && effect != DROPEFFECT_COPY     // ??? ãªã‚“ã§NT4ã ã¨DROPEFFECT_MOVEãŒ
+          && effect != DROPEFFECT_LINK);   // è¿”ã£ã¦ã“ãªã„?
 }
 
 int
@@ -593,6 +568,8 @@ filer_drop_target::check_self (const POINTL &pt)
   safe_STGMEDIUM smedium (medium);
 
   DROPFILES *df = (DROPFILES *)GlobalLock (medium.hGlobal);
+  if (!df)
+    return 0;
 
   char base_path[PATH_MAX];
   *base_path = 0;
@@ -672,6 +649,8 @@ filer_drop_target::process_drop (IDataObject *data_obj, const POINTL &pt,
   safe_STGMEDIUM smedium (medium);
 
   DROPFILES *df = (DROPFILES *)GlobalLock (medium.hGlobal);
+  if (!df)
+    return 0;
 
   char *base_path = 0;
 
@@ -769,7 +748,8 @@ filer_drop_target::query_drop (DWORD key, const POINTL &pt, DWORD *effect)
   int ohilite = fdt_hilited;
   fdt_hilited = -1;
 
-  if (fdt_accept && fdt_view && fdt_data && in_client_p (pt))
+  if (fdt_accept && fdt_view && fdt_data && in_client_p (pt)
+      && !FilerView::remote_directory_p (fdt_view->get_directory ()))
     {
       *effect = (key & MK_CONTROL
                  ? (key & MK_SHIFT ? DROPEFFECT_LINK : DROPEFFECT_COPY)

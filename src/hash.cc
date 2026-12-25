@@ -19,7 +19,7 @@ make_hash_table ()
 static inline u_int
 sxhashval (lisp object)
 {
-  return u_int (object) >> 3;
+  return u_int (pointer_t (object) >> 3);
 }
 
 /*GENERIC_FUNCTION:IMMEDIATE*/
@@ -188,7 +188,7 @@ static u_int
 sxhash (lisp object, hash_test_proc test)
 {
   if (test == Feq)
-    return u_int (object) >> 3;
+    return u_int (pointer_t (object) >> 3);
   if (test == Feql)
     return sxhash_eql (object);
   if (test == Fequal)
@@ -419,11 +419,14 @@ add_hash_entry (lisp key, lisp value, lhash_table *table)
     {
       if (entry[h].key == Qunbound)
         {
+          // 消した場所を使い回すなら、使用中の数は変わらない
           if (pos == -1)
-            pos = h;
+            {
+              pos = h;
+              table->used++;
+            }
           entry[pos].key = key;
           entry[pos].value = value;
-          table->used++;
           table->count++;
           return 1;
         }
@@ -464,11 +467,14 @@ hash_table_rehash (lisp hash_table, int inc)
       add_hash_entry (old_entry->key, old_entry->value,
                       new_hash_table);
 
-  assert (xhash_table_used (new_hash_table) == xhash_table_used (hash_table));
+  // used は消した場所も数えるので、作り直すと count と同じになる
+  assert (xhash_table_used (new_hash_table) == xhash_table_count (hash_table));
+  assert (xhash_table_count (new_hash_table) == xhash_table_count (hash_table));
 
   xfree (xhash_table_entry (hash_table));
   xhash_table_entry (hash_table) = new_entry;
   xhash_table_size (hash_table) = new_size;
+  xhash_table_used (hash_table) = xhash_table_used (new_hash_table);
 
   xhash_table_size (new_hash_table) = 0;
   xhash_table_entry (new_hash_table) = 0;
@@ -489,6 +495,10 @@ Fsi_puthash (lisp key, lisp hash_table, lisp value)
                                  - xhash_table_size (hash_table));
       if (inc < xhash_table_size (hash_table) / 2)
         inc = xhash_table_size (hash_table) / 2;
+      // 半分以上が消した場所なら、大きくせずに同じ大きさで作り直す
+      // (hash_table_good_size は、渡した値より大きい大きさを返す)
+      if (xhash_table_count (hash_table) < xhash_table_used (hash_table) / 2)
+        inc = -1;
       hash_table_rehash (hash_table, inc);
     }
   add_hash_entry (key, value, (lhash_table *)hash_table);

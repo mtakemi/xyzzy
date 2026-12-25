@@ -1,3 +1,4 @@
+;;; -*- Encoding: utf-8 -*-
 ;; Conway's `Life' for GNU Emacs
 ;; Copyright (C) 1988 Free Software Foundation, Inc.
 ;; Contributed by Kyle Jones, talos!kjones@uunet.uu.net
@@ -18,6 +19,12 @@
 ;; can know your rights and responsibilities.  It should be in a
 ;; file named COPYING.  Among other things, the copyright notice
 ;; and this notice must be preserved on all copies.
+
+;; ライセンスの全文は docs/COPYING.GNU-Emacs.txt にある。
+;;
+;; このファイルは GNU Emacs に入っているものから変更されている:
+;;   - xyzzy で動くように変更 (xyzzy 0.2.2.235 以前。xyzzy 0.2.2.235 に収録)
+;;   - 2026-12-21: 1 行目のモード行を追加 (xyzzy Project)
 
 (provide "life")
 
@@ -249,7 +256,7 @@
   (goto-line life-window-start)
 ;  (recenter 0)
 ;  (clear-message-line)
-  (message "C-g�������ΏI���")
+  (message "C-gを押せば終わる")
 ;  (refresh-screen)
   (sit-for sleeptime))
 

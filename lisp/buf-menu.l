@@ -1,4 +1,4 @@
-;;; -*- Mode: Lisp; Package: EDITOR -*-
+;;; -*- Mode: Lisp; Package: EDITOR; Encoding: utf-8 -*-
 ;;;
 ;;; This file is part of xyzzy.
 ;;;
@@ -25,7 +25,7 @@
 	(dolist (buffer (buffer-list))
 	  (when (not (eq buffer tmp))
 	    (let ((bufname (buffer-name buffer))
-		  (filename (get-buffer-file-name buffer)))
+		  (filename (buffer-visible-file-name buffer)))
 	      (unless (or (string= bufname " " :end1 1)
 			  (and (null filename) file-only))
 		(let ((size (buffer-size buffer))
@@ -51,7 +51,7 @@
   (goto-column 1)
   (when (or (looking-at "[-M]")
 	    (eobp))
-    (plain-error "バッファ名がありません"))
+    (plain-error "繝舌ャ繝輔ぃ蜷阪′縺ゅｊ縺ｾ縺帙ｓ"))
   t)
 
 (defun buffer-menu-buffname ()

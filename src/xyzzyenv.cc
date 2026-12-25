@@ -154,12 +154,14 @@ main (void)
   char *myname = skip_white (GetCommandLine ());
   char *opt = split (myname);
   WORD show = 0;
+  int console_input = 0;
   char *event;
   if (!strncmp (opt, "-s", 2))
     {
       if (strlen (opt) > 2)
         show = static_cast <WORD> (parse_long (opt + 2));
       event = split (opt);
+      console_input = opt[lstrlen (opt) - 1] == 'c';
     }
   else
     {
@@ -190,6 +192,22 @@ main (void)
   si.hStdOutput = GetStdHandle (STD_OUTPUT_HANDLE);
   si.hStdError = GetStdHandle (STD_ERROR_HANDLE);
 
+  if (console_input)
+    {
+      // ファイルやパイプではなくコンソールを標準入力にする。端末のモードを
+      // 変えるプログラムのために、書き込みもできるように開く。
+      SECURITY_ATTRIBUTES sa = {sizeof sa, 0, 1};
+      si.hStdInput = CreateFile ("CONIN$", GENERIC_READ | GENERIC_WRITE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE, &sa,
+                                 OPEN_EXISTING, 0, 0);
+      if (si.hStdInput == INVALID_HANDLE_VALUE)
+        {
+          syserror (GetLastError (), buf, sizeof buf);
+          doprint ("%s: CONIN$: %s\n", myname, buf);
+          ExitProcess (2);
+        }
+    }
+
   if (!CreateProcess (0, cmdline, 0, 0, 1, CREATE_NEW_PROCESS_GROUP,
                       0, dir, &si, &pi))
     {
@@ -211,7 +229,7 @@ main (void)
     }
   else
     {
-      HANDLE hevent = HANDLE (parse_long (event));
+      HANDLE hevent = HANDLE (UINT_PTR (parse_long (event)));
 
       HANDLE objects[2];
       objects[0] = hevent;
