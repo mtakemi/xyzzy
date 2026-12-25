@@ -38,6 +38,12 @@
 	 (process-tests--wait #'(lambda () (eq (process-status ,var) :exit))))
        (delete-buffer buffer))))
 
+(defun process-tests--cmd-932 (command)
+  "cmd.exe で COMMAND を実行するコマンドライン。cmd は、起動したときのコンソールの
+コードページで出力するので、英語版の Windows (437) でも日本語が ? にならないように、
+932 にしてから起動する。"
+  (concat "cmd /c chcp 932 >nul & cmd /c \"" command "\""))
+
 (deftest pseudo-console-output-is-separated ()
   "標準出力はプロセスのフィルタに、コンソールへの出力はコンソールのフィルタに渡る"
   (with-process-tests-process (p "cmd /c echo to-stdout& echo to-console>CON")
@@ -55,7 +61,7 @@
 (deftest pseudo-console-send-console-string ()
   "process-send-console-string はコンソールからの入力になる (標準入力ではない)。
 set /p のプロンプトは標準出力に出る"
-  (with-process-tests-process (p "cmd /c set /p x=input: <CON & call echo got:%x%")
+  (with-process-tests-process (p (process-tests--cmd-932 "set /p x=input: <CON & call echo got:%x%"))
     (values (process-tests--wait #'(lambda () (string-match "input:" *process-tests-output*)))
 	    (process-send-console-string p "日本語 abc\r")
 	    (process-tests--wait #'(lambda () (eq (process-status p) :exit)))
@@ -149,7 +155,7 @@ set /p のプロンプトは標準出力に出る"
 (deftest pseudo-console-input ()
   ":pseudo-console :input なら標準入力もコンソールになり、process-send-string で
 送った文字列もコンソールからの入力になる。標準出力はパイプのまま"
-  (with-process-tests-process (p "cmd /c set /p x=input: & call echo got:%x%" :input)
+  (with-process-tests-process (p (process-tests--cmd-932 "set /p x=input: & call echo got:%x%") :input)
     (values (process-tests--wait #'(lambda () (string-match "input:" *process-tests-output*)))
 	    (process-send-string p "日本語 abc\r")
 	    (process-tests--wait #'(lambda () (eq (process-status p) :exit)))
