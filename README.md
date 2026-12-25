@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/mtakemi/xyzzy)](https://github.com/mtakemi/xyzzy/releases/latest)
 [![Windows 10+ x64](https://img.shields.io/badge/Windows-10%2B%20x64-0078D4)](#サポート-os)
 [![License: MIT](https://img.shields.io/github/license/mtakemi/xyzzy)](LICENSE)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/mtakemi/xyzzy)
+[![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-0969DA)](https://deepwiki.com/mtakemi/xyzzy)
 
 xyzzy は[亀井哲弥氏](http://www.jsdlab.co.jp/~kamei/) が開発した、Common Lisp っぽい言語で拡張可能な
 Emacs っぽいテキストエディタのようなものです。
