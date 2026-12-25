@@ -175,6 +175,34 @@
       (buffer-substring (point-min) (point-max))))
   => "/fake:x:/a!")
 
+(deftest remote-complete-wildcard ()
+  "拡張が返した候補を * で絞り込む。/方式:場所: の直後と、: を含む名前も扱う"
+  (with-remote-tests-handler ()
+    (flet ((tab (input names)
+	     (with-temp-buffer
+	       (insert input)
+	       (let ((shown nil))
+		 (with-fake-functions
+		     ((remote-tests--handler (op string &rest args)
+			(if (string-match "[*?]" string)
+			    :no-match
+			  (if names (values string names string) :error)))
+		      (ed::print-completion-list (list prefix &rest args)
+			(setq shown (cons prefix list))))
+		   (list (ed::do-completion-internal (point-min) (point-max) :file-name-list)
+			 (buffer-substring (point-min) (point-max))
+			 shown))))))
+      (values (tab "/fake:x:/d/*.c" (quote ("a.c" "b.c" "b.h")))
+	      (tab "/fake:x:*.c" (quote ("a.c" "b.h")))
+	      (tab "C:/foo//fake:x:/a:*" (quote ("a:1" "b")))
+	      (tab "/fake:x*" (quote ("a")))
+	      (tab "/fake:x:/*" nil))))
+  => (t "/fake:x:/d/*.c" ("/fake:x:/d/" "a.c" "b.c"))
+  => (t "/fake:x:a.c" nil)
+  => (t "C:/foo//fake:x:/a:1" nil)
+  => (:no-match "/fake:x*" nil)
+  => (:error "/fake:x:/*" nil))
+
 (deftest remote-filer-functions ()
   (with-remote-tests-handler ()
     (list (ed::filer-merge-pathnames "b" "/fake:x:/a/")

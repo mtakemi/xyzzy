@@ -52,7 +52,10 @@
       (save-excursion
 	(set-buffer *completion-related-buffer*)
 	(let ((o (buffer-substring (point-min) (point-max))))
-	  (unless (eql (string-not-equal s o) (length o))
+	  (unless (or (eql (string-not-equal s o) (length o))
+		      ;; "*.c" などで絞り込んだ一覧なら、入力とは一致しない
+		      (and (equal o *completion-last-string*)
+			   (completion-wildcard-start o)))
 	    (plain-error)))
 	(delete-region (point-min) (point-max))
 	(insert s))
@@ -158,10 +161,74 @@
     (insert last-char)
     t))
 
+(defun completion-wildcard-start (string)
+  "ファイル名 STRING の最後の要素に * か ? があれば、その要素の開始位置を返す。"
+  (let ((start (if (remote-completion-name-p string)
+		   ;; /方式:場所: までは名前ではない。そのあとの : や \ は名前の一部
+		   (and (remote-file-name-match string "[^:/]+:")
+			(let ((path (match-end 0)))
+			  (max path (1+ (or (position #\/ string :from-end t) -1)))))
+		 (string-match "[^:/\\]*$" string))))
+    (and start
+	 (string-match "[*?]" string start)
+	 start)))
+
+(defun complete-wildcard-file-name (string start type)
+  "STRING の START からのワイルドカードに一致するファイルの一覧を返す。
+2 番目の値は、一覧を取得できなかったときの理由 (:no-match など)。"
+  (let ((dir (subseq string 0 start))
+	(pattern (subseq string start)))
+    ;; . で始まる名前は、. から入力したときだけ候補にする
+    (when (char= (char pattern 0) #\.)
+      (setq dir (concat dir ".")))
+    (flet ((matches ()
+	     (multiple-value-bind (result list)
+		 (if (remote-completion-name-p string)
+		     (remote-file-operation :complete dir type nil)
+		   (*do-completion dir type))
+	       (values (remove-if-not
+			#'(lambda (name)
+			    (and (not (member name '("./" "../") :test #'string=))
+				 (pathname-match-p (string-right-trim "/" name) pattern)))
+			list)
+		       (if (and result (symbolp result) (null list))
+			   result
+			 :no-match)))))
+      (multiple-value-bind (list reason)
+	  (matches)
+	(if (or list
+		(remote-completion-name-p string))
+	    (values list reason)
+	  ;; "*.lc" のように、いつもは候補にしない拡張子を指定したとき
+	  (let ((ignored-extensions nil))
+	    (declare (special ignored-extensions))
+	    (matches)))))))
+
+(defun do-wildcard-completion (from to string start type popup-p)
+  "STRING のワイルドカードに一致するファイルが 1 つなら、それに置き換える。
+2 つ以上なら、入力はそのままにして一覧を表示する。"
+  (multiple-value-bind (list reason)
+      (complete-wildcard-file-name string start type)
+    (let ((prefix (subseq string 0 start)))
+      (cond ((null list)
+	     reason)
+	    ((null (cdr list))
+	     (delete-region from to)
+	     (insert prefix (car list))
+	     t)
+	    (*completion-auto-help*
+	     (print-completion-list list prefix string popup-p from to)
+	     t)
+	    (t
+	     (setq *completion-last-string* string)
+	     :ambigous)))))
+
 (defun do-completion-internal (from to type &optional compl not-uniq-ok word last-char popup-p)
-  (let ((string (buffer-substring from to)))
-    (when (and (member type '(:file-name :exist-file-name
-			      :file-name-list :directory-name))
+  (let ((string (buffer-substring from to))
+	(file-type-p (member type '(:file-name :exist-file-name
+				    :file-name-list :directory-name)))
+	start)
+    (when (and file-type-p
 	       (string-match "\\(^\\|[\\/]\\)\\.\\.[\\/]?$" string)
 	       (not (remote-completion-name-p string))
 	       (or (string-match "[\\/]$" string)
@@ -171,8 +238,7 @@
       (return-from do-completion-internal t))
     (long-operation
       (multiple-value-bind (result list prefix)
-	  (if (and (member type '(:file-name :exist-file-name
-				  :file-name-list :directory-name))
+	  (if (and file-type-p
 		   (remote-completion-name-p string))
 	      ;; /ssh:HOST:PATH などは、拡張が補完する (lisp/remote.l)
 	      (remote-file-operation :complete string type word)
@@ -198,6 +264,11 @@
 		      (or not-uniq-ok
 			  (print-completion-list list prefix string popup-p from to))
 		      result)))
+	      ;; "*.c" という名前がなければ、ワイルドカードとして絞り込む
+	      ((and (eq result :no-match)
+		    file-type-p
+		    (setq start (completion-wildcard-start string)))
+	       (do-wildcard-completion from to string start type popup-p))
 	      (t result))))))
 
 (defun build-executable-list ()
