@@ -263,3 +263,136 @@
 	      (buffer-substring (point-min) (point-max)))
 	  (delete-buffer buffer)))))
   => "bc")
+
+;;; ミニバッファの補完の一覧を閉じる
+
+(defvar *complete-tests-log* nil)
+(defvar *complete-tests-windows* nil)
+
+(defun complete-tests-tab ()
+  "キーボードマクロの実行中でも一覧を表示して、補完する。"
+  (interactive)
+  (let ((ed::*executing-macro* nil))
+    (declare (special ed::*executing-macro*))
+    (ed::minibuffer-complete)
+    (complete-tests-log)))
+
+(defun complete-tests-log ()
+  "ミニバッファの入力、カーソルがその末尾にあるか、一覧を表示しているか、ほかのウィンドウが
+入力を始める前と同じかを記録する。"
+  (interactive)
+  (push (list (buffer-substring (point-min) (point-max))
+	      (and (minibuffer-window-p (selected-window)) (eobp))
+	      (and (ed::completion-list-window) t)
+	      (equal *complete-tests-windows* (complete-tests--windows)))
+	*complete-tests-log*))
+
+(defun complete-tests-choose ()
+  "一覧の最初の候補を選ぶ。"
+  (interactive)
+  (set-window (ed::completion-list-window))
+  (goto-line 3)
+  (ed::completion-list-copy)
+  (complete-tests-log))
+
+(defun complete-tests--windows ()
+  "ミニバッファ以外のウィンドウの、バッファ、ポイント、先頭の行を返す。"
+  (let* ((selected (selected-window))
+	 (first (next-window (minibuffer-window)))
+	 (w first)
+	 (r nil))
+    (unwind-protect
+	(loop
+	  (set-window w)
+	  (push (list (buffer-name (selected-buffer)) (point) (get-window-start-line)) r)
+	  (setq w (next-window w))
+	  (when (or (eq w first) (minibuffer-window-p w))
+	    (return (nreverse r))))
+      (set-window selected))))
+
+(defun complete-tests--session (split &rest keys)
+  "ウィンドウを 1 つか、SPLIT なら 2 つにして、completing-read で KEYS を入力する。
+結果と記録を返す。C-t が TAB、C-r が候補の選択。"
+  (let* ((map ed::minibuffer-local-completion-map)
+	 (old-t (lookup-keymap map #\C-t))
+	 (old-r (lookup-keymap map #\C-r))
+	 (buffers (list (create-new-buffer "complete-tests-1") (create-new-buffer "complete-tests-2")))
+	 (*complete-tests-log* nil)
+	 (*complete-tests-windows* nil)
+	 (result nil))
+    (declare (special *complete-tests-log* *complete-tests-windows*))
+    (save-window-excursion
+      (unwind-protect
+	  (progn
+	    (define-key map #\C-t 'complete-tests-tab)
+	    (define-key map #\C-r 'complete-tests-choose)
+	    (delete-other-windows)
+	    (when split
+	      (split-window))
+	    (dolist (b buffers)
+	      (set-buffer b)
+	      (dotimes (i 200)
+		(insert (format nil "~D~%" i)))
+	      (goto-line 100)
+	      (recenter 0)
+	      (when split
+		(other-window 1)))
+	    (setq *complete-tests-windows* (complete-tests--windows))
+	    (setf (symbol-function 'complete-tests-read)
+		  #'(lambda ()
+		      (interactive)
+		      (setq result (completing-read "Test: " '("abc-1" "abc-2" "xyz-abc" "single")))))
+	    (command-execute (concat (string #\ESC) "xcomplete-tests-read" (string #\RET)
+				     (apply #'concat keys) (string #\RET))))
+	(define-key map #\C-t old-t)
+	(define-key map #\C-r old-r)
+	(dolist (b buffers)
+	  (set-buffer-modified-p nil b)
+	  (delete-buffer b))))
+    (list result (reverse *complete-tests-log*))))
+
+(defvar *complete-tests-clear* (concat (string #\C-a) (string #\C-k)))
+
+(deftest complete-close-list-solo ()
+  "1 つに決まったら、一覧を閉じる"
+  (values (complete-tests--session nil "abc-" (string #\C-t) *complete-tests-clear* "si" (string #\C-t))
+	  (complete-tests--session t "abc-" (string #\C-t) *complete-tests-clear* "si" (string #\C-t))
+	  (complete-tests--session nil "*abc*" (string #\C-t) *complete-tests-clear* "x*c" (string #\C-t))
+	  (complete-tests--session nil "abc-" (string #\C-t) *complete-tests-clear* "single" (string #\C-t)))
+  => ("single" (("abc-" t t nil) ("single" t nil t)))
+  => ("single" (("abc-" t t nil) ("single" t nil t)))
+  => ("xyz-abc" (("*abc*" t t nil) ("xyz-abc" t nil t)))
+  => ("single" (("abc-" t t nil) ("single" t nil t))))
+
+(deftest complete-close-list-no-match ()
+  "一致する候補がなくなったら、一覧を閉じる。もう一度表示できる"
+  (complete-tests--session nil "abc-" (string #\C-t) "9" (string #\C-t) *complete-tests-clear*
+			   "*abc*" (string #\C-t) "?z" (string #\C-t))
+  => ("*abc*?z" (("abc-" t t nil) ("abc-9" t nil t) ("*abc*" t t nil) ("*abc*?z" t nil t))))
+
+(deftest complete-close-list-choose ()
+  "一覧から選んだら、一覧を閉じる"
+  (values (complete-tests--session nil "abc-" (string #\C-t) (string #\C-r))
+	  (complete-tests--session t "*abc*" (string #\C-t) (string #\C-r)))
+  => ("abc-1" (("abc-" t t nil) ("abc-1" t nil t)))
+  => ("abc-1" (("*abc*" t t nil) ("abc-1" t nil t))))
+
+(deftest complete-close-list-keep ()
+  "候補が複数残っているあいだは、一覧を閉じない"
+  (complete-tests--session t "*c*" (string #\C-t) *complete-tests-clear* "ab" (string #\C-t) (string #\C-t))
+  => ("abc-" (("*c*" t t nil) ("abc-" t t nil) ("abc-" t t nil))))
+
+(deftest complete-close-list-not-in-minibuffer ()
+  "ミニバッファ以外での補完では、一覧を閉じない"
+  (let ((ed::*executing-macro* nil))
+    (declare (special ed::*executing-macro*))
+    (with-temp-buffer
+      (delete-other-windows)
+      (insert "abc-")
+      (do-completion (point-min) (point-max) :list '("abc-1" "abc-2" "single"))
+      (delete-region (point-min) (point-max))
+      (insert "si")
+      (let ((shown (and (ed::completion-list-window) t)))
+	(do-completion (point-min) (point-max) :list '("abc-1" "abc-2" "single"))
+	(list shown (buffer-substring (point-min) (point-max)) (and (ed::completion-list-window) t)))))
+  => (t "single" t))

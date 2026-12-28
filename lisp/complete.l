@@ -22,6 +22,8 @@
 (defvar-local *completion-list-column* nil)
 (defvar-local *completion-prefix* nil)
 (defvar-local *completion-last-string* nil)
+;; ミニバッファで一覧を表示する前の、ウィンドウの配置
+(defvar-local *completion-window-configuration* nil)
 
 (defvar *executable-list* nil)
 (defvar *executable-file-suffixes* '("*.exe" "*.bat" "*.com" "*.lnk"))
@@ -33,6 +35,35 @@
 
 (defvar *print-completion-list-hook* nil)
 (defvar *print-completion-sort-function* #'string<)
+
+(defun completion-list-window ()
+  "補完の一覧を表示しているウィンドウを返す。"
+  (let ((buffer (find-buffer " *Completion*")))
+    (and buffer (get-buffer-window buffer))))
+
+(defun completion-save-window-configuration ()
+  "ミニバッファから一覧を表示する前に、ウィンドウの配置を覚える。"
+  (let ((w (selected-window)))
+    (when (and (minibuffer-window-p w)
+	       (not (completion-list-window)))
+      (setq *completion-window-configuration*
+	    ;; ミニバッファのウィンドウを選んだままの配置は、元に戻せない
+	    (unwind-protect
+		(progn
+		  (set-window (next-window w))
+		  (current-window-configuration))
+	      (set-window w))))))
+
+(defun completion-close-list ()
+  "ミニバッファから表示した一覧を閉じて、表示する前のウィンドウの配置に戻す。"
+  (let ((w (selected-window))
+	(conf *completion-window-configuration*))
+    (when (and conf (minibuffer-window-p w))
+      (setq *completion-window-configuration* nil)
+      (when (completion-list-window)
+	(unwind-protect
+	    (set-window-configuration conf)
+	  (set-window w))))))
 
 (defun completion-list-copy ()
   (interactive)
@@ -62,7 +93,8 @@
 	(delete-region (point-min) (point-max))
 	(insert s))
       (set-window w)
-      (goto-char (point-max)))))
+      (goto-char (point-max))
+      (completion-close-list))))
 
 (defun scroll-completion-list (list prefix)
   (let ((w (let ((buffer (find-buffer " *Completion*")))
@@ -122,6 +154,7 @@
 	    (t
 	     (long-operation
 	       (message "Making completion list...")
+	       (completion-save-window-configuration)
 	       (let ((w (selected-window))
 		     (buffer (selected-buffer)))
 		 (unwind-protect
@@ -267,10 +300,12 @@
 	(complete-wildcard-name string start type compl))
     (let ((prefix (subseq string 0 start)))
       (cond ((null list)
+	     (completion-close-list)
 	     reason)
 	    ((null (cdr list))
 	     (delete-region from to)
 	     (insert prefix (car list))
+	     (completion-close-list)
 	     t)
 	    (*completion-auto-help*
 	     (print-completion-list list prefix string popup-p from to)
@@ -312,6 +347,8 @@
 		     (t
 		      (delete-region from to)
 		      (insert result)
+		      (when (and list (null (cdr list)))
+			(completion-close-list))
 		      't)))
 	      ((eq result :not-unique)
 	       (cond ((completion-insert-self string list prefix last-char to)
@@ -326,7 +363,10 @@
 				    (completion-wildcard-start string)
 				  (completion-minibuffer-wildcard-start string type))))
 	       (do-wildcard-completion from to string start type popup-p compl))
-	      (t result))))))
+	      (t
+	       ;; 1 つに決まったか、一致する候補がなくなった
+	       (completion-close-list)
+	       result))))))
 
 (defun build-executable-list ()
   (message "Building executable list...")
