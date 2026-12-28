@@ -7,21 +7,9 @@
 #include "mman.h"
 #include "thread.h"
 #include "xstrlist.h"
+#include "safe_ptr.h"
 #include "vwin32.h"
 #include "version.h"
-
-typedef int (WINAPI *SHFILEOPERATION)(SHFILEOPSTRUCT *);
-
-static SHFILEOPERATION
-get_shfileoperation_proc ()
-{
-  SHFILEOPERATION f = (SHFILEOPERATION)GetProcAddress (GetModuleHandle ("shell32"),
-                                                       "SHFileOperation");
-  if (!f)
-    FEsimple_error (ESHFileOperation_not_supported);
-
-  return f;
-}
 
 static lisp
 file_error_condition (int e)
@@ -138,7 +126,7 @@ set_device_dir (const char *path, int f)
   if (f || xsymbol_value (Vauto_update_per_device_directory) != Qnil)
     {
       char curdir[PATH_MAX];
-      if (GetCurrentDirectory (sizeof curdir, curdir)
+      if (WINFS::GetCurrentDirectory (sizeof curdir, curdir)
           && alpha_char_p (*curdir & 255) && curdir[1] == ':')
         strcpy (devdirs[_char_downcase (*curdir) - 'a'], curdir + 2);
     }
@@ -156,13 +144,13 @@ get_device_dir (Char *b, const Char *p, int l)
 {
   if (l == 2 && alpha_char_p (*p) && p[1] == ':'
       && *devdirs[_char_downcase (*p) - 'a'])
-    return s2w (b, devdirs[_char_downcase (*p) - 'a']);
+    return path_s2w (b, devdirs[_char_downcase (*p) - 'a']);
 
   char buf[PATH_MAX + 1], path[PATH_MAX + 1], *tem;
-  w2s (buf, p, l);
+  path_w2s (buf, p, l);
   if (WINFS::GetFullPathName (buf, sizeof path, path, &tem))
     {
-      Char *be = s2w (b, path);
+      Char *be = path_s2w (b, path);
       return copy_Chars (b, skip_device_or_host (b, be), be);
     }
   return b;
@@ -343,11 +331,25 @@ lisp
 make_path (const char *s, int append_slash)
 {
   Char *b = (Char *)alloca ((strlen (s) + 1) * sizeof (Char));
-  Char *be = s2w (b, s);
+  Char *be = path_s2w (b, s);
   map_backsl_to_sl (b, be - b);
   if (append_slash && be != b && be[-1] != '/')
     *be++ = '/';
   return make_string (b, be - b);
+}
+
+/// <summary>
+/// char のパス (vfs.h) から文字列を作る。パスでない文字列には make_string を使う。
+/// </summary>
+lisp
+make_path_string (const char *s)
+{
+  size_t l = strlen (s);
+  Char *b = static_cast <Char *> (xmalloc ((l + 1) * sizeof (Char)));
+  Char *be = path_s2w (b, s);
+  lisp r = make_string (b, be - b);
+  xfree (b);
+  return r;
 }
 
 void
@@ -620,7 +622,7 @@ pathname2cstr (lisp pathname, char *buf)
   pathbuf_t tem;
   const Char *p, *pe;
   pathname = coerce_to_pathname (pathname, tem, p, pe);
-  return w2s (buf, p, pe - p);
+  return path_w2s (buf, p, pe - p);
 }
 
 static int
@@ -740,7 +742,7 @@ Ftruename (lisp pathname)
           char *p = jindex (sl, '\\');
           if (p)
             *p = 0;
-          WIN32_FIND_DATA fd;
+          winfs_find_data fd;
           if (WINFS::get_file_data (path, fd))
             t = stpcpy (t, fd.cFileName);
           else if (p)
@@ -758,7 +760,7 @@ Ftruename (lisp pathname)
   map_backsl_to_sl (truename);
 
   Char w[PATH_MAX + 1];
-  int l = s2w (w, truename) - w;
+  int l = path_s2w (w, truename) - w;
   if (stringp (pathname) && l == xstring_length (pathname)
       && !bcmp (w, xstring_contents (pathname), l))
     return pathname;
@@ -801,7 +803,7 @@ Ffile_system_supports_long_file_name_p (lisp path)
   t = buf + (t - p);
   *t++ = SEPCHAR;
   char cbuf[PATH_MAX + 1];
-  w2s (cbuf, buf, t - buf);
+  path_w2s (cbuf, buf, t - buf);
 
   DWORD maxl, flags;
   return boole (WINFS::GetVolumeInformation (cbuf, 0, 0, 0, &maxl, &flags, 0, 0) && maxl > 12);
@@ -940,7 +942,7 @@ Ffind_load_path (lisp filename)
     FEsimple_error (Epath_name_too_long, filename);
 
   char file[PATH_MAX + 1];
-  w2s (file, filename);
+  path_w2s (file, xstring_contents (filename), xstring_length (filename));
 
   for (const char *const *e = ext; *e; e++)
     for (lisp p = xsymbol_value (Vload_path); consp (p); p = xcdr (p))
@@ -956,7 +958,7 @@ Ffind_load_path (lisp filename)
             strcpy (stpcpy (path + l, file), *e);
             DWORD a = WINFS::GetFileAttributes (path);
             if (a != DWORD (-1) && !(a & FILE_ATTRIBUTE_DIRECTORY))
-              return make_string (path);
+              return make_path_string (path);
           }
       }
   return Qnil;
@@ -967,7 +969,7 @@ FileTime::file_modtime (lisp filename, int dir_ok)
 {
   char path[PATH_MAX + 1];
   pathname2cstr (filename, path);
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   if (!WINFS::get_file_data (path, fd)
       || (!dir_ok && fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
     clear ();
@@ -997,7 +999,7 @@ Fchdir (lisp dirname)
   pathname2cstr (dir, path);
   if (!WINFS::SetCurrentDirectory (path))
     file_error (GetLastError (), dir);
-  if (!GetCurrentDirectory (sizeof path, path))
+  if (!WINFS::GetCurrentDirectory (sizeof path, path))
     file_error (GetLastError (), dir);
 
   if (strcmp (sysdep.curdir, path) == 0)
@@ -1011,7 +1013,7 @@ Fchdir (lisp dirname)
 lisp
 Fmake_temp_file_name (lisp lprefix, lisp lsuffix, lisp dir, lisp dirp)
 {
-  char temp[PATH_MAX + 1], prefix[32], suffix[32];
+  char temp[PATH_MAX + 1], prefix[64], suffix[64];
 
   if (lprefix == Qnil)
     lprefix = 0;
@@ -1020,7 +1022,7 @@ Fmake_temp_file_name (lisp lprefix, lisp lsuffix, lisp dir, lisp dirp)
       check_string (lprefix);
       if (xstring_length (lprefix) > 10)
         FEsimple_error (Eprefix_too_long, lprefix);
-      w2s (prefix, lprefix);
+      path_w2s (prefix, xstring_contents (lprefix), xstring_length (lprefix));
     }
 
   if (lsuffix == Qnil)
@@ -1030,7 +1032,7 @@ Fmake_temp_file_name (lisp lprefix, lisp lsuffix, lisp dir, lisp dirp)
       check_string (lsuffix);
       if (xstring_length (lsuffix) > 10)
         FEsimple_error (Esuffix_too_long, lsuffix);
-      w2s (suffix, lsuffix);
+      path_w2s (suffix, xstring_contents (lsuffix), xstring_length (lsuffix));
     }
 
   if (dir && dir != Qnil)
@@ -1039,7 +1041,7 @@ Fmake_temp_file_name (lisp lprefix, lisp lsuffix, lisp dir, lisp dirp)
         file_error (Enot_a_directory, dir);
       pathname2cstr (dir, temp);
     }
-  else if (!GetTempPath (sizeof temp, temp))
+  else if (!WINFS::GetTempPath (sizeof temp, temp))
     file_error (Ecannot_make_temp_file_name);
   char *sl = find_last_slash (temp);
   if (!sl)
@@ -1050,7 +1052,7 @@ Fmake_temp_file_name (lisp lprefix, lisp lsuffix, lisp dir, lisp dirp)
                             0, dirp && dirp != Qnil))
     file_error (Ecannot_make_temp_file_name);
   map_backsl_to_sl (temp);
-  return make_string (temp);
+  return make_path_string (temp);
 }
 
 lisp
@@ -1166,7 +1168,6 @@ Fdelete_file (lisp name, lisp keys)
   lisp access_denied = access_denied_option (keys);
   if (find_keyword_bool (Krecycle, keys))
     {
-      SHFILEOPERATION f = get_shfileoperation_proc ();
       map_sl_to_backsl (buf);
       buf[strlen (buf) + 1] = 0;
 
@@ -1178,7 +1179,7 @@ Fdelete_file (lisp name, lisp keys)
 #endif
       fs.fFlags = (FOF_ALLOWUNDO | FOF_FILESONLY | FOF_NOCONFIRMATION
                    | FOF_NOERRORUI | FOF_SILENT);
-      if ((*f)(&fs))
+      if (WINFS::SHFileOperation (&fs))
         FEfile_error (Edelete_failed, name);
     }
   else
@@ -1225,7 +1226,7 @@ rename_short_name (const char *fpath, const char *tname, const char *longname)
   memcpy (realpath, fpath, l);
   strcpy (realpath + l, longname);
 
-  if (!GetTempFileName (temppath, "xyz", 0, tempname))
+  if (!WINFS::GetTempFileName (temppath, "xyz", 0, tempname))
     return;
   if (!WINFS::DeleteFile (tempname)
       || !WINFS::MoveFile (realpath, tempname))
@@ -1264,7 +1265,7 @@ check_short_names (const char *from_path, const char *to_path)
   if (xsymbol_value (Vrename_alternate_file_name) == Qnil)
     return;
 
-  WIN32_FIND_DATA from_fd, to_fd;
+  winfs_find_data from_fd, to_fd;
   if (!WINFS::get_file_data (to_path, to_fd))
     return;
 
@@ -1769,7 +1770,7 @@ Fmodify_file_attributes (lisp lpath, lisp lon, lisp loff)
 }
 
 int
-strict_get_file_data (const char *path, WIN32_FIND_DATA &fd)
+strict_get_file_data (const char *path, winfs_find_data &fd)
 {
   for (const u_char *p = (const u_char *)path; *p;)
     {
@@ -1793,7 +1794,7 @@ Ffile_length (lisp lpath)
 {
   char path[PATH_MAX + 1];
   pathname2cstr (lpath, path);
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   if (!strict_get_file_data (path, fd))
     return Qnil;
   int64_t i = (int64_t (fd.nFileSizeHigh) << 32 |
@@ -1822,7 +1823,7 @@ get_disk_usage (char *path, gdu *du)
   *pe = '*';
   pe[1] = 0;
 
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   HANDLE h = WINFS::FindFirstFile (path, &fd);
   if (h != INVALID_HANDLE_VALUE)
     {
@@ -1978,22 +1979,12 @@ Ffile_property (lisp lpath)
   pathname2cstr (lpath, path);
   map_sl_to_backsl (path);
 
-  HMODULE shell = GetModuleHandle ("shell32.dll");
-  if (!shell)
-    FEsimple_win32_error (GetLastError ());
-
-  int (__stdcall *ex)(SHELLEXECUTEINFO *) =
-    (int (__stdcall *)(SHELLEXECUTEINFO *))GetProcAddress (shell, "ShellExecuteExA");
-  if (!ex)
-    FEsimple_win32_error (GetLastError ());
-
-  SHELLEXECUTEINFO sei;
-  bzero (&sei, sizeof sei);
-  sei.cbSize = sizeof sei;
-  sei.lpFile = path;
-  sei.lpVerb = "properties";
+  wide_path w (path);
+  SHELLEXECUTEINFOW sei = {sizeof sei};
+  sei.lpFile = w;
+  sei.lpVerb = L"properties";
   sei.fMask = SEE_MASK_INVOKEIDLIST;
-  if (!(*ex)(&sei))
+  if (!ShellExecuteExW (&sei))
     FEsimple_win32_error (GetLastError ());
   return Qt;
 }
@@ -2416,7 +2407,7 @@ Fget_short_path_name (lisp lpath)
   char path[PATH_MAX + 1], spath[PATH_MAX + 1];
   pathname2cstr (lpath, path);
   map_sl_to_backsl (path);
-  if (!GetShortPathName (path, spath, PATH_MAX))
+  if (!WINFS::GetShortPathName (path, spath, sizeof spath))
     file_error (GetLastError (), lpath);
   map_backsl_to_sl (spath);
   if (stringp (lpath) && xstring_length (lpath)
@@ -2426,11 +2417,11 @@ Fget_short_path_name (lisp lpath)
       if (sl && sl[1])
         strcat (sl, "/");
     }
-  return make_string (spath);
+  return make_path_string (spath);
 }
 
 lisp
-make_file_info (const WIN32_FIND_DATA &fd)
+make_file_info (const winfs_find_data &fd)
 {
   int64_t sz = (int64_t (fd.nFileSizeHigh) << 32 |
                 int64_t (fd.nFileSizeLow));
@@ -2440,7 +2431,7 @@ make_file_info (const WIN32_FIND_DATA &fd)
                     file_time_to_universal_time (fd.ftLastWriteTime),
                     make_integer (sz),
                     (*fd.cAlternateFileName
-                     ? make_string (fd.cAlternateFileName)
+                     ? make_path_string (fd.cAlternateFileName)
                      : Qnil),
                     0);
 }
@@ -2450,7 +2441,7 @@ Fget_file_info (lisp lpath)
 {
   char path[PATH_MAX + 1];
   pathname2cstr (lpath, path);
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   if (!strict_get_file_data (path, fd))
     file_error (GetLastError (), lpath);
   return make_file_info (fd);
@@ -2581,20 +2572,17 @@ file_operation_files (char *buf, lisp files)
 lisp
 Fsi_file_operation (lisp operation, lisp from_names, lisp to_names, lisp keys)
 {
-  SHFILEOPERATION f = get_shfileoperation_proc ();
-
   UINT func = file_operation_function (operation);
   FILEOP_FLAGS flags = file_operation_flags (keys);
 
   int from_len = count_file_operation_files (from_names);
-  char *fromf = (char *)alloca ((PATH_MAX + 10) * from_len);
+  safe_ptr <char> fromf = new char [(PATH_MAX + 10) * from_len];
   file_operation_files (fromf, from_names);
 
-  char *tof = nullptr;
+  int to_len = operation != Kdelete ? count_file_operation_files (to_names) : 0;
+  safe_ptr <char> tof (to_len ? new char [(PATH_MAX + 10) * to_len] : 0);
   if (operation != Kdelete)
     {
-      int to_len = count_file_operation_files (to_names);
-      tof = (char *)alloca ((PATH_MAX + 10) * to_len);
       file_operation_files (tof, to_names);
       if (to_len > 1)
         flags |= FOF_MULTIDESTFILES;
@@ -2606,7 +2594,7 @@ Fsi_file_operation (lisp operation, lisp from_names, lisp to_names, lisp keys)
   fs.pFrom = fromf;
   fs.pTo = tof;
 
-  int e = (*f)(&fs);
+  int e = WINFS::SHFileOperation (&fs);
   if (e)
     {
       if (fs.fAnyOperationsAborted)
@@ -2618,27 +2606,24 @@ Fsi_file_operation (lisp operation, lisp from_names, lisp to_names, lisp keys)
 }
 
 // Shift_JIS で表せない名前のファイルを扱う関数 (リモートのファイルを扱う拡張が使う)。
-// ほかのファイルの関数は ANSI 版の API を使うので、このような名前を扱えない。
+// 今はほかのファイルの関数でも扱えるが、拡張が使っているので残している。
 
-static WCHAR *
-unicode_path (lisp path, WCHAR *b)
+static void
+unicode_path (lisp path, char (&b)[PATH_MAX + 1])
 {
   check_string (path);
-  if (xstring_length (path) >= MAX_PATH)
+  if (xstring_length (path) >= WPATH_MAX)
     file_error (Epath_name_too_long, path);
-  i2w (path, reinterpret_cast <ucs2_t *> (b));
-  for (; *b; b++)
-    if (*b == '/')
-      *b = '\\';
-  return b;
+  path_w2s (b, xstring_contents (path), xstring_length (path));
 }
 
 // (属性 サイズ 更新時刻) を返す。なければ nil
 lisp
 Fsi_unicode_file_information (lisp path)
 {
-  WCHAR w[MAX_PATH + 1];
-  unicode_path (path, w);
+  char p[PATH_MAX + 1];
+  unicode_path (path, p);
+  wide_path w (p);
   WIN32_FILE_ATTRIBUTE_DATA d;
   if (!GetFileAttributesExW (w, GetFileExInfoStandard, &d))
     {
@@ -2657,11 +2642,12 @@ Fsi_unicode_file_information (lisp path)
 lisp
 Fsi_unicode_create_directory (lisp path)
 {
-  WCHAR w[MAX_PATH + 1];
-  WCHAR *e = unicode_path (path, w);
-  if (e > w && e[-1] == '\\')
-    e[-1] = 0;
-  if (!CreateDirectoryW (w, 0))
+  char p[PATH_MAX + 1];
+  unicode_path (path, p);
+  char *sl = find_last_slash (p);
+  if (sl && !sl[1])
+    *sl = 0;
+  if (!CreateDirectoryW (wide_path (p), 0))
     file_error (GetLastError (), path);
   return Qt;
 }
@@ -2670,9 +2656,10 @@ Fsi_unicode_create_directory (lisp path)
 lisp
 Fsi_unicode_move_file (lisp from, lisp to, lisp overwrite)
 {
-  WCHAR wfrom[MAX_PATH + 1], wto[MAX_PATH + 1];
-  unicode_path (from, wfrom);
-  unicode_path (to, wto);
+  char pfrom[PATH_MAX + 1], pto[PATH_MAX + 1];
+  unicode_path (from, pfrom);
+  unicode_path (to, pto);
+  wide_path wfrom (pfrom), wto (pto);
   DWORD flags = MOVEFILE_COPY_ALLOWED;
   if (overwrite && overwrite != Qnil)
     {

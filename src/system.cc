@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "system.h"
+#include "oleconv.h"
 
 lisp
 Fsi_uuid_create (lisp keys)
@@ -48,35 +49,30 @@ Fsi_get_key_state (lisp lvkey)
 lisp
 Fsi_search_path (lisp lfile, lisp lpath, lisp lext)
 {
-  char *path = 0;
-  char *file = 0;
-  char *ext = 0;
-
   check_string (lfile);
-  file = (char *)alloca (xstring_length (lfile) * 2 + 1);
-  w2s (file, lfile);
-
+  const wchar_t *file = I2W (lfile), *path = 0, *ext = 0;
   if (lpath && lpath != Qnil)
     {
-      path = (char *)alloca (xstring_length (lpath) * 2 + 1);
-      w2s (path, lpath);
+      check_string (lpath);
+      path = I2W (lpath);
     }
   if (lext && lext != Qnil)
     {
-      ext = (char *)alloca (xstring_length (lext) * 2 + 1);
-      w2s (ext, lext);
+      check_string (lext);
+      ext = I2W (lext);
     }
 
-  DWORD len = SearchPath (path, file, ext, 0, 0, 0);
+  DWORD len = SearchPathW (path, file, ext, 0, 0, 0);
   if (!len)
     return Qnil;
 
-  char *file_part = 0;
-  char *buffer = (char *)alloca (len);
-  if (!SearchPath (path, file, ext, len, buffer, &file_part))
+  wchar_t *buffer = static_cast <wchar_t *> (alloca (len * sizeof (wchar_t)));
+  if (!SearchPathW (path, file, ext, len, buffer, 0))
     return Qnil;
 
-  return buffer ? make_path (buffer, 0) : Qnil;
+  char *found = static_cast <char *> (alloca (len * 4 + 1));
+  path_from_utf16 (found, len * 4 + 1, buffer);
+  return make_path (found, 0);
 }
 
 lisp

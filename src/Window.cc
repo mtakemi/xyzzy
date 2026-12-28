@@ -4,7 +4,7 @@
 #include "ipc.h"
 #include "wheel.h"
 
-#define RULER_HEIGHT 13
+#define RULER_HEIGHT (sysdep.scale (13))
 #define FRAME_WIDTH 2
 
 int Window::w_hjump_columns = 8;
@@ -3338,9 +3338,9 @@ Window::paint_ruler (HDC hdc, const RECT &r, int x, int y, int column) const
                   ETO_CLIPPED, &r, buf, l, 0);
     }
   else if (!(column % 5))
-    draw_vline (hdc, y - 2, y + 2, x, sysdep.window_text);
+    draw_vline (hdc, y - sysdep.scale (2), y + sysdep.scale (2), x, sysdep.window_text);
   else
-    draw_vline (hdc, y - 1, y + 1, x, sysdep.window_text);
+    draw_vline (hdc, y - sysdep.scale (1), y + sysdep.scale (1), x, sysdep.window_text);
 }
 
 void

@@ -276,7 +276,7 @@ iset::load (lisp filename)
   char path[PATH_MAX + 1];
   pathname2cstr (filename, path);
   ifile *f = new ifile;
-  FILE *fp = _fsopen (path, "rb", _SH_DENYNO);
+  FILE *fp = WINFS::open_file (path, "rb", _SH_DENYNO);
   if (!fp)
     {
       delete f;

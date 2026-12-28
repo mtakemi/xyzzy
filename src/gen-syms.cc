@@ -935,6 +935,7 @@ static symbols sys[] =
 #undef environ
   SI_DEFUN3 (environ, 0, 0, 0),
   SI_DEFUN3 (getenv, 1, 0, 0),
+  SI_DEFUN3 (split-character-p, 0, 1, 0),
   SI_DEFUN3 (unicode-file-information, 1, 0, 0),
   SI_DEFUN3 (unicode-create-directory, 1, 0, 0),
   SI_DEFUN3 (unicode-move-file, 2, 1, 0),
@@ -2288,6 +2289,7 @@ static symbols ed[] =
   MAKE_SYMBOL2Q (never),
   DEFCMD3 (save-buffer, 0, 2, 0, ""),
   DEFUN3 (delete-auto-save-file, 1, 0, 0),
+  DEFUN3 (auto-save-file-name, 0, 1, 0),
   DEFUN3 (do-auto-save, 0, 1, 0),
   DEFCMD3 (write-region, 3, 3, 0, "r\nFファイル名: \np"),
   MAKE_SYMBOL2 (to-ascii-fileio),

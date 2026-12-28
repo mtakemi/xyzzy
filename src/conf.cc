@@ -73,10 +73,10 @@ write_conf (const char *section, const char *name, const WINDOWPLACEMENT &w)
 {
   char buf[128];
   sprintf (buf, "(%d,%d)-(%d,%d),%d",
-           w.rcNormalPosition.left,
-           w.rcNormalPosition.top,
-           w.rcNormalPosition.right,
-           w.rcNormalPosition.bottom,
+           sysdep.unscale (w.rcNormalPosition.left),
+           sysdep.unscale (w.rcNormalPosition.top),
+           sysdep.unscale (w.rcNormalPosition.right),
+           sysdep.unscale (w.rcNormalPosition.bottom),
            w.showCmd);
   write_profile (section, name, buf);
 }
@@ -213,10 +213,11 @@ read_conf (const char *section, const char *name, WINDOWPLACEMENT &w)
   int t, r, b, s;
   if (sscanf (buf, "(%d,%d)-(%d,%d),%d", &l, &t, &r, &b, &s) != 5)
     return 0;
-  w.rcNormalPosition.left = l;
-  w.rcNormalPosition.top = t;
-  w.rcNormalPosition.right = r;
-  w.rcNormalPosition.bottom = b;
+  // 位置と大きさは 96 DPI でのもの (make_geometry_key も同じ)
+  w.rcNormalPosition.left = sysdep.scale (l);
+  w.rcNormalPosition.top = sysdep.scale (t);
+  w.rcNormalPosition.right = sysdep.scale (r);
+  w.rcNormalPosition.bottom = sysdep.scale (b);
   w.showCmd = s;
   return 1;
 }
@@ -334,8 +335,8 @@ make_geometry_key (char* buf, size_t bufsize, const char *prefix)
 {
   _snprintf_s (buf, bufsize, _TRUNCATE,
                "%s%dx%d", prefix ? prefix : "",
-               GetSystemMetrics (SM_CXSCREEN),
-               GetSystemMetrics (SM_CYSCREEN));
+               sysdep.unscale (GetSystemMetrics (SM_CXSCREEN)),
+               sysdep.unscale (GetSystemMetrics (SM_CYSCREEN)));
 }
 
 #define CONF_SZ           0x10000

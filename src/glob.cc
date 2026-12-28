@@ -30,7 +30,7 @@ file_masks::build_masks (lisp lmasks)
       check_string (x);
       if (xstring_length (x))
         {
-          nbytes += w2sl (x) + 1;
+          nbytes += xstring_length (x) * 4 + 1;
           nfiles++;
         }
     }
@@ -48,7 +48,7 @@ file_masks::build_masks (lisp lmasks)
       if (xstring_length (x))
         {
           *b++ = s;
-          s = w2s (s, x) + 1;
+          s = path_w2s (s, xstring_contents (x), xstring_length (x)) + 1;
         }
     }
   *b = 0;
@@ -316,7 +316,7 @@ directory (char *path, const char *pat, char *name, file_masks &masks, int flags
 
   char *ne = name + strlen (name);
 
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
 
   HANDLE h = WINFS::FindFirstFile (path, &fd);
   if (h != INVALID_HANDLE_VALUE)
@@ -349,7 +349,7 @@ directory (char *path, const char *pat, char *name, file_masks &masks, int flags
                   strcpy (stpcpy (pe, fd.cFileName), "/");
                   if (test != Qnil)
                     {
-                      lisp lpath = make_string ((flags & DF_ABSOLUTE) ? path : name);
+                      lisp lpath = make_path_string ((flags & DF_ABSOLUTE) ? path : name);
                       if (flags & DF_FILE_INFO)
                         lpath = xcons (lpath, make_file_info (fd));
                       test_called = true;
@@ -391,7 +391,7 @@ directory (char *path, const char *pat, char *name, file_masks &masks, int flags
               else
                 strcpy (ne, fd.cFileName);
             }
-          lisp lpath = make_string ((flags & DF_ABSOLUTE) ? path : name);
+          lisp lpath = make_path_string ((flags & DF_ABSOLUTE) ? path : name);
           if (flags & DF_FILE_INFO)
             lpath = xcons (lpath, make_file_info (fd));
           if (test != Qnil && !test_called)
@@ -494,10 +494,10 @@ Fpathname_match_p (lisp pathname, lisp wildname)
 {
   check_string (pathname);
   check_string (wildname);
-  char *path = (char *)alloca (xstring_length (pathname) * 2 + 1);
-  w2s (path, pathname);
-  char *wild = (char *)alloca (xstring_length (wildname) * 2 + 1);
-  w2s (wild, wildname);
+  char *path = (char *)alloca (xstring_length (pathname) * 4 + 1);
+  path_w2s (path, xstring_contents (pathname), xstring_length (pathname));
+  char *wild = (char *)alloca (xstring_length (wildname) * 4 + 1);
+  path_w2s (wild, xstring_contents (wildname), xstring_length (wildname));
   return boole (*wild == GLOB_NOT
                 ? !pathname_match_p (wild + 1, path)
                 : pathname_match_p (wild, path));

@@ -280,7 +280,7 @@ int
 ArchiverP::extract_noresp (HWND hwnd, const char *cmd,
                            int cmdl, const char *path) const
 {
-  stdio_file fp (fopen (path, "rb"));
+  stdio_file fp (WINFS::open_file (path, "rb", _SH_DENYNO));
   if (!fp)
     return ARC_ERROR_FILE_OPEN;
   size_t size = _filelength (_fileno (fp));
@@ -835,7 +835,7 @@ Archiver::get_creator (const char *path) const
 int
 Archiver::check_file_size (const char *path)
 {
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   return (strict_get_file_data (path, fd)
           && (fd.nFileSizeHigh || fd.nFileSizeLow));
 }
@@ -1165,15 +1165,31 @@ check_archive_entries (const char *path, lisp lfiles)
     }
 }
 
+/// <summary>
+/// 書庫 DLL に渡すパスを作る。DLL は ANSI のパスしか受け取らないので、Shift_JIS で
+/// 表せないか長いパスは、短い名前 (8.3 形式) にする。できなければエラーにする。
+/// </summary>
+static void
+archiver_path (lisp lpath, char *path)
+{
+  char full[PATH_MAX + 1], buf[MAX_PATH];
+  pathname2cstr (lpath, full);
+  const char *p = WINFS::ansi_path (full, buf);
+  if (path_escaped_p (p))
+    file_error (ERROR_INVALID_NAME, lpath);
+  strcpy (path, p);
+  map_backsl_to_sl (path);
+}
+
 static lisp
 extract_or_remove (lisp lpath, lisp ldir, lisp lfiles)
 {
   char path[PATH_MAX + 1], dir[PATH_MAX + 1];
   char temp_name[PATH_MAX + 1];
 
-  pathname2cstr (lpath, path);
+  archiver_path (lpath, path);
   if (ldir)
-    pathname2cstr (ldir, dir);
+    archiver_path (ldir, dir);
 
   const ArchiverP *ar;
   if (ldir)
@@ -1197,9 +1213,9 @@ extract_or_remove (lisp lpath, lisp ldir, lisp lfiles)
   else
     {
       char temp_path[PATH_MAX + 1];
-      GetTempPath (sizeof temp_path, temp_path);
+      WINFS::GetTempPath (sizeof temp_path, temp_path);
       WINFS::GetTempFileName (temp_path, "xyz", 0, temp_name);
-      stdio_file fp (fopen (temp_name, "w"));
+      stdio_file fp (WINFS::open_file (temp_name, "w", _SH_DENYNO));
       if (!fp)
         {
           WINFS::DeleteFile (temp_name);
@@ -1258,7 +1274,9 @@ Fcreate_archive (lisp larcname, lisp lfiles, lisp ldir)
 {
   char arcname[PATH_MAX + 1], dir[PATH_MAX + 1];
   pathname2cstr (larcname, arcname);
-  pathname2cstr (ldir, dir);
+  if (path_escaped_p (arcname))
+    file_error (ERROR_INVALID_NAME, larcname);
+  archiver_path (ldir, dir);
   if (!consp (lfiles))
     return Qnil;
 
@@ -1272,7 +1290,7 @@ Fcreate_archive (lisp larcname, lisp lfiles, lisp ldir)
   size_t dirl = strlen (dir);
 
   char temp_name[PATH_MAX + 1], temp_path[PATH_MAX + 1];
-  GetTempPath (sizeof temp_path, temp_path);
+  WINFS::GetTempPath (sizeof temp_path, temp_path);
   WINFS::GetTempFileName (temp_path, "xyz", 0, temp_name);
 
   WINFS::SetCurrentDirectory (dir);
@@ -1280,12 +1298,14 @@ Fcreate_archive (lisp larcname, lisp lfiles, lisp ldir)
   try
     {
       {
-        stdio_file fp (fopen (temp_name, "w"));
+        stdio_file fp (WINFS::open_file (temp_name, "w", _SH_DENYNO));
         if (!fp)
           file_error (Ecannot_make_temp_file_name);
         for (; consp (lfiles); lfiles = xcdr (lfiles))
           {
             pathname2cstr (xcar (lfiles), temp_path);
+            if (path_escaped_p (temp_path))
+              file_error (ERROR_INVALID_NAME, xcar (lfiles));
             docopy (temp_path, temp_path); // '/' -> '\\'
             char *b = temp_path;
             if (!_memicmp (temp_path, dir, dirl))
@@ -1319,7 +1339,7 @@ lisp
 Fconvert_to_SFX (lisp larcname, lisp lopt)
 {
   char arcname[PATH_MAX + 1], dirname[PATH_MAX + 1];
-  pathname2cstr (larcname, arcname);
+  archiver_path (larcname, arcname);
   strcpy (dirname, arcname);
   char *sl = find_last_slash (dirname);
   if (sl)
@@ -1352,7 +1372,7 @@ lisp
 Flist_archive (lisp larcname, lisp file_name_only)
 {
   char arcname[PATH_MAX + 1];
-  pathname2cstr (larcname, arcname);
+  archiver_path (larcname, arcname);
   lisp x = archiver.list (arcname, file_name_only && file_name_only != Qnil);
   if (!x)
     FEarchiver_error (ARC_ERROR_NOT_ARC_FILE, larcname);

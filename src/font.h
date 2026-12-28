@@ -16,7 +16,14 @@ protected:
 public:
   FontObject () : fo_hfont (0) {}
   ~FontObject () {if (fo_hfont) DeleteObject (fo_hfont);}
+  /// <summary>
+  /// フォントを作る。lfHeight と lfWidth は 96 DPI での大きさ (logfont () も同じ)。
+  /// </summary>
   int create (const LOGFONT &);
+  /// <summary>
+  /// フォントを作る。lfHeight と lfWidth は画面での大きさ。
+  /// </summary>
+  int create_device (const LOGFONT &);
   int create (const char *, int, int);
   operator HFONT () const {return fo_hfont;}
   const HFONT hfont () const {return fo_hfont;}
@@ -32,10 +39,8 @@ public:
   static const bool update (LOGFONT &lf, const lisp keys, const bool recommend_size_p);
   static const int dpi ()
     {
-      HDC hdc = GetDC (0);
-      int dpi = GetDeviceCaps (hdc, LOGPIXELSY);
-      ReleaseDC (0, hdc);
-      return dpi;
+      // lfHeight は 96 DPI での大きさ
+      return 96;
     }
   static const int pixel_to_point (int pixel)
     {

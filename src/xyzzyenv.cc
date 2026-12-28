@@ -1,47 +1,43 @@
+// コマンドラインの文字を失わないように、wchar_t で扱う
 #include <windows.h>
 #include <malloc.h>
 
 typedef unsigned long u_long;
-typedef unsigned char u_char;
 
-static char *
-skip_token (char *p)
+static wchar_t *
+skip_token (wchar_t *p)
 {
   if (*p == '"')
     {
       for (p++; *p && *p != '"'; p++)
-        {
-          if (IsDBCSLeadByte (*p) && p[1])
-            p++;
-        }
+        ;
       if (*p == '"')
         p++;
     }
   else
     {
       for (; *p && *p != ' ' && *p != '\t'; p++)
-        if (IsDBCSLeadByte (*p) && p[1])
-          p++;
+        ;
     }
   return p;
 }
 
-static char *
-skip_white (char *p)
+static wchar_t *
+skip_white (wchar_t *p)
 {
   for (; *p == ' ' || *p == '\t'; p++)
     ;
   return p;
 }
 
-static char *
-split (char *&beg)
+static wchar_t *
+split (wchar_t *&beg)
 {
-  char *p = skip_token (beg);
+  wchar_t *p = skip_token (beg);
   if (*beg == '"')
     {
       beg++;
-      if (*CharPrev (beg, p) == '"')
+      if (p > beg && p[-1] == '"')
         p[-1] = 0;
     }
   else if (*p)
@@ -49,15 +45,15 @@ split (char *&beg)
   return skip_white (p);
 }
 
-static char *
-split (char *&beg, int &l)
+static wchar_t *
+split (wchar_t *&beg, int &l)
 {
-  char *p = skip_token (beg);
+  wchar_t *p = skip_token (beg);
   if (*beg == '"')
     {
       beg++;
       l = p - beg;
-      if (*CharPrev (beg, p) == '"')
+      if (p > beg && p[-1] == '"')
         l--;
     }
   else
@@ -66,7 +62,7 @@ split (char *&beg, int &l)
 }
 
 static u_long
-parse_long (const char *p)
+parse_long (const wchar_t *p)
 {
   u_long val = 0;
   for (; *p >= '0' && *p <= '9'; p++)
@@ -81,10 +77,10 @@ char_upcase (int c)
 }
 
 static int
-bcasecmp (const void *b1, const void *b2, int size)
+bcasecmp (const wchar_t *b1, const wchar_t *b2, int size)
 {
-  const u_char *p = (const u_char *)b1, *const pe = p + size;
-  const u_char *q = (const u_char *)b2;
+  const wchar_t *p = b1, *const pe = p + size;
+  const wchar_t *q = b2;
   int f;
   for (f = 0; p < pe && !(f = char_upcase (*p) - char_upcase (*q)); p++, q++)
     ;
@@ -115,61 +111,61 @@ syserror (int e, char *buf, int size)
 }
 
 static int
-cmdmatch (const char *p, const char *pe, const char *s)
+cmdmatch (const wchar_t *p, const wchar_t *pe, const wchar_t *s)
 {
-  if (pe - p >= 4 && (!bcasecmp (pe - 4, ".exe", 4)
-                      || !bcasecmp (pe - 4, ".com", 4)))
+  if (pe - p >= 4 && (!bcasecmp (pe - 4, L".exe", 4)
+                      || !bcasecmp (pe - 4, L".com", 4)))
     pe -= 4;
-  int l = lstrlen (s);
+  int l = lstrlenW (s);
   return pe - p >= l && !bcasecmp (pe - l, s, l);
 }
 
 static void
-set_title (char *cmd)
+set_title (wchar_t *cmd)
 {
   int cmdl;
-  char *opt = split (cmd, cmdl);
-  if (cmdmatch (cmd, cmd + cmdl, "cmd")
-      || cmdmatch (cmd, cmd + cmdl, "command"))
+  wchar_t *opt = split (cmd, cmdl);
+  if (cmdmatch (cmd, cmd + cmdl, L"cmd")
+      || cmdmatch (cmd, cmd + cmdl, L"command"))
     {
       int optl;
-      char *arg = split (opt, optl);
-      if (optl == 2 && !bcasecmp (opt, "/c", 2))
+      wchar_t *arg = split (opt, optl);
+      if (optl == 2 && !bcasecmp (opt, L"/c", 2))
         {
           cmd = arg;
           split (cmd, cmdl);
         }
     }
 
-  char *title = (char *)_alloca (cmdl + 1);
-  memcpy (title, cmd, cmdl);
+  wchar_t *title = (wchar_t *)_alloca ((cmdl + 1) * sizeof (wchar_t));
+  memcpy (title, cmd, cmdl * sizeof (wchar_t));
   title[cmdl] = 0;
-  SetConsoleTitle (title);
+  SetConsoleTitleW (title);
 }
 
 int
 main (void)
 {
   char buf[256];
-  char *myname = skip_white (GetCommandLine ());
-  char *opt = split (myname);
+  wchar_t *myname = skip_white (GetCommandLineW ());
+  wchar_t *opt = split (myname);
   WORD show = 0;
   int console_input = 0;
-  char *event;
-  if (!strncmp (opt, "-s", 2))
+  wchar_t *event;
+  if (opt[0] == '-' && opt[1] == 's')
     {
-      if (strlen (opt) > 2)
+      if (lstrlenW (opt) > 2)
         show = static_cast <WORD> (parse_long (opt + 2));
       event = split (opt);
-      console_input = opt[lstrlen (opt) - 1] == 'c';
+      console_input = opt[lstrlenW (opt) - 1] == 'c';
     }
   else
     {
       event = opt;
     }
-  char *cmdline = split (event);
-  char *dir = 0;
-  int no_events = !lstrcmp (event, "--");
+  wchar_t *cmdline = split (event);
+  wchar_t *dir = 0;
+  int no_events = !lstrcmpW (event, L"--");
 
   if (no_events)
     {
@@ -180,7 +176,7 @@ main (void)
   set_title (cmdline);
 
   PROCESS_INFORMATION pi;
-  STARTUPINFO si = {sizeof si};
+  STARTUPINFOW si = {sizeof si};
 
   si.dwFlags = STARTF_USESTDHANDLES;
   if (show)
@@ -203,16 +199,16 @@ main (void)
       if (si.hStdInput == INVALID_HANDLE_VALUE)
         {
           syserror (GetLastError (), buf, sizeof buf);
-          doprint ("%s: CONIN$: %s\n", myname, buf);
+          doprint ("%ls: CONIN$: %s\n", myname, buf);
           ExitProcess (2);
         }
     }
 
-  if (!CreateProcess (0, cmdline, 0, 0, 1, CREATE_NEW_PROCESS_GROUP,
+  if (!CreateProcessW (0, cmdline, 0, 0, 1, CREATE_NEW_PROCESS_GROUP,
                       0, dir, &si, &pi))
     {
       syserror (GetLastError (), buf, sizeof buf);
-      doprint ("%s: %s: %s\n", myname, cmdline, buf);
+      doprint ("%ls: %ls: %s\n", myname, cmdline, buf);
       ExitProcess (2);
     }
 
@@ -223,7 +219,7 @@ main (void)
       if (WaitForSingleObject (pi.hProcess, INFINITE) == WAIT_FAILED)
         {
           syserror (GetLastError (), buf, sizeof buf);
-          doprint ("%s: %s\n", myname, buf);
+          doprint ("%ls: %s\n", myname, buf);
           ExitProcess (2);
         }
     }
@@ -240,7 +236,7 @@ main (void)
           if (r == WAIT_FAILED)
             {
               syserror (GetLastError (), buf, sizeof buf);
-              doprint ("%s: %s\n", myname, buf);
+              doprint ("%ls: %s\n", myname, buf);
               ExitProcess (2);
             }
           if (r == WAIT_OBJECT_0 + 1)

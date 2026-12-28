@@ -133,7 +133,7 @@ calc_caret_shape (SIZE &size, int ovwrt, int dbcp, int selection)
 {
   if (selection)
     {
-      size.cx = 2 * sysdep.border.cx;
+      size.cx = sysdep.scale (2 * sysdep.border.cx);
       size.cy = app.text_font.size ().cy;
     }
   else
@@ -149,7 +149,7 @@ calc_caret_shape (SIZE &size, int ovwrt, int dbcp, int selection)
       switch (shape)
         {
         case CARET_SHAPE_THIN:
-          size.cx = 2 * sysdep.border.cx;
+          size.cx = sysdep.scale (2 * sysdep.border.cx);
           size.cy = app.text_font.size ().cy;
           break;
 
@@ -163,7 +163,7 @@ calc_caret_shape (SIZE &size, int ovwrt, int dbcp, int selection)
           goto width;
 
         case CARET_SHAPE_UNDERLINE:
-          size.cy = 2 * sysdep.border.cy;
+          size.cy = sysdep.scale (2 * sysdep.border.cy);
           goto width;
 
         width:
@@ -182,7 +182,7 @@ Window::caret_size (SIZE &size) const
                     symbol_value (Voverwrite_mode, w_bufp) != Qnil,
                     (w_point.p_offset != w_point.p_chunk->c_used
                      && w_point.ch () >= 256
-                     && char_width (w_point.ch ()) == 2),
+                     && (char_width (w_point.ch ()) == 2 || w_point.char_pair_p ())),
                     ((w_selection_type != Buffer::SELECTION_VOID
                       && (w_selection_point == NO_MARK_SET
                           || ((w_selection_point <= w_selection_marker)
@@ -414,6 +414,53 @@ paint_full_width_chars (HDC hdc, int x, int y, int flags, const RECT &r,
   SelectObject (hdc, of);
 }
 
+/// <summary>
+/// 2 つの Char で表す文字を描画する。STRING は、文字ごとにコードポイントの下 16bit。
+/// </summary>
+static void
+paint_char_pairs (HDC hdc, int x, int y, int flags, const RECT &r,
+                  const char *string, int len, int plane)
+{
+  const FontObject &f = app.text_font.font (FONT_JP);
+  HFONT hfont = 0;
+  if (plane == 1)
+    {
+      LOGFONT lf = {0};
+      lf.lfHeight = -(f.size ().cy * 3 / 4);
+      lf.lfCharSet = DEFAULT_CHARSET;
+      strcpy (lf.lfFaceName, "Segoe UI Emoji");
+      hfont = CreateFontIndirect (&lf);
+    }
+  HGDIOBJ of = SelectObject (hdc, hfont ? hfont : f.hfont ());
+  TEXTMETRIC tm;
+  GetTextMetrics (hdc, &tm);
+  const int cellw = 2 * app.text_font.cell ().cx;
+  // フォントが違うので、ベースラインを合わせる
+  y += f.offset ().y + f.ascent () - tm.tmAscent;
+  RECT cr = r;
+  for (const u_char *s = (const u_char *)string, *const se = s + len; s + 1 < se; s += 2)
+    {
+      WCHAR w[2];
+      int n = 0;
+      ucs4_t wc = (plane << 16) | (s[0] << 8) | s[1];
+      if (plane)
+        {
+          w[n++] = utf16_ucs4_to_pair_high (wc);
+          w[n++] = utf16_ucs4_to_pair_low (wc);
+        }
+      else
+        w[n++] = WCHAR (wc);
+      cr.right = min (cr.left + cellw, r.right);
+      SIZE sz;
+      int o = GetTextExtentPoint32W (hdc, w, n, &sz) ? max (0, int (cellw - sz.cx) / 2) : 0;
+      ExtTextOutW (hdc, cr.left + o, y, flags, &cr, w, n, 0);
+      cr.left = cr.right;
+    }
+  SelectObject (hdc, of);
+  if (hfont)
+    DeleteObject (hfont);
+}
+
 static inline void
 paint_half_width_chars (HDC hdc, int x, int y, int flags, const RECT &r,
                         const char *string, int len, const INT *padding,
@@ -519,6 +566,18 @@ paint_chars (HDC hdc, int x, int y, int flags, const RECT &r,
 
     case GLYPH_CHARSET_ISO8859_13:
       PAINT_HALF_WIDTH_CHARS (ccs_iso8859_13 << 7, FONT_LATIN);
+      break;
+
+    case GLYPH_CHARSET_BMP_PAIR:
+      paint_char_pairs (hdc, x, y, flags, r, string, len, 0);
+      break;
+
+    case GLYPH_CHARSET_PLANE1:
+      paint_char_pairs (hdc, x, y, flags, r, string, len, 1);
+      break;
+
+    case GLYPH_CHARSET_PLANE2:
+      paint_char_pairs (hdc, x, y, flags, r, string, len, 2);
       break;
 
     case GLYPH_CHARSET_GEORGIAN:
@@ -1308,6 +1367,36 @@ Window::kwdmatch (lisp kwdhash, const Point &point,
   return f;
 }
 
+/// <summary>
+/// 2 つの Char で表す文字 (char_pair_p) の左右のセルを作る。描画できない文字なら 0 を
+/// 返す (それぞれの Char が空白の四角になる)。
+/// </summary>
+static glyph_t *
+glyph_char_pair (glyph_t *g, Char hi, Char lo, int f)
+{
+  ucs4_t wc = char_pair_to_ucs4 (hi, lo);
+  switch (wc >> 16)
+    {
+    case 0:
+      f |= GLYPH_CHARSET_BMP_PAIR;
+      break;
+
+    case 1:
+      f |= GLYPH_CHARSET_PLANE1;
+      break;
+
+    case 2:
+      f |= GLYPH_CHARSET_PLANE2;
+      break;
+
+    default:
+      return 0;
+    }
+  *g++ = f | ((wc >> 8) & 255) | GLYPH_LEAD;
+  *g++ = f | (wc & 255) | GLYPH_TRAIL;
+  return g;
+}
+
 static inline glyph_t *
 glyph_dbchar (glyph_t *g, Char cc, int f, int flags)
 {
@@ -1930,6 +2019,19 @@ Window::redraw_line (glyph_data *gd, Point &point, long vlinenum, long plinenum,
                     break;
                   g = glyph_dbchar (g, cc, 0, 0);
                 }
+              else if (s < se && char_pair_p (cc, *s))
+                {
+                  if (g + 1 == ge)
+                    break;
+                  glyph_t *gn = glyph_char_pair (g, cc, *s, 0);
+                  if (gn)
+                    {
+                      g = gn;
+                      s++;
+                    }
+                  else
+                    g = glyph_sbchar (g, cc, 0, 0);
+                }
               else
                 g = glyph_sbchar (g, cc, 0, 0);
             }
@@ -2068,6 +2170,8 @@ Window::redraw_line (glyph_data *gd, Point &point, long vlinenum, long plinenum,
   const Char *pe = cp->c_text + cp->c_used;
   int eol = 0, eof = 0;
   int exceed = 0;
+  int pair_lead = 0;            // 直前に、2 つの Char で表す文字の前半を出した
+  glyph_t pair_trail = 0;
   syntax_state osi;
   int last_attrib = 0;
 
@@ -2315,6 +2419,29 @@ Window::redraw_line (glyph_data *gd, Point &point, long vlinenum, long plinenum,
                   break;
                 }
               g = glyph_dbchar (g, cc, f, wflags);
+            }
+          else if (pair_lead)
+            {
+              // 文字の後半。色は前半に合わせ、1 文字として描画する
+              *g++ = pair_trail | (f & (GLYPH_BOLD | GLYPH_UNDERLINE | GLYPH_STRIKEOUT));
+              pair_lead = 0;
+            }
+          else if (char_pair_p (cc, p < pe ? *p : cp->c_next ? *cp->c_next->c_text : 0))
+            {
+              if (g + 1 == ge)
+                {
+                  exceed = 1;
+                  break;
+                }
+              glyph_t pair[2];
+              if (glyph_char_pair (pair, cc, p < pe ? *p : *cp->c_next->c_text, f))
+                {
+                  *g++ = pair[0];
+                  pair_trail = pair[1];
+                  pair_lead = 1;
+                }
+              else
+                g = glyph_sbchar (g, cc, f, wflags);
             }
           else
             g = glyph_sbchar (g, cc, f, wflags);
@@ -2991,7 +3118,8 @@ Window::reframe ()
   if (w_point.p_offset != w_point.p_chunk->c_used)
     {
       Char c = w_point.ch ();
-      if (c != CC_LFD && c != CC_TAB && char_width (c) == 2)
+      if (c != CC_LFD && c != CC_TAB
+          && (char_width (c) == 2 || w_point.char_pair_p ()))
         maxwidth--;
     }
 
@@ -3170,6 +3298,19 @@ Window::paint_minibuffer_message (lisp string)
           if (g + 1 == ge)
             break;
           g = glyph_dbchar (g, cc, 0, 0);
+        }
+      else if (p < pe && char_pair_p (cc, *p))
+        {
+          if (g + 1 == ge)
+            break;
+          glyph_t *gn = glyph_char_pair (g, cc, *p, 0);
+          if (gn)
+            {
+              g = gn;
+              p++;
+            }
+          else
+            g = glyph_sbchar (g, cc, 0, 0);
         }
       else
         g = glyph_sbchar (g, cc, 0, 0);

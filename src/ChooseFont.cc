@@ -4,9 +4,7 @@
 
 ChooseFontP::ChooseFontP ()
 {
-  cf_hil = ImageList_LoadBitmap (app.hinst,
-                                MAKEINTRESOURCE (IDB_TT),
-                                18, 1, RGB (0, 0, 255));
+  cf_hil = load_image_list (IDB_TT, 18, RGB (0, 0, 255));
 }
 
 ChooseFontP::~ChooseFontP ()
@@ -83,8 +81,8 @@ ChooseFontP::enum_font_size_proc (ENUMLOGFONT *elf, NEWTEXTMETRIC *, int type, L
     }
   else
     {
-      sprintf (b, "%3d", (pixel ? elf->elfLogFont.lfHeight
-                          : MulDiv (elf->elfLogFont.lfHeight, 72, dpi)));
+      sprintf (b, "%3d", (pixel ? sysdep.unscale (elf->elfLogFont.lfHeight)
+                          : MulDiv (sysdep.unscale (elf->elfLogFont.lfHeight), 72, dpi)));
       if (SendMessage (hwnd, LB_FINDSTRINGEXACT,
                        WPARAM (-1), LPARAM (b)) == LB_ERR)
         SendMessage (hwnd, LB_ADDSTRING, 0, LPARAM (b));
@@ -232,6 +230,7 @@ ChooseFontP::notify_font_size (HWND hwnd, int code)
 
   cf_param.fs_logfont[lang] = lf;
 
+  lf.lfHeight = sysdep.scale (lf.lfHeight);
   HFONT hfont = CreateFontIndirect (&lf);
   HFONT hfdlg = HFONT (SendMessage (hwnd, WM_GETFONT, 0, 0));
   HFONT hfctl = HFONT (SendDlgItemMessage (hwnd, IDC_SAMPLE, WM_GETFONT, 0, 0));
@@ -382,7 +381,7 @@ ChooseFontP::init_dialog (HWND hwnd)
   SendDlgItemMessage (hwnd, IDC_LANG, CB_SETCURSEL, 0, 0);
 
   HDC hdc = GetDC (hwnd);
-  cf_dpi = GetDeviceCaps (hdc, LOGPIXELSY);
+  cf_dpi = FontObject::dpi ();
   add_font_name (hwnd, hdc);
   ReleaseDC (hwnd, hdc);
 

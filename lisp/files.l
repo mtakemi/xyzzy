@@ -22,7 +22,8 @@
 	  find-file-read-only *find-file-read-only-hook*
 	  *auto-mode-last-buffer* *find-file-auto-mode-function*
 	  *find-file-default-encoding* *confirm-encoding-alist*
-	  *remote-default-eol-code*))
+	  *remote-default-eol-code*
+	  recover-this-file *find-file-check-auto-save-file*))
 
 ;; files
 
@@ -278,6 +279,85 @@ find-file-default-encoding にする。"
 	     (message "新しいファイルです"))
 	 nil)))
 
+;;; 自動保存されたファイルからの復元
+
+(defvar *find-file-check-auto-save-file* t
+  "nil でなければ、ファイルを開くとき、そのファイルより新しい自動保存されたファイル
+(#foo.txt# など) があれば、復元するかを確認する。")
+
+(defun auto-save-file-newer-p (auto filename)
+  "自動保存されたファイル AUTO が FILENAME より新しいか、FILENAME がなければ t を返す。
+中身が同じなら nil。"
+  (and auto
+       (file-exist-p auto)
+       (not (file-directory-p auto))
+       (or (not (file-exist-p filename))
+	   (and (file-newer-than-file-p auto filename)
+		(not (compare-file auto filename))))))
+
+(defun insert-auto-save-file (auto)
+  "カレントバッファの内容を、自動保存されたファイル AUTO の内容に置き換える。"
+  (let ((point (point))
+	(eol (buffer-eol-code))
+	(encoding (buffer-fileio-encoding))
+	(read-only buffer-read-only)
+	(temp (create-new-buffer " *recover*")))
+    ;; 読み終わるまで、今の内容は消さない。自動保存は、そのバッファの文字コードで
+    ;; 書いている
+    (unwind-protect
+	(progn
+	  (save-excursion
+	    (set-buffer temp)
+	    (let ((*expected-fileio-encoding* encoding))
+	      (declare (special *expected-fileio-encoding*))
+	      (insert-file-contents auto)))
+	  (unwind-protect
+	      (progn
+		(setq buffer-read-only nil)
+		(widen)
+		(undo-boundary)
+		(delete-region (point-min) (point-max))
+		(insert-buffer-substring temp)
+		(set-buffer-eol-code eol)
+		(set-buffer-fileio-encoding encoding)
+		(set-buffer-modified-p t)
+		(goto-char point))
+	    (setq buffer-read-only read-only)))
+      (delete-buffer temp))
+    ;; ここで自動保存しておくと、保存したときに自動保存のファイルも消える
+    (do-auto-save t)
+    (message "自動保存されたファイルから復元しました。保存するまで、元のファイルは変わりません")
+    t))
+
+(defun find-file-check-auto-save (filename)
+  "開いたファイル FILENAME より新しい自動保存のファイルがあれば、確認して復元する。"
+  (when *find-file-check-auto-save-file*
+    (let ((auto (auto-save-file-name)))
+      (when (and (auto-save-file-newer-p auto filename)
+		 (yes-or-no-p "~A~%~%自動保存されたファイルがあります (~A)。~%前回、保存しないまま終わった変更が残っているかもしれません。~%自動保存された内容に復元しますか?~%~%「いいえ」を選んでも、あとで M-x recover-this-file で復元できます。~%ただし、変更すると、自動保存されたファイルは上書きされます。"
+			      filename
+			      (format-date-string "%Y-%m-%d %H:%M" (file-write-time auto))))
+	(insert-auto-save-file auto)))))
+
+(defun recover-this-file ()
+  "カレントバッファの内容を、自動保存されたファイルの内容に戻す。"
+  (interactive)
+  (let ((filename (get-buffer-file-name))
+	(auto (auto-save-file-name)))
+    (unless filename
+      (plain-error "ファイル名のないバッファです"))
+    (unless (and auto (file-exist-p auto))
+      (plain-error "自動保存されたファイルはありません"))
+    (when (yes-or-no-p "~A~%~%自動保存された内容 (~A) に復元しますか?~@[~%~%~A~]"
+		       filename
+		       (format-date-string "%Y-%m-%d %H:%M" (file-write-time auto))
+		       (cond ((and (file-exist-p filename)
+				   (not (file-newer-than-file-p auto filename)))
+			      "ファイルのほうが新しいので、古い内容に戻ります。")
+			     ((buffer-modified-p (selected-buffer))
+			      "今の変更は失われます (アンドゥで戻せます)。")))
+      (insert-auto-save-file auto))))
+
 (defun find-file-scan-params ()
   (save-excursion
     (let (beg end (params nil))
@@ -450,7 +530,9 @@ find-file-default-encoding にする。"
 		    (null (run-hook-with-args-until-success
 			   '*find-file-file-not-found-hook* nil)))
 	    (find-file-process-params params last-buffer)
-	    (run-hooks '*find-file-hooks*)))))
+	    (run-hooks '*find-file-hooks*))
+	  (unless nowarn
+	    (find-file-check-auto-save filename)))))
     buffer))
 
 (defun find-file (filename &optional encoding nomsg)

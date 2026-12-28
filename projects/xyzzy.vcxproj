@@ -490,6 +490,7 @@
     <ClInclude Include="..\src\oledata.h" />
     <ClInclude Include="..\src\package.h" />
     <ClInclude Include="..\src\pane.h" />
+    <ClInclude Include="..\src\path-escape.h" />
     <ClInclude Include="..\src\pathname.h" />
     <ClInclude Include="..\src\preview.h" />
     <ClInclude Include="..\src\print.h" />

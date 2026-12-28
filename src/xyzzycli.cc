@@ -2,6 +2,7 @@
 #include <malloc.h>
 #include "xyzzycli.h"
 #include "listen.h"
+#include "path-escape.h"
 
 #define PACK_VERSION(MAJ, MIN) MAKELONG ((MIN), (MAJ))
 
@@ -100,11 +101,29 @@ public:
   HANDLE handle () const {return m_hmap;}
 };
 
+/// <summary>
+/// W を char のパス (vfs.h) に変換して返す。xyzzy は受け取った式を、この形式として読む。
+/// </summary>
+static char *
+to_path (const wchar_t *w)
+{
+  char *const b0 = static_cast <char *> (malloc (wcslen (w) * 4 + 1));
+  if (!b0)
+    ExitProcess (2);
+  char *b = b0;
+  while (*w)
+    b = path_put_utf16 (b, *w++);
+  *b = 0;
+  return b0;
+}
+
 static int
 create_sexp (xyzzysrv &sv, int ac, char **av)
 {
-  char curdir[MAX_PATH + 1];
-  GetCurrentDirectory (sizeof curdir, curdir);
+  wchar_t wcurdir[MAX_PATH + 1];
+  if (!GetCurrentDirectoryW (_countof (wcurdir), wcurdir))
+    *wcurdir = 0;
+  char *const curdir = to_path (wcurdir);
   int l = 256 + lstrlen (curdir) * 2;
   for (int i = 0; i < ac; i++)
     l += lstrlen (av[i]) * 2 + 3;
@@ -519,7 +538,7 @@ WinMain (HINSTANCE hinst, HINSTANCE, LPSTR, int cmdshow)
   config cf;
   read_config (cf);
 
-  const char *const cl = GetCommandLine ();
+  const char *const cl = to_path (GetCommandLineW ());
   int ac;
   int nchars = parse_cmdline (cl, 0, ac, 0, cf);
   char **av = (char **)_alloca (sizeof *av * (ac + 1) + nchars);

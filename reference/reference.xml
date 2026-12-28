@@ -40204,6 +40204,22 @@ FN と逆の結果（not）を返す関数を作り、その関数を返しま�
 </chapter>
 
 <chapter>
+<title>auto-save-file-name</title>
+<type>Function</type>
+<arguments>auto-save-file-name &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER を自動セーブするときのファイル名を返します。
+ファイル名のないバッファなら nil を返します。ファイルがあるとは限りません。
+</description>
+<seealso>do-auto-save</seealso>
+<seealso>delete-auto-save-file</seealso>
+<seealso>recover-this-file</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>delete-auto-save-file</title>
 <type>Function</type>
 <arguments>delete-auto-save-file BUFFER</arguments>
@@ -41649,6 +41665,43 @@ FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できま�
 <link></link>
 <section>ファイルシステム</section>
 <file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>recover-this-file</title>
+<type>Function</type>
+<arguments>recover-this-file</arguments>
+<package>editor</package>
+<description>
+カレントバッファの内容を、自動セーブファイル(#foo.txt# など)の内容に戻します。
+戻す前に確認します。アンドゥで元に戻せます。保存するまで、元のファイルは変わりません。
+
+ファイルを開いたときに、そのファイルより新しい自動セーブファイルがあれば、復元するかを
+確認します。そのときに復元しなかった場合に使います。
+</description>
+<seealso>*find-file-check-auto-save-file*</seealso>
+<seealso>auto-save-file-name</seealso>
+<seealso>do-auto-save</seealso>
+<seealso>find-file</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
+<title>*find-file-check-auto-save-file*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、ファイルを開くときに、そのファイルより新しい自動セーブファイルがあれば、
+復元するかを確認します。初期値は t です。
+
+ファイルがない(一度も保存していない)場合も確認します。内容が同じ場合は確認しません。
+</description>
+<seealso>recover-this-file</seealso>
+<seealso>find-file</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
 </chapter>
 
 <chapter>
@@ -45274,6 +45327,23 @@ PATHは絶対パスで指定します。すでにあるときはエラーにな�
 </description>
 <seealso>si:unicode-move-file</seealso>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:split-character-p</title>
+<type>Function</type>
+<arguments>split-character-p &amp;optional POINT</arguments>
+<package>system</package>
+<description>
+カレントバッファの POINT (省略したときはカーソルの位置)が、1つの文字の途中なら t を
+返します。
+
+絵文字などの U+10000 以降の文字と、タイ文字など内部の文字がない文字は、バッファの中では
+2文字分になります。forward-char などの関数は、今までどおり 2 と数えます。
+</description>
+<seealso>forward-char</seealso>
+<section>ポジション</section>
 <file>builtin.l</file>
 </chapter>
 

@@ -69,6 +69,18 @@ FontObject::create (const char *face, int h, int charset)
 int
 FontObject::create (const LOGFONT &lf)
 {
+  LOGFONT dlf (lf);
+  dlf.lfHeight = sysdep.scale (lf.lfHeight);
+  dlf.lfWidth = sysdep.scale (lf.lfWidth);
+  if (!create_device (dlf))
+    return 0;
+  fo_logfont.lfHeight = lf.lfHeight;
+  return 1;
+}
+
+int
+FontObject::create_device (const LOGFONT &lf)
+{
   HFONT h = CreateFontIndirect (&lf);
   if (!h)
     return 0;
@@ -76,6 +88,8 @@ FontObject::create (const LOGFONT &lf)
     DeleteObject (fo_hfont);
   fo_hfont = h;
   GetObject (h, sizeof fo_logfont, &fo_logfont);
+  fo_logfont.lfHeight = sysdep.unscale (fo_logfont.lfHeight);
+  fo_logfont.lfWidth = sysdep.unscale (fo_logfont.lfWidth);
   return 1;
 }
 
@@ -363,7 +377,7 @@ FontSet::create (const FontSetParam &param)
             LOGFONT lf (param.fs_logfont[i]);
             lf.lfHeight = h;
             lf.lfWidth = 0;
-            fs_font[i].create (lf);
+            fs_font[i].create_device (lf);
             fs_font[i].get_metrics (hdc, ex[i][0], ex[i][1]);
             if (fs_font[i].size ().cx <= fs_font[FONT_ASCII].size ().cx)
               break;
@@ -376,15 +390,16 @@ FontSet::create (const FontSetParam &param)
     if (fs_font[i].size ().cx > fs_size.cx)
       {
         LOGFONT lf (param.fs_logfont[i]);
+        lf.lfHeight = sysdep.scale (lf.lfHeight);
         lf.lfWidth = fs_size.cx;
-        fs_font[i].create (lf);
+        fs_font[i].create_device (lf);
         fs_font[i].get_metrics (hdc, ex[i][0], ex[i][1]);
       }
 
   ReleaseDC (0, hdc);
 
   fs_cell.cx = fs_size.cx;
-  fs_cell.cy = fs_size.cy + fs_line_spacing;
+  fs_cell.cy = fs_size.cy + sysdep.scale (fs_line_spacing);
   fs_ascent = fs_font[FONT_JP].ascent ();
   fs_line_width = fs_size.cy / 12;
   if (!fs_line_width)
@@ -457,12 +472,13 @@ FontSet::load_params (FontSetParam &param)
     {
       if (!*param.fs_logfont[i].lfFaceName)
         {
-          strcpy (param.fs_logfont[i].lfFaceName, default_face (i, 0));
+          // FixedSys は決まった大きさしかないので、拡大表示では使わない
+          strcpy (param.fs_logfont[i].lfFaceName, default_face (i, sysdep.dpi > 96));
           if (!i)
             {
               LOGFONT lf;
               GetObject (GetStockObject (SYSTEM_FIXED_FONT), sizeof lf, &lf);
-              param.fs_logfont[0].lfHeight = lf.lfHeight;
+              param.fs_logfont[0].lfHeight = sysdep.dpi > 96 ? 18 : lf.lfHeight;
             }
           else
             param.fs_logfont[i].lfHeight = param.fs_logfont[0].lfHeight;

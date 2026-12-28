@@ -186,6 +186,8 @@ struct Point
   Char ch () const;
   Char &ch ();
   Char prevch () const;
+  int split_char_p () const;
+  int char_pair_p () const;
 };
 
 inline Char

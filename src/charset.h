@@ -461,6 +461,28 @@ utf16_ucs2_to_undef_pair_low (ucs2_t c)
   return ucs2_t ((c & 255) + CCS_UTF16_UNDEF_CHAR_LOW);
 }
 
+/// <summary>
+/// HI と LO の 2 つで 1 文字を表していれば真。サロゲートペア (絵文字など) と、内部の
+/// 文字がない UCS-2 の文字 (タイ文字など) がある。
+/// </summary>
+static inline int
+char_pair_p (ucs2_t hi, ucs2_t lo)
+{
+  return ((utf16_surrogate_high_p (hi) && utf16_surrogate_low_p (lo))
+          || (utf16_undef_char_high_p (hi) && utf16_undef_char_low_p (lo)));
+}
+
+/// <summary>
+/// char_pair_p が真になる HI と LO が表す文字のコードポイントを返す。
+/// </summary>
+static inline ucs4_t
+char_pair_to_ucs4 (ucs2_t hi, ucs2_t lo)
+{
+  return (utf16_surrogate_high_p (hi)
+          ? utf16_pair_to_ucs4 (hi, lo)
+          : utf16_undef_pair_to_ucs2 (hi, lo));
+}
+
 static inline int
 ucs2_PUA_p (ucs2_t c)
 {

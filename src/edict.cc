@@ -93,9 +93,9 @@ Flookup_dictionary (lisp ldir, lisp ldic, lisp lidx, lisp lword)
   lword = Fstring (lword);
   check_string (ldic);
   check_string (lidx);
-  if (xstring_length (ldic) >= PATH_MAX)
+  if (xstring_length (ldic) >= PATH_MAX / 4)
     FEprogram_error (Epath_name_too_long, ldic);
-  if (xstring_length (lidx) >= PATH_MAX)
+  if (xstring_length (lidx) >= PATH_MAX / 4)
     FEprogram_error (Epath_name_too_long, lidx);
 
   char path[PATH_MAX * 2 + 1];
@@ -103,7 +103,7 @@ Flookup_dictionary (lisp ldir, lisp ldic, lisp lidx, lisp lword)
   if (pe != path && pe[-1] != '/')
     *pe++ = '/';
 
-  w2s (pe, ldic);
+  path_w2s (pe, xstring_contents (ldic), xstring_length (ldic));
   mapf dic;
   if (!dic.open (path, FILE_FLAG_RANDOM_ACCESS))
     file_error (GetLastError (), ldic);
@@ -113,7 +113,7 @@ Flookup_dictionary (lisp ldir, lisp ldic, lisp lidx, lisp lword)
       || dich->dh_size != long (dic.size ()))
     FEprogram_error (Einvalid_dictionary, ldic);
 
-  w2s (pe, lidx);
+  path_w2s (pe, xstring_contents (lidx), xstring_length (lidx));
   mapf idx;
   if (!idx.open (path, FILE_FLAG_RANDOM_ACCESS))
     file_error (GetLastError (), lidx);
