@@ -345,7 +345,8 @@ set_ime_caret ()
       cf.ptCurrentPos = pt;
       app.kbdq.gime.ImmSetCompositionWindow (hIMC, &cf);
 
-      app.kbdq.gime.ImmSetCompositionFont (hIMC, (LOGFONT *)&font.logfont ());
+      LOGFONT lf = font.device_logfont ();
+      app.kbdq.gime.ImmSetCompositionFont (hIMC, &lf);
       app.kbdq.gime.ImmReleaseContext (app.toplev, hIMC);
     }
 }

@@ -36,6 +36,10 @@ public:
   const POINT &offset () const {return fo_offset;}
   int ascent () const {return fo_ascent;}
   const LOGFONT &logfont () const {return fo_logfont;}
+  /// <summary>
+  /// 画面での大きさの LOGFONT を返す。Windows や IME にフォントを渡すときに使う。
+  /// </summary>
+  LOGFONT device_logfont () const;
   static const bool update (LOGFONT &lf, const lisp keys, const bool recommend_size_p);
   static const int dpi ()
     {

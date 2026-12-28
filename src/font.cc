@@ -93,6 +93,19 @@ FontObject::create_device (const LOGFONT &lf)
   return 1;
 }
 
+LOGFONT
+FontObject::device_logfont () const
+{
+  LOGFONT lf;
+  if (!GetObject (fo_hfont, sizeof lf, &lf))
+    {
+      lf = fo_logfont;
+      lf.lfHeight = sysdep.scale (lf.lfHeight);
+      lf.lfWidth = sysdep.scale (lf.lfWidth);
+    }
+  return lf;
+}
+
 void
 FontObject::get_metrics ()
 {
