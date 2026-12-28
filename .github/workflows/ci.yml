@@ -2,9 +2,18 @@
 name: CI
 
 on:
+  # master は含めない。内容は develop で確かめてあり、リリースのときはタグの push で
+  # release.yml がビルドとテストを行う
   push:
-    branches: [develop, master, 'feature/**', 'fix/**', 'release/**']
+    branches: [develop, 'feature/**', 'fix/**', 'release/**']
+    # 文書だけの変更では動かさない (ほかのファイルも変わっていれば動く)
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:

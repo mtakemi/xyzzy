@@ -1,6 +1,6 @@
 # xyzzy
 
-[![CI](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml?query=branch%3Amaster)
+[![CI](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml?query=branch%3Adevelop)
 [![Release](https://img.shields.io/github/v/release/mtakemi/xyzzy)](https://github.com/mtakemi/xyzzy/releases/latest)
 [![Windows 10+ x64](https://img.shields.io/badge/Windows-10%2B%20x64-0078D4)](#サポート-os)
 [![License: MIT](https://img.shields.io/github/license/mtakemi/xyzzy)](LICENSE)
