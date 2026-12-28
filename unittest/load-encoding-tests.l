@@ -185,3 +185,73 @@
       (when (file-exist-p lc)
 	(delete-file lc))))
   => "日本語")
+
+(defvar *load-encoding-tests-compiled-source*
+  "(defun load-encoding-tests--compiled-2 (x) (if x \"日本語～－表ソ\" (list x 1 2)))
+(setq *load-encoding-tests-value* (load-encoding-tests--compiled-2 t))\n")
+
+(defun load-encoding-tests--file-bytes (file)
+  "FILE の内容を、1 文字が 1 バイトの文字列で返す。"
+  (with-open-file (is file :direction :input :encoding :binary)
+    (with-output-to-string (os)
+      (let (c)
+	(while (setq c (read-char is nil nil))
+	  (write-char c os))))))
+
+(defun load-encoding-tests--compile-and-load (compile-fn text encoding &optional label)
+  "TEXT を ENCODING で書いたソースを COMPILE-FN でコンパイルし、.lc だけを load する。
+.lc の 1 行目に Encoding があるかと、*load-encoding-tests-value* を返す。LABEL があれば、
+load する前に .lc の先頭に加える。"
+  (let* ((file (load-encoding-tests--write text encoding))
+	 (lc (compile-file-pathname file)))
+    (unwind-protect
+	(progn
+	  (funcall compile-fn file)
+	  (let* ((bytes (load-encoding-tests--file-bytes lc))
+		 (labeled (string-match "\\`[^\n]*coding:" bytes)))
+	    (when label
+	      (with-open-file (os lc :direction :output :if-exists :supersede :encoding :binary)
+		(princ label os)
+		(princ bytes os)))
+	    (setq *load-encoding-tests-value* nil)
+	    (load lc :verbose nil)
+	    (list (and labeled t) *load-encoding-tests-value*)))
+      (delete-file file)
+      (when (file-exist-p lc)
+	(delete-file lc)))))
+
+(deftest mc-compile-file-does-not-write-encoding ()
+  "mc-compile-file は、ソースの文字コードに関係なく Shift_JIS で .lc を書き出す。
+ソースの文字コードを .lc に書くと、.lc の文字コードと紛らわしいので書かない"
+  (let ((declared (concat ";;; -*- Mode: Lisp; Encoding: utf-8 -*-\n"
+			  *load-encoding-tests-compiled-source*))
+	(sjis (concat ";;; -*- Mode: Lisp; Encoding: shift_jis -*-\n"
+		      *load-encoding-tests-compiled-source*)))
+    (values
+     (load-encoding-tests--compile-and-load #'mc-compile-file declared *encoding-utf8*)
+     (load-encoding-tests--compile-and-load #'mc-compile-file declared *encoding-utf8n*)
+     (load-encoding-tests--compile-and-load #'mc-compile-file sjis *encoding-sjis*)
+     ;; 文字コードを引数で指定する
+     (load-encoding-tests--compile-and-load
+      #'(lambda (file) (mc-byte-compile-file file *encoding-utf8*))
+      *load-encoding-tests-compiled-source* *encoding-utf8*)
+     (load-encoding-tests--compile-and-load
+      #'(lambda (file) (mc-byte-compile-file file *encoding-euc-jp*))
+      *load-encoding-tests-compiled-source* *encoding-euc-jp*)))
+  => (nil "日本語～－表ソ")
+  => (nil "日本語～－表ソ")
+  => (nil "日本語～－表ソ")
+  => (nil "日本語～－表ソ")
+  => (nil "日本語～－表ソ"))
+
+(deftest load-compiled-file-ignores-encoding ()
+  "以前の mc-compile-file が 1 行目に書いた Encoding は、元のソースのもの。.lc は
+Shift_JIS なので、見ない"
+  (mapcar #'(lambda (label)
+	      (cadr (load-encoding-tests--compile-and-load
+		     #'compile-file *load-encoding-tests-compiled-source* *encoding-utf8n* label)))
+	  '(";;; -*- Mode: Lisp; Encoding: UTF-8; -*-\n"
+	    ";;; -*- Mode: Lisp; Encoding: UTF-8; -*-\r\n"
+	    ";;; -*- Mode: Lisp; Encoding: Shift_JIS; -*-\n"
+	    ";;; -*- Mode: Lisp; Encoding: EUC-JP; -*-\n"))
+  => ("日本語～－表ソ" "日本語～－表ソ" "日本語～－表ソ" "日本語～－表ソ"))
