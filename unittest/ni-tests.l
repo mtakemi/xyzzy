@@ -737,6 +737,32 @@
   => ((nil t) (nil t) (nil t) (nil t) (nil t) (nil t) (nil t) (nil t))
   => t => t => nil)
 
+(deftest ni-load-app-file-default-directory ()
+  "相対パスで書かれたスクリプトは、xyzzy のフォルダを基準に動く。終わったら元に戻す"
+  (with-ni-tests-root
+    (let ((dir (default-directory))
+	  (script "(copy-file \"xyzzycli.exe\" \"xyzzyfoo.exe\") (ni::add-installed-files '(\"xyzzyfoo.exe\"))"))
+      (ni-tests--write "xyzzycli.exe" "cli")
+      (values (ni::install-app (ni-tests--app "foo" "1" (list (cons "site-lisp/foo/install.l" script))
+					      '("load-after-install" . "site-lisp/foo/install.l")))
+	      *ni-tests-dialogs*
+	      (ni-tests--read "xyzzyfoo.exe")
+	      (progn
+		;; 途中でエラーになっても元に戻す
+		(ni::install-app (ni-tests--app "bar" "1" '(("site-lisp/bar.l" . "(error \"x\")"))
+						'("load-after-install" . "site-lisp/bar.l")))
+		(length *ni-tests-dialogs*))
+	      (equal dir (default-directory)))))
+  => t => nil => "cli" => 1 => t)
+
+(deftest ni-github-install-files-top-level ()
+  "GitHub の zip の一番上の ini は、install-files に書いたときだけ入れる"
+  (let ((names '("foo.ini" "README" "site-lisp/foo.l" "site-lisp/foo/install.l")))
+    (values (mapcar #'cdr (ni::install-map-names names))
+	    (mapcar #'cdr (ni::install-map-names names '(("site-lisp/" . "site-lisp/") ("foo.ini" . ""))))))
+  => ("site-lisp/foo.l" "site-lisp/foo/install.l")
+  => ("foo.ini" "site-lisp/foo.l" "site-lisp/foo/install.l"))
+
 (deftest ni-uninstall-program-named-xyzzy ()
   "xyzzy で始まる拡張のプログラムは消し、本体は残す"
   (with-ni-tests-root
@@ -878,3 +904,218 @@
       (with-fake-functions ((get-file-attributes (path) #x420))
 	(values ok (ni-tests--error-match "リンク" (ni-tests--error (ni::check-no-links (ni-tests--path "d"))))))))
   => nil => t)
+
+;;; cab
+
+(defun ni-tests--cab (files &key (flags 0) (size-add 0))
+  "((名前 . 内容) ...) を無圧縮で入れた cab を返す。日時は 2020-01-02 03:04:06。"
+  (let ((entries "") (data ""))
+    (dolist (f files)
+      (setq entries (concat entries
+			    (ni-tests--le (+ (length (cdr f)) size-add) 4)
+			    (ni-tests--le (length data) 4)
+			    (ni-tests--le 0 2)
+			    (ni-tests--le (+ (ash 40 9) (ash 1 5) 2) 2)
+			    (ni-tests--le (+ (ash 3 11) (ash 4 5) 3) 2)
+			    (ni-tests--le #x20 2)
+			    (ed::http-string-to-bytes (car f) *encoding-sjis*)
+			    (string (code-char 0))))
+      (setq data (concat data (cdr f))))
+    (let ((start (+ 36 8 (length entries))))
+      (concat "MSCF" (ni-tests--le 0 4)
+	      (ni-tests--le (+ start 8 (length data)) 4) (ni-tests--le 0 4)
+	      (ni-tests--le 44 4) (ni-tests--le 0 4)
+	      "\x3\x1" (ni-tests--le 1 2) (ni-tests--le (length files) 2)
+	      (ni-tests--le flags 2) (ni-tests--le 0 4)
+	      ;; CFFOLDER
+	      (ni-tests--le start 4) (ni-tests--le 1 2) (ni-tests--le 0 2)
+	      entries
+	      ;; CFDATA。チェックサムは 0 なら調べられない
+	      (ni-tests--le 0 4) (ni-tests--le (length data) 2) (ni-tests--le (length data) 2)
+	      data))))
+
+(deftest ni-cab-names-and-extract ()
+  "書庫 DLL なしで、選んだファイルだけを展開する"
+  (with-ni-tests-root
+    (ni-tests--write "x.cab" (ni-tests--cab '(("site-lisp\\a b.l" . "1\n2") ("etc\\表示\\ソ.txt" . "日") ("z" . ""))))
+    (let ((cab (ni-tests--path "x.cab")))
+      (values (ni::archive-names cab)
+	      (ni::archive-extract cab '("site-lisp/a b.l" "etc/表示/ソ.txt") (ni-tests--path "out"))
+	      (directory (ni-tests--path "out") :recursive t :file-only t)
+	      (ni-tests--read "out/site-lisp/a b.l")
+	      (format-date-string "%Y-%m-%d %H:%M:%S" (file-write-time (ni-tests--path "out/site-lisp/a b.l"))))))
+  => ("site-lisp/a b.l" "etc/表示/ソ.txt" "z")
+  => t
+  => ("etc/表示/ソ.txt" "site-lisp/a b.l")
+  => "1\n2"
+  => "2020-01-02 03:04:06")
+
+(deftest ni-cab-errors ()
+  (with-ni-tests-root
+    (let ((good (ni-tests--cab '(("a" . "123") ("b" . "4")))))
+      (flet ((try (bytes)
+	       (ni-tests--write "x.cab" bytes)
+	       (ni-tests--error-match "cab を読めません"
+				      (ni-tests--error (ni::archive-extract (ni-tests--path "x.cab")
+									    (ni::archive-names (ni-tests--path "x.cab"))
+									    (ni-tests--path "out"))))))
+	(values (try good)
+		(try "MSCF")
+		(try (subseq good 0 60))
+		(try (subseq good 0 (- (length good) 2)))
+		(let ((ni::*zip-max-entries* 1)) (try good))
+		(let ((ni::*zip-max-total-size* 3)) (try good))
+		;; 失敗したあとも使える
+		(try good)))))
+  => nil => t => t => t => t => t => nil)
+
+(deftest ni-cab-refuses-long-target ()
+  "展開先の名前が長すぎるときは、短い別の場所に書かずに中止する"
+  (with-ni-tests-root
+    (let ((name (concat (make-sequence 'string 120 :initial-element #\d) "/"
+			(make-sequence 'string 120 :initial-element #\f))))
+      (ni-tests--write "x.cab" (ni-tests--cab (list (cons name "x"))))
+      (ni-tests--error-match "長すぎます"
+			     (ni-tests--error (ni::cab-extract (ni-tests--path "x.cab") (list name)
+							       (ni-tests--path "outoutoutoutoutoutoutout"))))))
+  => t)
+
+(defun ni-tests--cab-app (files)
+  (let ((app (ni-tests--app "c" "1" nil))
+	(cab (ni-tests--cab files)))
+    (ni::write-file-bytes (cdr (assoc "src" app :test #'equal)) cab)
+    (setf (cdr (assoc "sha256" app :test #'equal)) (si:sha-256 cab))
+    app))
+
+(deftest ni-install-cab ()
+  (with-ni-tests-root
+    (let* ((app (ni-tests--cab-app '(("site-lisp\\c.l" . "x") ("etc\\C" . "y"))))
+	   (r (ni::install-app app))
+	   (files (ni-tests--files)))
+      (values r files (ni::uninstall-app app) (ni-tests--files)
+	      ;; 外を指す名前があれば、何も書かない
+	      (mapcar #'(lambda (name)
+			  (ni::install-app (ni-tests--cab-app (list '("site-lisp\\c.l" . "x") (cons name "x")))))
+		      '("..\\x" "C:\\x" "\\x" "~\\x" "lisp\\x.l"))
+	      (ni-tests--files) (length *ni-tests-dialogs*))))
+  => t => ("etc/" "etc/C" "site-lisp/" "site-lisp/c.l")
+  => t => ("etc/" "site-lisp/")
+  => (nil nil nil nil nil) => ("etc/" "site-lisp/") => 5)
+
+;;; ~
+
+(deftest ni-safe-path-refuses-home ()
+  "merge-pathnames は、途中にあっても ~ をホームのフォルダにする"
+  (values
+   (remove-if-not #'ni::safe-path-p '("~" "~/a.l" "a/~/b.l" "site-lisp/~"))
+   (mapcar #'(lambda (path) (equal (merge-pathnames path "C:/base") (concat "C:/base/" path)))
+	   '("~a/b" "a/~b/c" "a~/b" "a/b~")))
+  => nil => (t t t t))
+
+(deftest ni-install-refuses-home ()
+  (with-ni-tests-root
+    (values (mapcar #'(lambda (name)
+			(ni::install-app (ni-tests--app "h" "1" (list (cons name "x")))))
+		    '("~/ni-tests-home.l" "site-lisp/~/ni-tests-home.l"))
+	    (ni-tests--files)
+	    (file-exist-p (merge-pathnames "ni-tests-home.l" (user-homedir-pathname)))))
+  => (nil nil) => nil => nil)
+
+(deftest ni-load-app-file-home ()
+  "読み込むファイルの ~/ は、xyzzy のフォルダとする。それより外は断る"
+  (with-ni-tests-root
+    (values (ni::install-app (ni-tests--app "a" "1" '(("site-lisp/a.l" . "(push :a *ni-tests-loaded*)"))
+					    '("load-after-install" . "~/site-lisp/a.l")))
+	    *ni-tests-loaded* *ni-tests-dialogs*
+	    (progn
+	      (ni::load-app-file "~/../a.l")
+	      (ni::load-app-file "~/~/site-lisp/a.l")
+	      (length *ni-tests-dialogs*))
+	    *ni-tests-loaded*))
+  => t => (:a) => nil => 2 => (:a))
+
+;;; 空のフォルダ
+
+(deftest ni-install-empty-directories ()
+  "書庫にある空のフォルダを作り、削除のときは空なら消す。中のファイルは残す"
+  (with-ni-tests-root
+    (let* ((v1 (ni-tests--app "e" "1" '(("site-lisp/" . "") ("site-lisp/e/" . "") ("site-lisp/e/ini/" . "")
+					("site-lisp/e/old/" . "") ("site-lisp/e/e.l" . "1"))))
+	   (v2 (ni-tests--app "e" "2" '(("site-lisp/e/ini/" . "") ("site-lisp/e/e.l" . "2"))))
+	   (r1 (ni::install-app v1))
+	   (f1 (ni-tests--files))
+	   (r2 (ni::install-app v2))
+	   (f2 (ni-tests--files)))
+      (values r1 f1 r2 f2
+	      (progn (ni::uninstall-app v2) (ni-tests--files))
+	      (progn
+		(ni::install-app v1)
+		(ni-tests--write "site-lisp/e/ini/user" "x")
+		(ni::uninstall-app v1)
+		(ni-tests--files))
+	      *ni-tests-dialogs*)))
+  => t => ("site-lisp/" "site-lisp/e/" "site-lisp/e/e.l" "site-lisp/e/ini/" "site-lisp/e/old/")
+  => t => ("site-lisp/" "site-lisp/e/" "site-lisp/e/e.l" "site-lisp/e/ini/")
+  => ("site-lisp/")
+  => ("site-lisp/" "site-lisp/e/" "site-lisp/e/ini/" "site-lisp/e/ini/user")
+  => nil)
+
+(deftest ni-install-empty-directories-places ()
+  "ファイルを置けない場所には、フォルダも作らない。GitHub の書庫では選んだものだけ"
+  (with-ni-tests-root
+    (values (ni::install-app (ni-tests--app "p" "1" '(("a.txt" . "x") ("../ni-tests-out/" . "") ("~/ni-tests-out/" . "")
+						      ("lisp/x/" . "") (".netinst/x/" . "") ("/" . "") ("ok/" . ""))))
+	    (ni::install-app (ni-tests--app "g" "1" '(("r-1/site-lisp/g.l" . "x") ("r-1/doc/" . ""))
+					    '("github" . "o/r")))
+	    (ni-tests--files)
+	    (ni::file-directory-p (ni-tests--path ".netinst/x"))
+	    (file-exist-p (ni-tests--path "../ni-tests-out"))
+	    (file-exist-p (merge-pathnames "ni-tests-out" (user-homedir-pathname)))))
+  => t => t => ("a.txt" "ok/" "site-lisp/" "site-lisp/g.l") => nil => nil => nil)
+
+(deftest ni-archive-directories-with-dll ()
+  "書庫 DLL の一覧にフォルダがなくても、展開したものから見つける"
+  (with-ni-tests-root
+    (let ((app (ni-tests--app "l" "1" nil))
+	  (lzh "ab-lh5-zz"))
+      (ni::write-file-bytes (cdr (assoc "src" app :test #'equal)) lzh)
+      (setf (cdr (assoc "sha256" app :test #'equal)) (si:sha-256 lzh))
+      (with-fake-functions
+	  ((list-archive (file &optional name-only)
+	     (list (list "site-lisp\\l\\l.l")))
+	   (extract-archive (file dir &rest files)
+	     (ni::write-file-bytes (merge-pathnames "site-lisp/l/l.l" dir) "x")
+	     (create-directory (merge-pathnames "site-lisp/l/ini" dir))))
+	(let* ((r (ni::install-app app))
+	       (files (ni-tests--files)))
+	  (values r files (ni::uninstall-app app) (ni-tests--files) *ni-tests-dialogs*)))))
+  => t => ("site-lisp/" "site-lisp/l/" "site-lisp/l/ini/" "site-lisp/l/l.l")
+  => t => ("site-lisp/") => nil)
+
+(deftest ni-empty-directories-shared-and-rollback ()
+  "ほかのパッケージの空のフォルダは残す。途中で失敗したら、作ったフォルダも消す"
+  (with-ni-tests-root
+    (let ((a (ni-tests--app "a" "1" '(("d/a.txt" . "x"))))
+	  (b (ni-tests--app "b" "1" '(("b.txt" . "x") ("d/" . "")))))
+      (ni::install-app a)
+      (ni::install-app b)
+      (ni::uninstall-app a)
+      (let ((shared (ni-tests--files)))
+	(ni::uninstall-app b)
+	;; ny と同じ名前のファイルがあるので、フォルダを作れない
+	(ni-tests--write "ny" "x")
+	(values shared
+		(ni::install-app (ni-tests--app "c" "1" '(("c.txt" . "x") ("nx/" . "") ("ny/z/" . ""))))
+		(length *ni-tests-dialogs*)
+		(ni-tests--files)))))
+  => ("b.txt" "d/") => nil => 1 => ("ny"))
+
+(deftest ni-install-manifest ()
+  "xyzzy.exe.manifest は本体のファイルではないので、削除も入れ直しもできる"
+  (with-ni-tests-root
+    (let ((app (ni-tests--app "luna" "1" '(("xyzzy.exe.manifest" . "x")))))
+      (values (ni::install-app app)
+	      (progn (ni::uninstall-app app) (ni-tests--files))
+	      (ni::install-app app)
+	      (ni-tests--files))))
+  => t => nil => t => ("xyzzy.exe.manifest"))

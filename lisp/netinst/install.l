@@ -33,6 +33,8 @@
 (defun safe-name-p (name)
   "NAME (フォルダかファイルの名前 1 つ) を、そのままの名前で作れるなら t を返す。"
   (and
+   ;; merge-pathnames は、途中にあっても ~ をホームのフォルダにする
+   (string/= name "~")
    ;; Windows は末尾のピリオドと空白を除くので、. .. ... も含む
    (not (string-match "[. ]$" name))
    ;; 装置の名前。拡張子や、その前の空白があっても装置になる
@@ -76,7 +78,7 @@
 (defun system-file-p (path)
   "xyzzy 本体のファイル (上書きすると起動しなくなることがある) なら t を返す。"
   (and (or (string-matchp "^lisp/" path)
-	   (string-matchp "^xyzzy\\(cli\\|env\\)?\\.\\(exe\\|wxp\\|ini\\|bug\\)" path))
+	   (string-matchp "^xyzzy\\(cli\\|env\\)?\\.\\(exe\\|wxp\\|ini\\|bug\\)$" path))
        (file-exist-p (install-path path))))
 
 (defun install-path-warning (path)
@@ -149,13 +151,21 @@
 		   (not (file-directory-p (install-path path))))
 	  (push path result))))))
 
-(defun other-installed-paths (app)
-  "APP 以外のインストール済みのパッケージのファイルのリストを返す。"
+(defun installed-directories (app)
+  "APP のファイルとして記録された、正しいフォルダのリストを返す。末尾は /。"
+  (remove-if-not #'(lambda (path)
+		     (and (string-match "/$" path)
+			  (safe-path-p (substring path 0 (1- (length path))))))
+		 (mapcar #'map-backslash-to-slash (read-installed-files app))))
+
+(defun other-installed-paths (app &optional (fn #'installed-paths))
+  "APP 以外のインストール済みのパッケージのファイルのリストを返す。FN が
+installed-directories なら、フォルダのリストを返す。"
   (let (result)
     (dolist (x *install-data* result)
       ;; 名前が同じなら、同じ記録を使っている
       (unless (app-same-name-p x app)
-	(setq result (nconc (installed-paths x) result))))))
+	(setq result (nconc (funcall fn x) result))))))
 
 (defun path-member (path list)
   (member path list :test #'string-equal))
@@ -221,14 +231,29 @@
 
 ;;; パッケージの Lisp の読み込み
 
+(defun load-app-script (file)
+  "FILE を、xyzzy のフォルダを基準にして読み込む。xyzzycli.exe などを相対パスで書いた
+スクリプトがあり、別のフォルダから起動した xyzzy では見つからない。"
+  (let* ((buffer (selected-buffer))
+	 (dir (default-directory buffer)))
+    (unwind-protect
+	(progn
+	  (set-default-directory *install-directory* buffer)
+	  (load file))
+      ;; 読み込む間に、バッファやフォルダがなくなることもある
+      (ignore-errors (set-default-directory dir buffer)))))
+
 (defun load-app-file (file)
   (when (and (stringp file)
 	     (string/= file ""))
     (let ((path (map-backslash-to-slash file)))
+      ;; ホームが xyzzy のフォルダなので、~/site-lisp/... と書いた一覧がある
+      (when (string-match "^~/" path)
+	(setq path (substring path 2)))
       (if (safe-path-p path)
 	  (when (file-exist-p (install-path path))
 	    (handler-case
-		(load (install-path path))
+		(load-app-script (install-path path))
 	      (error (c)
 		(ni-msgbox "~A を読み込めませんでした。~%~%~A"
 			   path (si:*condition-string c)))
@@ -362,6 +387,24 @@
 		  (cons (car x) path)))
 	    map)))
 
+(defun install-directories (app map stage)
+  "APP の書庫にある空のフォルダのうち、作るもののリストを返す。末尾は /。MAP は
+install-map の値で、STAGE は展開したフォルダ。設定などを保存するために、空の
+フォルダを入れてあるパッケージがある。"
+  ;; インストールするファイルを選ぶ書庫では、一覧に書かれたものだけを入れる
+  (unless (app-archive-mapped-p app)
+    (let (result)
+      (dolist (dir (archive-directories (app-src-file app) stage) (nreverse result))
+	(let ((size (length dir)))
+	  (unless (or (path-member dir result)
+		      (find-if #'(lambda (x)
+				   (and (> (length (cdr x)) size)
+					(string-equal dir (substring (cdr x) 0 size))))
+			       map)
+		      ;; ファイルを作れない場所なら、フォルダも作らない
+		      (null (ignore-errors (check-install-path (concat dir "x")))))
+	    (push dir result)))))))
+
 ;;; ファイルの置き換え
 
 (defun stage-directory ()
@@ -380,11 +423,13 @@ directory-namestring は絶対パスにするので使わない。"
   (let ((pos (position #\/ path :from-end t)))
     (and pos (subseq path 0 pos))))
 
-(defun prune-directories (paths)
-  "PATHS のファイルを消して空になったフォルダを削除する。"
+(defun prune-directories (paths &optional keeps)
+  "PATHS のファイルを消して空になったフォルダを削除する。PATHS にはフォルダ (末尾は /)
+があってもよい。KEEPS のフォルダは、空でも残す。"
   (dolist (path paths)
     (let ((dir (parent-directory path)))
       (while (and dir
+		  (not (path-member (concat dir "/") keeps))
 		  (not (member dir
 			       '("lisp" "etc" "reference" "site-lisp" "site-lisp/ni-autoload")
 			       :test #'string-equal)))
@@ -393,9 +438,10 @@ directory-namestring は絶対パスにするので使わない。"
 	  (return))
 	(setq dir (parent-directory dir))))))
 
-(defun install-replace-files (map stage olds)
+(defun install-replace-files (map stage olds &optional dirs old-dirs keeps)
   "OLDS のファイルを消し、STAGE に展開した MAP のファイルを置く。途中で失敗したら
-元に戻す。"
+元に戻す。DIRS は作る空のフォルダ、OLD-DIRS は前の版の空のフォルダ、KEEPS はほかの
+パッケージの空のフォルダ。"
   (let ((backup (backup-directory))
 	(news (mapcar #'cdr map))
 	(removes nil)
@@ -428,16 +474,21 @@ directory-namestring は絶対パスにするので使わない。"
 	    (push (cdr x) changed)
 	    (log-output "install ~A" (cdr x))
 	    (copy-file-to (merge-pathnames (car x) stage) (install-path (cdr x))))
+	  (dolist (dir dirs)
+	    (unless (file-directory-p (install-path dir))
+	      (push dir changed)
+	      (log-output "install ~A" dir)
+	      (ensure-directory (install-path dir))))
 	  (setq done t))
       (unless done
-	(install-rollback changed backup))
+	(install-rollback changed backup (append old-dirs keeps)))
       (delete-tree backup))
-    (prune-directories removes)))
+    (prune-directories (append removes old-dirs) (append dirs keeps))))
 
-(defun install-rollback (changed backup)
+(defun install-rollback (changed backup &optional keeps)
   (log-output "restoring files")
   (let (failed)
-    (dolist (path changed)
+    (dolist (path (remove-if #'(lambda (x) (string-match "/$" x)) changed))
       (let ((saved (merge-pathnames path backup)))
 	(handler-case
 	    (if (file-exist-p saved)
@@ -445,7 +496,7 @@ directory-namestring は絶対パスにするので使わない。"
 	      (delete-file (install-path path) :if-does-not-exist :skip))
 	  (error (c)
 	    (push path failed)))))
-    (prune-directories changed)
+    (prune-directories changed keeps)
     (when failed
       (ni-msgbox "次のファイルを元に戻せませんでした。~%~%~{ ~A~%~}" failed))))
 
@@ -497,10 +548,14 @@ directory-namestring は絶対パスにするので使わない。"
 		(let ((*install-status* *install-status-update*))
 		  (declare (special *install-status*))
 		  (load-before-uninstall cur)))
-	      (install-replace-files map stage
-				     (remove-if #'(lambda (path) (path-member path others))
-						olds))
-	      (install-register app (mapcar #'cdr map)))
+	      (let ((dirs (install-directories app map stage)))
+		(install-replace-files map stage
+				       (remove-if #'(lambda (path) (path-member path others))
+						  olds)
+				       dirs
+				       (and cur (installed-directories cur))
+				       (other-installed-paths app #'installed-directories))
+		(install-register app (append (mapcar #'cdr map) dirs))))
 	  (delete-tree stage))
       (error (c)
 	(return-from install-app-do (values nil (si:*condition-string c))))
@@ -531,7 +586,8 @@ directory-namestring は絶対パスにするので使わない。"
 	      (log-output "delete ~A" path))
 	  (error (c)
 	    (push path failed))))
-      (prune-directories files))
+      (prune-directories (append files (installed-directories cur))
+			 (other-installed-paths cur #'installed-directories)))
     (install-unregister cur)
     (when failed
       (ni-msgbox "次のファイルを削除できませんでした。~%xyzzy を終了してから削除してください。~%~%~{ ~A~%~}"
