@@ -55,7 +55,9 @@
 	  (unless (or (eql (string-not-equal s o) (length o))
 		      ;; "*.c" などで絞り込んだ一覧なら、入力とは一致しない
 		      (and (equal o *completion-last-string*)
-			   (completion-wildcard-start o)))
+			   (or (completion-wildcard-start o)
+			       (completion-minibuffer-wildcard-start
+				o (minibuffer-completion-type)))))
 	    (plain-error)))
 	(delete-region (point-min) (point-max))
 	(insert s))
@@ -204,11 +206,65 @@
 	    (declare (special ignored-extensions))
 	    (matches)))))))
 
-(defun do-wildcard-completion (from to string start type popup-p)
-  "STRING のワイルドカードに一致するファイルが 1 つなら、それに置き換える。
+(defvar *completion-symbol-types*
+  '(:symbol-name :function-name :command-name :variable-name :non-trivial-symbol-name))
+
+(defun completion-minibuffer-wildcard-start (string type)
+  "ミニバッファで入力したファイル名以外の STRING に * か ? があれば、それを含む名前の開始
+位置を返す。バッファでの補完 (Lisp の変数名など) では、* は普通の文字なので nil を返す。"
+  (and (not (eq type ':command-line))
+       (eq type (minibuffer-completion-type))
+       (or (member type *completion-symbol-types*)
+	   (member type '(:buffer-name :exist-buffer-name :list :list-ignore-case
+			  :char-encoding :exact-char-encoding)))
+       ;; シンボルの名前なら、パッケージの名前 (ed: など) は除く
+       (let ((start (if (member type *completion-symbol-types*)
+			(string-match "[^:]*$" string)
+		      0)))
+	 (and (string-match "[*?]" string start)
+	      start))))
+
+(defun completion-wildcard-regexp (pattern)
+  "* と ? を含む PATTERN に一致する正規表現を返す。大文字と小文字は区別しない。"
+  (let ((regexp "^")
+	(start 0))
+    (while (string-match "[*?]" pattern start)
+      (let ((pos (match-beginning 0)))
+	(setq regexp (concat regexp
+			     (regexp-quote (subseq pattern start pos))
+			     (if (char= (char pattern pos) #\*) ".*" ".")))
+	(setq start (1+ pos))))
+    (compile-regexp (concat regexp (regexp-quote (subseq pattern start)) "$") t)))
+
+(defun complete-wildcard-name (string start type compl)
+  "STRING の START からのワイルドカードに一致する、ファイル名以外の候補の一覧を返す。
+2 番目の値は、一致する候補がないときの理由。"
+  (let ((prefix (subseq string 0 start))
+	(regexp (completion-wildcard-regexp (subseq string start)))
+	(seen (make-hash-table :test #'equal)))
+    ;; 空白で始まる内部のバッファは、空白から入力したときだけ候補にする
+    (when (and (member type '(:buffer-name :exist-buffer-name))
+	       (char= (char string start) #\SPC))
+      (setq prefix " "))
+    (multiple-value-bind (result list)
+	(*do-completion prefix type nil compl)
+      (values (remove-if-not #'(lambda (name)
+				  ;; パッケージとシンボルに同じ名前があれば、1 つにする
+				  (and (string-match regexp name)
+				       (not (gethash name seen))
+				       (setf (gethash name seen) t)))
+			      list)
+	      (if (eq result :no-completions)
+		  result
+		:no-match)))))
+
+(defun do-wildcard-completion (from to string start type popup-p &optional compl)
+  "STRING のワイルドカードに一致する候補が 1 つなら、それに置き換える。
 2 つ以上なら、入力はそのままにして一覧を表示する。"
   (multiple-value-bind (list reason)
-      (complete-wildcard-file-name string start type)
+      (if (member type '(:file-name :exist-file-name :file-name-list :directory-name))
+	  (complete-wildcard-file-name string start type)
+	(complete-wildcard-name string start type compl))
     (let ((prefix (subseq string 0 start)))
       (cond ((null list)
 	     reason)
@@ -266,9 +322,10 @@
 		      result)))
 	      ;; "*.c" という名前がなければ、ワイルドカードとして絞り込む
 	      ((and (eq result :no-match)
-		    file-type-p
-		    (setq start (completion-wildcard-start string)))
-	       (do-wildcard-completion from to string start type popup-p))
+		    (setq start (if file-type-p
+				    (completion-wildcard-start string)
+				  (completion-minibuffer-wildcard-start string type))))
+	       (do-wildcard-completion from to string start type popup-p compl))
 	      (t result))))))
 
 (defun build-executable-list ()
