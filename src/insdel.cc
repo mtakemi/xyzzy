@@ -1081,9 +1081,18 @@ make_cf_text_sjis (CLIPBOARDTEXT &clp, lisp string)
         {
           if (code_charset (cc) == ccs_cp932)
             *b++ = cc >> 8;
+          else if (s < se - 1 && char_pair_p (cc, s[1]))
+            {
+              // 絵文字など。Shift_JIS にはない
+              cc = '?';
+              s++;
+            }
           else
             {
-              Char c2 = wc2cp932 (i2w (cc));
+              ucs2_t wc = i2w (cc);
+              // wc2cp932 は、サロゲートをそのまま返す
+              Char c2 = (wc == ucs2_t (-1) || utf16_surrogate_high_p (wc) || utf16_surrogate_low_p (wc)
+                         ? Char (-1) : wc2cp932 (wc));
               if (c2 != Char (-1))
                 {
                   cc = c2;
@@ -1167,6 +1176,69 @@ make_cf_wtext (CLIPBOARDTEXT &clp, lisp string)
   return 1;
 }
 
+// 内部の文字列をそのまま渡す形式。ドラッグ & ドロップ (DnD.cc) と同じもの
+static UINT
+xyzzy_text_format ()
+{
+  static UINT fmt;
+  if (!fmt)
+    fmt = RegisterClipboardFormat ("xyzzy internal text");
+  return fmt;
+}
+
+struct xyzzytext
+{
+  int size;
+  Char data[1];
+};
+
+static int
+make_xyzzytext (CLIPBOARDTEXT &clp, lisp string)
+{
+  int l = xstring_length (string);
+  clp.fmt = xyzzy_text_format ();
+  xyzzytext *p = (xyzzytext *)galloc (clp, offsetof (xyzzytext, data) + sizeof (Char) * l);
+  if (!p)
+    return 0;
+  p->size = l;
+  bcopy (xstring_contents (string), p->data, l);
+  GlobalUnlock (clp.hgl);
+  return 1;
+}
+
+/// <summary>
+/// クリップボードに xyzzy の形式の文字列があれば、LSTRING に入れて 1 を返す。なければ -1。
+/// ほかのプログラムも置けるので、大きさを確かめる。
+/// </summary>
+static int
+get_xyzzytext (lisp lstring)
+{
+  HGLOBAL hgl = GetClipboardData (xyzzy_text_format ());
+  if (!hgl)
+    return -1;
+  const xyzzytext *p = (const xyzzytext *)GlobalLock (hgl);
+  if (!p)
+    return -1;
+  int r = -1;
+  size_t size = GlobalSize (hgl);
+  if (size >= offsetof (xyzzytext, data) && p->size > 0
+      && size_t (p->size) <= (size - offsetof (xyzzytext, data)) / sizeof (Char))
+    {
+      Char *b = (Char *)malloc (p->size * sizeof *b);
+      if (!b)
+        r = 0;
+      else
+        {
+          bcopy (p->data, b, p->size);
+          xstring_contents (lstring) = b;
+          xstring_length (lstring) = p->size;
+          r = 1;
+        }
+    }
+  GlobalUnlock (hgl);
+  return r;
+}
+
 int
 make_clipboard_text (CLIPBOARDTEXT &clp, lisp string, int req)
 {
@@ -1197,7 +1269,8 @@ Fcopy_to_clipboard (lisp string)
   if (!xstring_length (string))
     return Qnil;
 
-  CLIPBOARDTEXT clp[2];
+  // 先に置いたものほど、get-clipboard-data やほかのプログラムに優先される
+  CLIPBOARDTEXT clp[3];
   bzero (clp, sizeof clp);
   lisp encoding = symbol_value (Vclipboard_char_encoding, selected_buffer ());
   if (encoding_utf16_p (encoding))
@@ -1207,8 +1280,23 @@ Fcopy_to_clipboard (lisp string)
     }
   else if (encoding_sjis_p (encoding) || encoding_auto_detect_p (encoding))
     {
-      if (!make_cf_text_sjis (clp[0], string))
-        FEstorage_error ();
+      // Shift_JIS で表せる文字だけなら、今までと同じ文字列に戻るように、Shift_JIS を先に
+      // 置く。表せない文字があれば、xyzzy に貼り付けたときに元に戻る形式を先に置く
+      const Char *s = xstring_contents (string);
+      const Char *const se = s + xstring_length (string);
+      for (; s < se && (SBCP (*s) || code_charset (*s) == ccs_cp932); s++)
+        ;
+      int ok = (s == se
+                ? make_cf_text_sjis (clp[0], string) && make_cf_wtext (clp[1], string)
+                : (make_xyzzytext (clp[0], string) && make_cf_wtext (clp[1], string)
+                   && make_cf_text_sjis (clp[2], string)));
+      if (!ok)
+        {
+          for (int i = 0; i < numberof (clp); i++)
+            if (clp[i].hgl)
+              GlobalFree (clp[i].hgl);
+          FEstorage_error ();
+        }
     }
   else
     {
@@ -1498,6 +1586,8 @@ Fget_clipboard_data ()
       if (encoding_utf16_p (encoding))
         result = get_clipboatd_data (CF_UNICODETEXT, lstring,
                                      xchar_encoding_utf_cjk (encoding));
+      else if (encoding_sjis_p (encoding) || encoding_auto_detect_p (encoding))
+        result = get_xyzzytext (lstring);
       if (result == -1)
         {
           UINT fmt = 0;

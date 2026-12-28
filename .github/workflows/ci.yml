@@ -59,4 +59,7 @@ jobs:
       # ダイアログが出ると xyzzy が終了しないので、時間を区切る
       - name: Test
         run: call run-tests.bat -batch
+        env:
+          # クリップボードを書き換えるテストも実行する
+          XYZZY_TEST_CLIPBOARD: 1
         timeout-minutes: 15
