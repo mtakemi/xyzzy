@@ -141,7 +141,13 @@
   (make-local-variable '*find-error-scanner*)
   (setq *find-error-scanner* scanner))
 
-(defun scan-files-sync (pattern buffer temp scanner file dir &optional source)
+;; リモートのファイルを順に返す関数 (拡張の :grep-source)。ローカルなら nil。scan-files-sync と
+;; scan-files-async も、拡張が包んだり置き換えたりできるように、0.2.2.235 と同じ引数の
+;; ままにして、この変数で渡す
+(defvar *scan-files-source* nil)
+
+(defun scan-files-sync (pattern buffer temp scanner file dir
+			&aux (source *scan-files-source*) (*scan-files-source* nil))
   (unwind-protect
       (let ((dirlist (cond (source nil)
 			   ((consp dir) (glob-expand-list dir))
@@ -276,7 +282,8 @@
 			 (stop-async-grep))))))))
 	(and update (refresh-screen)))))
 
-(defun scan-files-async (pattern buffer temp scanner file dir &optional source)
+(defun scan-files-async (pattern buffer temp scanner file dir
+			 &aux (source *scan-files-source*) (*scan-files-source* nil))
   (let* ((dirlist (cond (source nil)
 			((consp dir) (glob-expand-list dir))
 			(t (glob-expand dir))))
@@ -323,10 +330,11 @@
 	(setq pattern (compile-regexp pattern *grep-case-fold-search*)))
       (let ((temp (create-new-buffer "*grep temp*"))
 	    (scanner (grep-scanner pattern *grep-case-fold-search*
-				   *grep-word-search*)))
+				   *grep-word-search*))
+	    (*scan-files-source* source))
 	(if async
-	    (scan-files-async pattern buffer temp scanner file dir source)
-	  (scan-files-sync pattern buffer temp scanner file dir source))))))
+	    (scan-files-async pattern buffer temp scanner file dir)
+	  (scan-files-sync pattern buffer temp scanner file dir))))))
 
 (defun grep-dialog-1 (template dirlist)
   (interactive)

@@ -211,9 +211,10 @@
       (when buffer
 	(ed:delete-buffer buffer)))))
 
-(defun compile-file-1 (filename is)
+(defun compile-file-1 (filename is &optional encoding)
+  ;; .lc は、ソースの文字コードに関係なく、いつも Shift_JIS (:canonical) で書き出す。
+  ;; ENCODING は使わない (0.2.2.235 と同じ引数で呼ぶ拡張のために残している)
   (setq filename (namestring filename))
-  ;; .lc は、ソースの文字コードに関係なく、いつも Shift_JIS (:canonical) で書き出す
   (with-open-file (os (compile-file-pathname filename)
 		      :direction :output
 		      :if-exists :supersede

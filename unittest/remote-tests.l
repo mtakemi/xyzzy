@@ -248,6 +248,40 @@
   => ("/fake:x:/b.txt:1:bar\n" t)
   => ("/fake:x:/a.txt" "/fake:x:/b.txt" "/fake:x:/a.txt" "/fake:x:/b.txt"))
 
+(deftest remote-grep-scan-files-sync-async-wrapped ()
+  "scan-files-sync / scan-files-async を 0.2.2.235 と同じ 6 引数の関数で包んでいても、
+リモートのファイルを調べる。フックなどから呼んだ Grep には、リモートのファイルを見せない"
+  (with-remote-tests-handler (("a.txt" "foo") ("b.txt" "bar"))
+    (let* ((ed::*grep-regexp-search* nil) (ed::*grep-subdir* nil)
+	   (sync-definition #'ed::scan-files-sync)
+	   (async-definition #'ed::scan-files-async)
+	   (sources nil)
+	   (ed::*before-grepd-hook* (list #'(lambda (&rest args)
+					      (push ed::*scan-files-source* sources)))))
+      (declare (special ed::*grep-regexp-search* ed::*grep-subdir* ed::*before-grepd-hook*
+			ed::*scan-files-source*))
+      (with-fake-functions
+	  ((ed::scan-files-sync (pattern buffer temp scanner file dir)
+	     (funcall sync-definition pattern buffer temp scanner file dir))
+	   (ed::scan-files-async (pattern buffer temp scanner file dir)
+	     (funcall async-definition pattern buffer temp scanner file dir)))
+	(flet ((grep (async)
+		 (ed::scan-files "bar" (quote ("*")) "/fake:x:/" async)
+		 (set-buffer "*grep*")
+		 (let ((limit (+ (get-internal-real-time) (* 10 internal-time-units-per-second))))
+		   (while (and ed::async-grep-timer-callback
+			       (< (get-internal-real-time) limit))
+		     (do-events)
+		     (sleep-for 0.01)))
+		 (prog1 (buffer-substring (point-min) (point-max))
+		   (ed::stop-async-grep)
+		   (delete-buffer "*grep*"))))
+	  (values (grep nil) (grep t) sources ed::*scan-files-source*)))))
+  => "/fake:x:/b.txt:1:bar\n"
+  => "/fake:x:/b.txt:1:bar\n"
+  => (nil nil)
+  => nil)
+
 (deftest remote-shell-and-terminal ()
   "シェルと端末は、拡張に任せる"
   (with-remote-tests-handler (("a.txt" "abc"))

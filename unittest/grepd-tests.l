@@ -88,3 +88,26 @@ FILES には、調べたファイルの名前 (フォルダを除く) が入る�
       (values result (sort files #'string<))))
   => "b.txt:1:bar\n"
   => ("a.txt" "b.txt"))
+
+(defun grepd-tests--wrapped-scan (async)
+  "scan-files-sync と scan-files-async を、0.2.2.235 と同じ 6 引数の関数で包んで Grep する。
+結果と、包んだ関数が呼ばれた順を返す。"
+  (let ((sync-definition #'ed::scan-files-sync)
+	(async-definition #'ed::scan-files-async)
+	(calls nil))
+    (with-fake-functions
+	((ed::scan-files-sync (pattern buffer temp scanner file dir)
+	   (push :sync calls)
+	   (funcall sync-definition pattern buffer temp scanner file dir))
+	 (ed::scan-files-async (pattern buffer temp scanner file dir)
+	   (push :async calls)
+	   (funcall async-definition pattern buffer temp scanner file dir)))
+      (let ((result (grepd-tests--grep async)))
+	(list result calls)))))
+
+(deftest grepd-scan-files-sync-async-wrapped ()
+  "拡張が scan-files-sync / scan-files-async を 6 引数の関数で包んでいても動く"
+  (values (grepd-tests--wrapped-scan nil)
+	  (grepd-tests--wrapped-scan t))
+  => ("b.txt:1:bar\n" (:sync))
+  => ("b.txt:1:bar\n" (:async)))
