@@ -83,3 +83,51 @@
      (list (fileio-tests--read file) (logand (get-file-attributes file) 6))))
   => ("xyz" 2)
   => ("region" 2))
+
+(defun fileio-tests--save-with-backup-directory (chars by-copying)
+  "長さが CHARS 文字で実在しないフォルダにバックアップを作るようにして保存し、
+(結果 自動保存の結果 内容 フォルダにあるファイル) を返す。"
+  (with-fileio-tests-file (file 32)
+    (let ((buffer nil)
+	  (backup-dir (concat "C:/" (make-sequence 'string (- chars 4)
+						   :initial-element #\あ) "/"))
+	  result auto-save)
+      (unwind-protect
+	  (save-excursion
+	    (find-file file)
+	    (setq buffer (selected-buffer))
+	    (make-local-variable 'make-backup-files)
+	    (setq make-backup-files t)
+	    (make-local-variable 'backup-by-copying)
+	    (setq backup-by-copying by-copying)
+	    (make-local-variable 'ed::*make-backup-filename-hook*)
+	    (setq ed::*make-backup-filename-hook* #'(lambda (name) backup-dir))
+	    (make-local-variable 'ed::*auto-save-to-backup-directory*)
+	    (setq ed::*auto-save-to-backup-directory* t)
+	    (goto-char (point-max))
+	    (insert "X")
+	    (setq auto-save (handler-case (progn (do-auto-save) :done)
+			      (error () :error)))
+	    (setq result (handler-case (progn (save-buffer) :saved)
+			   (error () :error))))
+	(when buffer
+	  (set-buffer-modified-p nil buffer)
+	  (delete-buffer buffer)))
+      (list result auto-save (fileio-tests--read file)
+	    (directory dir :file-only t)))))
+
+(deftest save-with-too-long-backup-directory ()
+  "バックアップ先が長すぎるときは、異常終了せずにエラーにし、元のファイルを変えない"
+  ;; 「あ」は 2 バイト。510 文字では、ファイル名を足すと 1024 バイトを超える
+  (list (fileio-tests--save-with-backup-directory 100 nil)
+	(fileio-tests--save-with-backup-directory 509 nil)
+	(fileio-tests--save-with-backup-directory 510 nil)
+	(fileio-tests--save-with-backup-directory 511 nil)
+	(fileio-tests--save-with-backup-directory 510 t)
+	(fileio-tests--save-with-backup-directory 600 nil))
+  => ((:error :done "abc" ("test.txt"))
+      (:error :done "abc" ("test.txt"))
+      (:error :done "abc" ("test.txt"))
+      (:error :done "abc" ("test.txt"))
+      (:error :done "abc" ("test.txt"))
+      (:error :done "abc" ("test.txt"))))

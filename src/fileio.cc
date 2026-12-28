@@ -570,17 +570,51 @@ make_temp_file_name (char *dir, const char *prefix, const char *suffix,
   if (serial == -1)
     serial = u_long (GetTickCount () * GetCurrentProcessId ()) % max_serial;
 
+  if (!prefix)
+    prefix = "~xyz";
+  if (!suffix)
+    suffix = "tmp";
+
+  // DIR は PATH_MAX + 1 バイトの領域
+  if (strlen (dir) + strlen (prefix) + strlen ("XXXX.") + strlen (suffix) > PATH_MAX)
+    {
+      SetLastError (ERROR_FILENAME_EXCED_RANGE);
+      return 0;
+    }
+
   char *d = dir + strlen (dir);
-  sprintf (d, "%sXXXX.%s",
-           prefix ? prefix : "~xyz", suffix ? suffix : "tmp");
-  d += prefix ? strlen (prefix) : 4;
+  sprintf (d, "%sXXXX.%s", prefix, suffix);
+  d += strlen (prefix);
 
   return make_temp_file_name (dir, d, dirp, tmpl, 4, serial, max_serial);
 }
 
+/// <summary>
+/// ディレクトリ DIR にファイル NAME のバックアップを作るとき、番号などを足した名前が
+/// PATH_MAX に収まれば true。DIR の末尾に / がない場合も含めて計算する。
+/// </summary>
+static bool
+backup_name_fits_p (size_t dir_length, size_t name_length)
+{
+  // バックアップの名前にできないときに使う %BACKUP%~ と、足すことがある .999~ や #
+  const size_t min_name = 9, max_suffix = 8;
+  return dir_length + 1 + max (name_length, min_name) + max_suffix <= PATH_MAX;
+}
+
+/// <summary>
+/// ORIGINAL のバックアップを作るファイル名 (番号などを足す前のもの) を、PATH_MAX + 1
+/// バイトの領域 BACKUP に入れる。作れないとき (長すぎるときも) は 0 を返す。
+/// </summary>
 static int
 backup_dirname (char *backup, const char *original, Buffer *bp)
 {
+  const char *name = find_last_slash (original);
+  if (!name)
+    return 0;
+  name++;
+  if (!backup_name_fits_p (name - original, strlen (name)))
+    return 0;
+
   strcpy (backup, original);
   lisp hook = symbol_value (Vmake_backup_filename_hook, bp);
   if (hook == Qunbound || hook == Qnil)
@@ -597,10 +631,9 @@ backup_dirname (char *backup, const char *original, Buffer *bp)
         return 0;
       if (p[1])
         strcat (p, "/");
-      p = find_last_slash (original);
-      if (!p)
+      if (!backup_name_fits_p (strlen (backup), strlen (name)))
         return 0;
-      strcat (backup, p + 1);
+      strcat (backup, name);
     }
   catch (nonlocal_jump &)
     {

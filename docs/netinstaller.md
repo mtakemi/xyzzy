@@ -27,11 +27,12 @@ Masashi Hattori 氏の [NetInstaller for xyzzy](https://github.com/torihat/ni) �
 
 ### 必要なもの
 
-zip と https には、ほかに必要なものはありません。zip 以外の書庫には、書庫 DLL が必要です。
+zip、cab、https には、ほかに必要なものはありません。それ以外の書庫には、書庫 DLL が必要です。
 
 | 形式 | 64bit 版の xyzzy で使う DLL |
 |---|---|
 | zip | 不要 |
+| cab | 不要 |
 | lzh | UnLha64x.dll |
 | tar.gz (tgz) | tar64.dll |
 | 7z | 7-zip64.dll |
@@ -94,7 +95,7 @@ Windows の設定の取得と、NTLM などの認証には対応していませ�
 
 次のものはインストールできません。
 
-  * xyzzy のフォルダの外に書き込むもの
+  * xyzzy のフォルダの外に書き込むもの (`..` や `~` のフォルダを含む名前)
   * lisp/ の下など、xyzzy 本体のファイルを置き換えるもの
   * 起動時に自動で読み込まれるもの (`.xyzzy`、`siteinit.l`)
   * Shift_JIS にない文字や、Windows で特別な意味になる名前 (`nul`、`NETINS~1` など) を含むもの
@@ -126,7 +127,7 @@ ni-autoload と ni-before-uninstall は消さないでください。パッケ�
   * 取得と展開が済んでからファイルを置き換え、途中で失敗したら元に戻します
   * 更新したとき、古い `.lc` を残しません
   * サイトの名前ではなく、登録した URL でサイトを見分けます。ほかのサイトのパッケージの「更新」にはなりません
-  * 削除したとき、空になったフォルダも削除します
+  * 削除したとき、空になったフォルダも削除します。書庫に空のフォルダがあれば、以前と同じように作ります
   * サイトの一覧を更新できなくても、登録と前の一覧を残します
   * 古いサイトの多くは閉鎖されています。また、古い拡張には 64bit 版で動かないものがあります ([64bit 版への移行ガイド](x64-migration.md))
 
@@ -181,7 +182,7 @@ ni-autoload と ni-before-uninstall は消さないでください。パッケ�
 
 xyzzy のフォルダに展開する形にします (例: `site-lisp/foo-mode.l`)。起動時に読み込む設定は、`site-lisp/ni-autoload/サイト名/パッケージ名.l` に置きます。更新すると置き換わるので、利用者が書き換えるものは入れないでください。
 
-`load-after-install` のファイルでバイトコンパイルなどをしてファイルを作ったら、記録に加えてください。加えないと、削除したときに残ります。
+`load-after-install` のファイルでバイトコンパイルなどをしてファイルを作ったら、記録に加えてください。加えないと、削除したときに残ります。相対パスは、xyzzy のフォルダが基準です。`load-after-install` と `load-before-uninstall` の `~/` も、xyzzy のフォルダを指します。
 
 ```lisp
 (ni::add-installed-files '("site-lisp/foo-mode.lc"))
@@ -207,7 +208,7 @@ xyzzy のフォルダに展開する形にします (例: `site-lisp/foo-mode.l`
   * `ref` はタグ、ブランチ、コミットです。省略すると既定のブランチになります
   * zip の先頭のフォルダ (`repo-ref/`) は自動で外します。GitHub 以外の zip では、`("archive-root" . "dir/")` で外すフォルダを指定できます
   * `install-files` は、インストールするファイルとインストール先です。`/` で終わるものはフォルダです
-  * `install-files` がなければ、`site-lisp/` `etc/` `reference/` の下を入れます。`site-lisp/` がなければ、一番上の `*.l` (テスト用を除く) と、それと同じ名前のフォルダを `site-lisp/` に入れます
+  * `install-files` がなければ、`site-lisp/` `etc/` `reference/` の下を入れます。`site-lisp/` がなければ、一番上の `*.l` (テスト用を除く) と、それと同じ名前のフォルダを `site-lisp/` に入れます。それ以外 (一番上の `*.ini` や空のフォルダなど) は入らないので、必要なら `install-files` に書いてください (例: `("foo.ini" . "")` は xyzzy のフォルダに入れる)
 
 ブランチを指定すると内容が変わるので、ハッシュは書けません。利用者には、インストールのたびに確認が出ます。GitHub がタグの zip を作り直すと、内容が同じでもハッシュが変わることがあります。確実にするには、自分で作った zip を Release に添付して、`src` に書いてください。
 

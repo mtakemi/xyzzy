@@ -2,25 +2,25 @@
 setlocal
 
 REM Updates src/zlib (zlib.lib for x86 / x64 Release / Debug, zlib.h and zconf.h).
-REM Uses curl.exe and tar.exe (included in Windows 10 and later).
+REM Uses curl.exe and tar.exe of Windows (10 and later), not those of Git in PATH.
 REM The downloaded file is used only after its SHA-256 is verified.
 
-set ZLIBVER=1.3.1
-set ZLIBSHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+set ZLIBVER=1.4
+set ZLIBSHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 set ZLIBURL=https://zlib.net/fossils/zlib-%ZLIBVER%.tar.gz
 set MISCDIR=%~dp0
 set ZLIBDIST=%~dp0..\src\zlib
 set WORK=%TEMP%\xyzzy-zlib-%RANDOM%%RANDOM%
 
 mkdir "%WORK%" || exit /b 1
-curl -fsSL -o "%WORK%\zlib.tar.gz" %ZLIBURL% || goto error
+"%SystemRoot%\System32\curl.exe" -fsSL -o "%WORK%\zlib.tar.gz" %ZLIBURL% || goto error
 
 set HASH=
 for /f "skip=1 delims=" %%h in ('certutil -hashfile "%WORK%\zlib.tar.gz" SHA256') do if not defined HASH set "HASH=%%h"
 set "HASH=%HASH: =%"
 if /i not "%HASH%"=="%ZLIBSHA256%" goto hash_error
 
-tar -xzf "%WORK%\zlib.tar.gz" -C "%WORK%" || goto error
+"%SystemRoot%\System32\tar.exe" -xzf "%WORK%\zlib.tar.gz" -C "%WORK%" || goto error
 
 call :build x86 -MT Release || goto error
 call :build x86 -MTd Debug || goto error

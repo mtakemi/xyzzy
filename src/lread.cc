@@ -2235,7 +2235,8 @@ compiled_lisp_file_p (const char *path)
 /// (see lisp_source_encoding; without a declaration, the whole file has to be
 /// valid UTF-8, see japanese_utf8_text_p) is decoded and returned as a string
 /// input stream; any other file is returned as a file stream in the canonical
-/// encoding (Shift_JIS), as before.
+/// encoding (Shift_JIS), as before.  A compiled file (.lc) is always read in the
+/// canonical encoding, whatever its first line says.
 /// </summary>
 /// <param name="filename">The file to open.</param>
 /// <param name="if_does_not_exist">As for open.</param>
@@ -2254,6 +2255,11 @@ open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
 
   char path[PATH_MAX + 1];
   pathname2cstr (*pathname, path);
+  // .lc はいつも Shift_JIS で書き出される。0.2.2.235 などの mc-compile-file が
+  // 1 行目に書いた Encoding は、元のソースのものなので見ない
+  if (compiled_lisp_file_p (path))
+    return stream;
+
   struct closer
     {
       FILE *fp;
@@ -2265,9 +2271,7 @@ open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
   size_t headl = fread (head, 1, sizeof head, f.fp);
   size_t skip;
   source_encoding source = lisp_source_encoding (head, headl, &skip);
-  // .lc はいつも Shift_JIS で書き出される
-  if (source == source_canonical
-      || (source == source_unspecified && compiled_lisp_file_p (path)))
+  if (source == source_canonical)
     return stream;
 
   protect_gc gcpro1 (stream);

@@ -4103,10 +4103,14 @@ print_condition (lisp cc)
     }
 }
 
+/// <summary>
+/// 飛び先のデータがエラーか中断 (Qtoplevel) なら、その内容を表示する。handler-case などが
+/// go や return-from で抜けるときのジャンプでは、id はコンディションではないので何もしない。
+/// </summary>
 void
 print_condition (nonlocal_data *nld)
 {
-  if (nld->type != Qexit_this_level)
+  if (nld->type == Qtoplevel)
     print_condition (nld->id);
 }
 
