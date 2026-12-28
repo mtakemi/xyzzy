@@ -874,6 +874,7 @@ static symbols sys[] =
   /* appid.cc */
   MAKE_SYMBOL2Q (app-user-model-id),
   SI_DEFUN3 (*app-user-model-id, 0, 0, 0),
+  SI_DEFUN3 (*set-jump-list, 3, 1, 0),
 
   /* buffer.cc */
   SI_DEFUN3 (*create-wait-object, 0, 0, 0),

@@ -3,6 +3,8 @@
 #include "com.h"
 #include "oleconv.h"
 #include "sysdep.h"
+#include "safe_ptr.h"
+#include "jumplist.h"
 
 static void
 set_desc (IShellLinkW *sl, lisp ldesc)
@@ -116,6 +118,68 @@ Fcreate_shortcut (lisp lobject, lisp llink, lisp keys)
   ole_error (pf->Save (wide_path (path), 1));
 
   return Qt;
+}
+
+static void
+add_removed_item (const wchar_t *path, void *arg)
+{
+  size_t l = wcslen (path) * 4 + 1;
+  safe_ptr <char> b = new char [l];
+  path_from_utf16 (b, l, path);
+  map_backsl_to_sl (b);
+  lisp &list = *static_cast <lisp *> (arg);
+  list = xcons (make_path_string (b), list);
+}
+
+// タスクバーのジャンプリストを ITEMS ((表示する名前 . パス) のリスト) にする
+lisp
+Fsi_set_jump_list (lisp lprogram, lisp lcategory, lisp litems, lisp lappid)
+{
+  check_string (lcategory);
+  if (!lappid || lappid == Qnil)
+    lappid = xsymbol_value (Qapp_user_model_id);
+  check_string (lappid);
+
+  char program[PATH_MAX + 1], icon[PATH_MAX + 1];
+  pathname2cstr (lprogram, program);
+  WINFS::GetModuleFileName (0, icon, sizeof icon);
+
+  int n = 0;
+  size_t nchars = 0;
+  for (lisp p = litems; consp (p); p = xcdr (p), n++)
+    {
+      lisp x = xcar (p);
+      check_cons (x);
+      check_string (xcar (x));
+      check_string (xcdr (x));
+      nchars += xstring_length (xcar (x)) + xstring_length (xcdr (x)) + 2;
+    }
+
+  safe_ptr <jump_list_item> items = new jump_list_item [n + 1];
+  safe_ptr <wchar_t> buf = new wchar_t [nchars + 1];
+  wchar_t *b = buf;
+  int i = 0;
+  for (lisp p = litems; consp (p); p = xcdr (p), i++)
+    {
+      lisp x = xcar (p);
+      items[i].title = b;
+      b = reinterpret_cast <wchar_t *> (i2w (xcar (x), reinterpret_cast <ucs2_t *> (b))) + 1;
+      items[i].path = b;
+      b = reinterpret_cast <wchar_t *> (i2w (xcdr (x), reinterpret_cast <ucs2_t *> (b))) + 1;
+      for (wchar_t *q = const_cast <wchar_t *> (items[i].path); *q; q++)
+        if (*q == '/')
+          *q = '\\';
+    }
+
+  lisp removed = Qnil;
+  protect_gc gcpro (removed);
+  HRESULT hr = set_jump_list (I2W (lappid), I2W (lcategory),
+                              wide_path (program, INT_MAX), wide_path (icon, INT_MAX),
+                              items, n, add_removed_item, &removed);
+  ole_error (hr);
+  multiple_value::count () = 2;
+  multiple_value::value (1) = Fnreverse (removed);
+  return boole (hr == S_OK);
 }
 
 lisp

@@ -29234,6 +29234,62 @@ xyzzyを他のウィンドウの最前面に表示します。
 </chapter>
 
 <chapter>
+<title>*jump-list-file-count*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+タスクバーのジャンプリストに表示する、最近使ったファイルの数です。初期値は 10 です。
+nil か 0 にすると表示しません。
+Windows の設定などによって、実際に表示される数はこれより少ないことがあります。
+</description>
+<seealso>update-jump-list</seealso>
+<section>ファイルシステム</section>
+<file>jumplist.l</file>
+</chapter>
+
+<chapter>
+<title>update-jump-list</title>
+<type>Function</type>
+<arguments>update-jump-list</arguments>
+<package>editor</package>
+<description>
+タスクバーのジャンプリスト(アイコンを右クリックしたときの一覧)を、最近使ったファイルの
+履歴に合わせて更新します。ファイルを開くと自動で更新されるので、普通は実行する必要は
+ありません。
+
+一覧からファイルを選ぶと、実行中の xyzzy で開きます。実行していなければ、xyzzy を起動して
+開きます。リモートのファイルは表示しません。
+</description>
+<seealso>*jump-list-file-count*</seealso>
+<section>ファイルシステム</section>
+<file>jumplist.l</file>
+</chapter>
+
+<chapter>
+<title>si:*set-jump-list</title>
+<type>Function</type>
+<arguments>*set-jump-list PROGRAM CATEGORY ITEMS &amp;optional APP-USER-MODEL-ID</arguments>
+<package>system</package>
+<description>
+タスクバーのジャンプリストを ITEMS にします。ITEMS が nil なら消します。
+
+  PROGRAM           : 項目を選んだときに起動するプログラム。ファイルのパスを渡します。
+  CATEGORY          : 項目の見出し
+  ITEMS             : (表示する名前 . ファイルのパス) のリスト
+  APP-USER-MODEL-ID : 省略すると xyzzy のもの
+
+2 つの値を返します。1 つ目は、Windows の設定で最近使ったファイルを表示しないようにして
+いるときは nil、それ以外は t です。2 つ目は、前回のあとに利用者が一覧から削除したファイルの
+リストです。これらは ITEMS にあっても表示しません。
+</description>
+<seealso>update-jump-list</seealso>
+<seealso>si:*app-user-model-id</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:*app-user-model-id</title>
 <type>Function</type>
 <arguments>*app-user-model-id</arguments>

@@ -51,6 +51,7 @@
 (si:*load-library "select") (gc)
 (si:*load-library "menu") (gc)
 (si:*load-library "app-menu") (gc)
+(si:*load-library "jumplist") (gc)
 (si:*load-library "mouse") (gc)
 (si:*load-library "gmark") (gc)
 (si:*load-library "tags") (gc)

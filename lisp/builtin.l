@@ -650,6 +650,7 @@
 (si::defun-builtin delete-registry-tree ())
 (si::defun-builtin performance-counter ())
 (si::defun-builtin *app-user-model-id ())
+(si::defun-builtin *set-jump-list (program category items &optional app-user-model-id))
 (si::defun-builtin uuid-create (&key :sequential))
 (si::defun-builtin octet-length (string &key :encoding :start :end))
 (si::defun-builtin get-key-state (vkey))

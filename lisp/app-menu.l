@@ -573,6 +573,7 @@
 	(incf count)))))
 
 (defun add-file-history-to-menu ()
+  (jump-list-history-changed)
   (when (menup *app-menu*)
     (add-lru-menu *recent-file-popup-menu*
 		  *minibuffer-file-name-history*
