@@ -89,22 +89,35 @@
       (goto-char (point-min))
       (funcall scanner))))
 
-(defun scan-files-1 (file pattern buffer scanner &optional contents)
-  (let ((output (and contents
-		     (buffer-stream-p *standard-output*)
-		     (buffer-stream-buffer *standard-output*)))
-	(found (progn
-		 (scan-files-select file buffer contents)
-		 (save-excursion
-		   (goto-char (point-min))
-		   (message "scanning (~A)" file)
-		   (cond (*grep-name-only*
-			  (when (funcall scanner)
-			    (princ file)
-			    (terpri)
-			    t))
-			 (t
-			  (grep-scan-file file scanner)))))))
+;; scan-files-1 が調べるファイルの中身 (scan-files-select の CONTENTS)。scan-files-1 は、
+;; 拡張 (xdoc2txt など) が 0.2.2.235 と同じ 4 引数の関数で包むので、引数を増やさずに
+;; この変数で渡す
+(defvar *scan-files-contents* nil)
+
+(defun scan-files-with-contents (file pattern buffer scanner contents)
+  "中身が CONTENTS の FILE を scan-files-1 で調べる。CONTENTS が nil ならローカルのファイル。"
+  (let ((*scan-files-contents* contents))
+    (scan-files-1 file pattern buffer scanner)))
+
+(defun scan-files-1 (file pattern buffer scanner)
+  (let* ((contents *scan-files-contents*)
+	 ;; 調べている間に動くタイマーなどの scan-files-1 に、この中身を見せない
+	 (*scan-files-contents* nil)
+	 (output (and contents
+		      (buffer-stream-p *standard-output*)
+		      (buffer-stream-buffer *standard-output*)))
+	 (found (progn
+		  (scan-files-select file buffer contents)
+		  (save-excursion
+		    (goto-char (point-min))
+		    (message "scanning (~A)" file)
+		    (cond (*grep-name-only*
+			   (when (funcall scanner)
+			     (princ file)
+			     (terpri)
+			     t))
+			  (t
+			   (grep-scan-file file scanner)))))))
     (when (and found output)
       (save-excursion
 	(set-buffer output)
@@ -146,7 +159,7 @@
 		 (found nil)
 		 tick
 		 (scan #'(lambda (f &optional contents)
-			   (when (scan-files-1 f pattern temp scanner contents)
+			   (when (scan-files-with-contents f pattern temp scanner contents)
 			     (setq found t))
 			   (when found
 			     (setq tick (get-internal-real-time))
@@ -245,7 +258,7 @@
 			 (setq update nil))
 			((stringp file)
 			 (with-output-to-buffer (buffer (point-max))
-			   (cond ((not (scan-files-1 file pattern temp scanner contents))
+			   (cond ((not (scan-files-with-contents file pattern temp scanner contents))
 				  (setq update nil))
 				 (update
 				  (let ((tick (get-internal-real-time)))
