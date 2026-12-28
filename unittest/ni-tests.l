@@ -4,6 +4,7 @@
 ;;; ネットワークには接続しない。ファイルは一時フォルダだけに書く。
 
 (require "ni/setup")
+(require "foreign")
 
 (defvar *ni-tests-root* nil)
 (defvar *ni-tests-dialogs* nil)
@@ -937,18 +938,34 @@
 (deftest ni-cab-names-and-extract ()
   "書庫 DLL なしで、選んだファイルだけを展開する"
   (with-ni-tests-root
-    (ni-tests--write "x.cab" (ni-tests--cab '(("site-lisp\\a b.l" . "1\n2") ("etc\\表示\\ソ.txt" . "日") ("z" . ""))))
+    (ni-tests--write "x.cab" (ni-tests--cab '(("site-lisp\\a b.l" . "1\n2") ("etc\\表示\\ソ.txt" . "日") ("etc\\c.txt" . "3") ("z" . ""))))
     (let ((cab (ni-tests--path "x.cab")))
       (values (ni::archive-names cab)
-	      (ni::archive-extract cab '("site-lisp/a b.l" "etc/表示/ソ.txt") (ni-tests--path "out"))
+	      (ni::archive-extract cab '("site-lisp/a b.l" "etc/c.txt") (ni-tests--path "out"))
 	      (directory (ni-tests--path "out") :recursive t :file-only t)
 	      (ni-tests--read "out/site-lisp/a b.l")
 	      (format-date-string "%Y-%m-%d %H:%M:%S" (file-write-time (ni-tests--path "out/site-lisp/a b.l"))))))
-  => ("site-lisp/a b.l" "etc/表示/ソ.txt" "z")
+  => ("site-lisp/a b.l" "etc/表示/ソ.txt" "etc/c.txt" "z")
   => t
-  => ("etc/表示/ソ.txt" "site-lisp/a b.l")
+  => ("etc/c.txt" "site-lisp/a b.l")
   => "1\n2"
   => "2020-01-02 03:04:06")
+
+(c:define-dll-entry
+  c:u_int
+  ni-tests--get-acp ()
+  "kernel32" "GetACP")
+
+(deftest ni-cab-extract-japanese-name ()
+  "2 バイト目が \\ の文字を含む名前でも展開する。日本語版でない Windows (CI など) では、
+xyzzy がそのようなフォルダを作れないので確かめない。"
+  (or (/= (ni-tests--get-acp) 932)
+      (with-ni-tests-root
+	(ni-tests--write "x.cab" (ni-tests--cab '(("etc\\表示\\ソ.txt" . "日") ("z" . ""))))
+	(ni::archive-extract (ni-tests--path "x.cab") '("etc/表示/ソ.txt") (ni-tests--path "out"))
+	(equal (directory (ni-tests--path "out") :recursive t :file-only t)
+	       '("etc/表示/ソ.txt"))))
+  => t)
 
 (deftest ni-cab-errors ()
   (with-ni-tests-root
