@@ -22,7 +22,7 @@
 (defun grepd-tests--grep (async &optional name-only)
   "一時フォルダの a.txt (foo) と b.txt (bar) から bar を探した結果を返す。フォルダの名前は除く。"
   (with-temp-dirs (dir)
-    (let ((root (append-trail-slash dir))
+    (let ((root (append-trail-slash (truename dir)))	; glob-expand は短い名前を展開できない
 	  (ed::*grep-regexp-search* nil)
 	  (ed::*grep-case-fold-search* nil)
 	  (ed::*grep-word-search* nil)

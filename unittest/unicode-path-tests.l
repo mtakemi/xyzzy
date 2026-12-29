@@ -47,7 +47,9 @@
     (delete-directory dir)))
 
 (defmacro with-unicode-path-dir ((dir) &body body)
-  `(let ((,dir (append-trail-slash (make-temp-file-name "u" nil nil t))))
+  `(let ((,dir (append-trail-slash
+	       ;; TEMP が短い名前 (RUNNER~1 など) でも、長い名前で比べる
+	       (truename (make-temp-file-name "u" nil nil t)))))
      (unwind-protect
 	 (save-window-excursion ,@body)
        (unicode-path-tests--cleanup ,dir))))
@@ -288,6 +290,6 @@
   (mapcar #'(lambda (path)
 	      (handler-case (open path :direction :probe)
 		(error (c)
-		  (and (string-match "アクセスが拒否" (format nil "~A" c)) :denied))))
+		  (if (typep c 'access-denied) :denied c))))
 	  '("/" "C:/" "\\"))
   => (:denied :denied :denied))

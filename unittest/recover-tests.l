@@ -19,7 +19,7 @@
 (defmacro with-recover-files ((file auto) (text auto-text) answer &body body)
   "FILE と、それより新しい自動保存のファイル AUTO を作って BODY を実行する。TEXT が nil
 なら FILE は作らない。確認には ANSWER を返し、回数を asked に数える。"
-  `(let* ((dir (make-temp-file-name "rec" nil nil t))
+  `(let* ((dir (truename (make-temp-file-name "rec" nil nil t)))
 	  (,file (merge-pathnames "a b.txt" dir))
 	  (,auto (merge-pathnames "#a b.txt#" dir))
 	  (asked 0))
