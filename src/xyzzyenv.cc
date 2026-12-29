@@ -1,33 +1,25 @@
 // コマンドラインの文字を失わないように、wchar_t で扱う
 #include <windows.h>
 #include <malloc.h>
+#include <wchar.h>
 
 typedef unsigned long u_long;
 
 static wchar_t *
 skip_token (wchar_t *p)
 {
-  if (*p == '"')
-    {
-      for (p++; *p && *p != '"'; p++)
-        ;
-      if (*p == '"')
-        p++;
-    }
-  else
-    {
-      for (; *p && *p != ' ' && *p != '\t'; p++)
-        ;
-    }
-  return p;
+  if (*p != '"')
+    return p + wcscspn (p, L" \t");
+
+  p++;
+  p += wcscspn (p, L"\"");
+  return *p == '"' ? p + 1 : p;
 }
 
 static wchar_t *
 skip_white (wchar_t *p)
 {
-  for (; *p == ' ' || *p == '\t'; p++)
-    ;
-  return p;
+  return p + wcsspn (p, L" \t");
 }
 
 static wchar_t *
