@@ -3,6 +3,7 @@
 #include "xyzzycli.h"
 #include "listen.h"
 #include "path-escape.h"
+#include "sudohelp.h"
 
 #define PACK_VERSION(MAJ, MIN) MAKELONG ((MIN), (MAJ))
 
@@ -535,6 +536,10 @@ read_config (config &cf)
 int WINAPI
 WinMain (HINSTANCE hinst, HINSTANCE, LPSTR, int cmdshow)
 {
+  int code;
+  if (sudo_helper_main (code))
+    ExitProcess (code);
+
   config cf;
   read_config (cf);
 

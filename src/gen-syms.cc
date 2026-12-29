@@ -2303,6 +2303,7 @@ static symbols ed[] =
   MAKE_SYMBOL2 (*before-save-buffer-hook*),
   MAKE_SYMBOL2 (*after-save-buffer-hook*),
   MAKE_SYMBOL2 (*save-buffer-no-filenames-hook*),
+  MAKE_SYMBOL2 (*write-visited-file-hook*),
 
   /* package.cc */
   DEFUN3 (lookup-symbol, 2, 1, 0),

@@ -166,6 +166,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\sudohelp.cc" />
     <ClCompile Include="..\src\xyzzycli.cc" />
   </ItemGroup>
   <ItemGroup>
@@ -173,6 +174,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\listen.h" />
+    <ClInclude Include="..\src\path-escape.h" />
+    <ClInclude Include="..\src\sudohelp.h" />
     <ClInclude Include="..\src\targetver.h" />
     <ClInclude Include="..\src\xyzzycli.h" />
   </ItemGroup>

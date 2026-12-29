@@ -174,7 +174,8 @@ find-file-default-encoding にする。"
 	 (not (eq other encoding))
 	 ;; Linux では UTF-8 でよい
 	 (not (wsl-file-name-p filename))
-	 (not (remote-file-name-p filename))
+	 (or (not (remote-file-name-p filename))
+	     (remote-file-local-name-p filename))
 	 (not (buffer-ascii-only-p))
 	 ;; Shift_JIS にない文字があれば、変えると失われる
 	 (or (not (eq other *encoding-sjis*))

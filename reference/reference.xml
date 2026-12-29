@@ -2727,6 +2727,33 @@ count-matches が 0 だったら無いとか。
 </chapter>
 
 <chapter>
+<title>*write-visited-file-hook*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+save-buffer がファイルに書き込む直前に、書き込みの代わりをする関数を登録します。
+
+関数は、保存するバッファをカレントバッファにして、文字コードと改行コード (整数) を引数に
+して呼ばれます。関数が書き込んだら、書き込んだ行数を返してください。save-buffer は自分では
+書き込まずに (バックアップも作りません)、変更フラグのクリアや *after-save-buffer-hook* の
+実行など、書き込んだあとの処理をします。nil を返すと、次の関数を呼び、すべて nil なら普通に
+書き込みます。書き込めなかったときは、エラーにしてください。
+
+/sudo:: で開いたファイルを、管理者権限で保存するのに使っています。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
+</description>
+<seealso>save-buffer</seealso>
+<seealso>*before-save-buffer-hook*</seealso>
+<seealso>*after-save-buffer-hook*</seealso>
+<seealso>run-hook-with-args-until-success</seealso>
+<section>変数と定数</section>
+<file></file>
+</chapter>
+
+<chapter>
 <title>*xyzzyenv-show-flag*</title>
 <type>Variable</type>
 <arguments></arguments>
@@ -13755,6 +13782,12 @@ SEQUENCEのそれぞれをITEMに置換えます。元のSEQUENCEは置き換え
   FILENAME : ファイル名、またはファイル名のリストです。
   ENCODING : ファイルの文字コードを指定します。
   NOMSG    : non-nil でステータスバーに状況などを出力しなくなります。
+
+/sudo::C:/Windows/System32/drivers/etc/hosts のように、前に /sudo:: を付けると、管理者権限が
+必要なファイルを編集できます。保存するとき (普通には読めないファイルなら、開くときも) に、
+Windows の sudo を使って管理者権限になり、Windows の確認画面がファイルごとに 1 回出ます。
+Windows 11 24H2 以降で、設定の「sudo を有効にする」がオンのときに使えます (sudo のモードは
+既定の「新しいウィンドウ」のままでかまいません)。ファイラーと Grep には対応していません (0.2.2.303 から)。
 </description>
 <seealso>find-other-file</seealso>
 <seealso>find-file-other-window</seealso>
@@ -45610,7 +45643,7 @@ nil なら、open-terminal は Windows Terminal があっても普通のコン�
 <chapter>
 <title>register-remote-file-handler</title>
 <type>Function</type>
-<arguments>register-remote-file-handler METHODS HANDLER</arguments>
+<arguments>register-remote-file-handler METHODS HANDLER &amp;key :local</arguments>
 <package>editor</package>
 <description>
 /方式:場所:パス (/ssh:HOST:PATH など) という名前のファイルを扱う関数を登録します。
@@ -45621,6 +45654,8 @@ nil なら、open-terminal は Windows Terminal があっても普通のコン�
             小文字の英数字と - と _ を使えます。
             すでに登録してある方式は、置き換えます。
   HANDLER : 操作の名前 (キーワード) と、その引数で呼ばれる関数 (シンボル) です。
+  :local  : non-nil なら、このマシンのファイルを扱う方式です。名前は、場所のない
+            /方式::パス にします (0.2.2.303 から)。
 
 操作の一覧は、lisp/remote.l の先頭のコメントにあります。
 

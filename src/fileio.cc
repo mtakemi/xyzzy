@@ -1159,6 +1159,28 @@ public:
   void cancel_lock () {locked = 0;}
 };
 
+/// <summary>
+/// バッファの内容を NLINES 行、ファイルに書き込んだあとの処理をする。
+/// </summary>
+void
+Buffer::visited_file_written (int nlines)
+{
+  delete_auto_save_file ();
+  b_modified = 0;
+  b_need_auto_save = 0;
+  b_modtime.file_modtime (lfile_name, 0);
+  modify_mode_line ();
+  maybe_modify_buffer_bar ();
+
+  lisp flock = symbol_value (Slock_file, this);
+  if (flock != Qnil && flock != Kedit)
+    lock_file ();
+
+  save_modtime_undo (b_modtime);
+
+  format_message (MFwrote_n_lines, nlines);
+}
+
 lisp
 Buffer::save_buffer (lisp encoding, lisp eol)
 {
@@ -1201,6 +1223,29 @@ Buffer::save_buffer (lisp encoding, lisp eol)
   if (!modtime.voidp () && modtime != b_modtime
       && !yes_or_no_p (Mdisk_file_has_changed))
     FEsilent_quit ();
+
+  lisp write_hook = symbol_value (Vwrite_visited_file_hook, this);
+  if (write_hook != Qnil && write_hook != Qunbound)
+    {
+      keep_lock lock (this);
+      lisp lbuffer = lbp;
+      lisp args = xcons (wr_param.encoding, xcons (make_fixnum (wr_param.eol), Qnil));
+      protect_gc gcpro (args);
+      r = Frun_hook_with_args_until_success (Vwrite_visited_file_hook, args);
+      if (!xbuffer_bp (lbuffer))
+        {
+          // 書き込みを待つ間に消された
+          lock.cancel_lock ();
+          return Qt;
+        }
+      if (r != Qnil)
+        {
+          lock.cancel_lock ();
+          visited_file_written (short_int_p (r) ? xshort_int_value (r) : 0);
+          run_hook (Vafter_save_buffer_hook);
+          return Qt;
+        }
+    }
 
   char tmpname[PATH_MAX + 1];
   char backup[PATH_MAX + 1];
@@ -1353,20 +1398,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
       lock.cancel_lock ();
     }
 
-  delete_auto_save_file ();
-  b_modified = 0;
-  b_need_auto_save = 0;
-  b_modtime.file_modtime (lfile_name, 0);
-  modify_mode_line ();
-  maybe_modify_buffer_bar ();
-
-  lisp flock = symbol_value (Slock_file, this);
-  if (flock != Qnil && flock != Kedit)
-    lock_file ();
-
-  save_modtime_undo (b_modtime);
-
-  format_message (MFwrote_n_lines, nlines);
+  visited_file_written (nlines);
 
   if (backup_result)
     warn_msgbox (message_code (backup_result), make_path_string (backup));

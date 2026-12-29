@@ -668,6 +668,7 @@ struct Buffer
   void delete_auto_save_file ();
   int make_backup_file_name (char *, const char *);
   lisp save_buffer (lisp encoding, lisp eol);
+  void visited_file_written (int nlines);
 
   void goto_char (Point &, point_t) const;
   int line_forward (Point &, long) const;
