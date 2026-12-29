@@ -111,3 +111,27 @@
 (deftest set-jump-list-type-error ()
   (si:*set-jump-list "xyzzycli.exe" "テスト" '("C:/b.txt") *jumplist-tests-app-id*)
   !! type-error)
+
+;; テストなどで起動した xyzzy は、いつもの一覧を変えない
+(deftest jump-list-disabled-by-environment ()
+  (let ((old (si:getenv "XYZZY_NO_JUMP_LIST"))
+	(called 0))
+    (unwind-protect
+	(with-jumplist-tests ('("C:/a.txt"))
+	  (with-fake-functions
+	      ((ed:update-jump-list () (incf called)))
+	    (mapcar #'(lambda (value)
+			(si:putenv "XYZZY_NO_JUMP_LIST" value)
+			(setq called 0)
+			(setq ed::*jump-list-pending* t)
+			(ed::jump-list-timer)
+			called)
+		    '("1" nil))))
+      (si:putenv "XYZZY_NO_JUMP_LIST" old)))
+  => (0 1))
+
+;; このテストを動かしている xyzzy と、そこから起動した xyzzy も同じ
+(deftest jump-list-disabled-in-tests ()
+  (list (ed::jump-list-disabled-p)
+	(eval-in-another-xyzzy '(ed::jump-list-disabled-p) :options "-q"))
+  => (t t))

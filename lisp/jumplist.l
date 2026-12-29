@@ -79,8 +79,16 @@ Windows の設定などで、実際に表示される数はこれより少ない
 	(pushnew file *jump-list-removed-files* :test #'jump-list-same-file-p))
       shown)))
 
+(defun jump-list-disabled-p ()
+  "環境変数 XYZZY_NO_JUMP_LIST が設定されていれば t を返す。ジャンプリストは、フォルダの違う
+xyzzy でも共通なので、テストなどで一時的に起動した xyzzy が、いつもの一覧を消さないようにする。"
+  (let ((value (si:getenv "XYZZY_NO_JUMP_LIST")))
+    (and value (string/= value "") t)))
+
 (defun jump-list-timer ()
-  (when *jump-list-pending*
+  "履歴が変わっていれば、ジャンプリストを更新する。ファイルを開いたあとと、終了するときに呼ぶ。"
+  (when (and *jump-list-pending*
+	     (not (jump-list-disabled-p)))
     (ignore-errors (update-jump-list))))
 
 (defun jump-list-history-changed ()
