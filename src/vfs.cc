@@ -441,6 +441,11 @@ WINFS::CreateFile (LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode,
                    DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
 {
   wide_path w (lpFileName);
+  // CreateFileW は、末尾が \ だと調べずに ERROR_PATH_NOT_FOUND にする。C:/ などを開いたときの
+  // エラーが変わらないように、末尾の / は元のまま渡す
+  size_t l = wcslen (w);
+  if (l && lpFileName[strlen (lpFileName) - 1] == '/' && wcsncmp (w, L"\\\\?\\", 4))
+    w.str ()[l - 1] = '/';
   HANDLE r = ::CreateFileW (w, dwDesiredAccess, dwShareMode, lpSecurityAttributes,
                            dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
   if (r != INVALID_HANDLE_VALUE)

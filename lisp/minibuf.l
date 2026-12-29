@@ -170,13 +170,15 @@
 	 (number 0))
     (when file-p
       (setq input (map-backslash-to-slash input))
-      ;; 最初に入っていたディレクトリに続けて入力した部分
+      ;; 最初に入っていたディレクトリに続けて入力した部分。何も入力していなければ探さない
+      ;; (空の文字列の compile-regexp は nil を返すので、string-match がエラーになる)
       (when (and (stringp default)
 		 (string/= default ""))
 	(setq default (map-backslash-to-slash default))
 	(let ((mismatch (string-not-equal default input)))
-	  (when (or (null mismatch)
-		    (= mismatch (length default)))
+	  (when (and mismatch
+		     (= mismatch (length default))
+		     (> (length input) (length default)))
 	    (push (subseq input (length default)) regexps)))))
     (push input regexps)
     (setq regexps (mapcar #'(lambda (s) (compile-regexp (regexp-quote s) fold))

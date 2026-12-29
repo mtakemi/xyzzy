@@ -281,3 +281,13 @@
 (deftest long-path-too-long ()
   (file-exist-p (concat "c:/" (make-sequence 'string 1100 :initial-element #\x)))
   !! simple-error)
+
+;; ルートを開いたときのエラーは、Unicode 版の API にしても 0.2.2.235 と同じ
+;; (ERROR_PATH_NOT_FOUND になると、:probe がエラーにならずに nil を返す)
+(deftest open-root-directory ()
+  (mapcar #'(lambda (path)
+	      (handler-case (open path :direction :probe)
+		(error (c)
+		  (and (string-match "アクセスが拒否" (format nil "~A" c)) :denied))))
+	  '("/" "C:/" "\\"))
+  => (:denied :denied :denied))

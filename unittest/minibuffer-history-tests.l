@@ -201,3 +201,142 @@
 (deftest minibuffer-isearch-then-history ()
   (minibuffer-history-tests--read ((string #\C-r) "main" (string #\RET) (string #\C-Up)))
   => "D:/doc/memo.txt")
+
+;;; 何も入力せずにたどる。最初に入っているフォルダ名だけでも、エラーにならないこと
+
+(deftest minibuffer-history-default-only ()
+  (list (minibuffer-history-tests--files "C:/src/" "C:/src/")
+	(minibuffer-history-tests--files "D:/none/" "D:/none/")
+	(minibuffer-history-tests--files "C:/sr" "C:/src/")
+	(minibuffer-history-tests--files "" "C:/src/"))
+  => (("C:/src/main.c" "C:/src/memory.c")
+      nil
+      ("C:/src/main.c" "C:/src/memory.c")
+      ("C:/src/main.c" "D:/doc/memo.txt" "/ssh:dev:/home/a/Memo-remote.txt" "C:/src/memory.c")))
+
+(deftest minibuffer-history-read-untouched ()
+  (let* ((new (merge-pathnames "new.txt" (si:system-root)))
+	 (old (merge-pathnames "old.txt" (si:system-root)))
+	 (*minibuffer-history-tests-files* (list "C:/src/main.c" new "D:/doc/memo.txt" old)))
+    (declare (special *minibuffer-history-tests-files*))
+    (list (equal (minibuffer-history-tests--read ((string #\Up))) new)
+	  (equal (minibuffer-history-tests--read ((string #\C-p))) new)
+	  (equal (minibuffer-history-tests--read ((string #\M-p) (string #\M-p))) old)
+	  (equal (minibuffer-history-tests--read ((string #\C-p) (string #\C-p) (string #\C-n))) new)
+	  (equal (minibuffer-history-tests--read ((string #\Up) (string #\Down) "x"))
+		 (merge-pathnames "x" (si:system-root)))))
+  => (t t t t t))
+
+;;; 入力の種類、入力した文字列、履歴の有無と、履歴をたどるキーの組み合わせをすべて試す。
+;;; 候補がないときの警告音 (plain-error) 以外のエラーが出たら、その組み合わせを返す。
+
+(defvar *minibuffer-history-tests-commands* nil)
+(defvar *minibuffer-history-tests-errors* nil)
+(defvar *minibuffer-history-tests-count* 0)
+
+(defvar *minibuffer-history-tests-readers*
+  '((read-file-name "p: ")
+    (read-file-name "p: " :default "C:/src/")
+    (read-file-name "p: " :default "/ssh:dev:/etc/")
+    (read-file-name-list "p: ")
+    (read-exist-file-name "p: ")
+    (read-directory-name "p: ")
+    (read-buffer-name "p: ")
+    (read-buffer-name "p: " :default "*scratch*")
+    (read-exist-buffer-name "p: ")
+    (read-command-name "p: ")
+    (read-function-name "p: ")
+    (read-variable-name "p: ")
+    (read-symbol-name "p: ")
+    (read-string "p: ")
+    (read-string "p: " :default "me" :history 'ed::search)
+    (read-string "p: " :history 'ed::execute)
+    (read-integer "p: ")
+    (read-sexp "p: ")
+    (read-char-encoding "p: ")
+    (completing-read "p: " '("a" "b") :default "a")))
+
+(defun minibuffer-history-tests--run-commands ()
+  (interactive)
+  (dolist (command *minibuffer-history-tests-commands*)
+    (incf *minibuffer-history-tests-count*)
+    (handler-case
+	(cond ((stringp command)
+	       ;; 入れ替える
+	       (delete-region (point-min) (point-max))
+	       (insert command))
+	      ((consp command)
+	       ;; 最初に入っていたものに続けて入力する
+	       (when (pre-selection-p)
+		 (delete-region (point-min) (point-max)))
+	       (insert (car command)))
+	      (t
+	       (call-interactively command)))
+      (plain-error (c) nil)
+      (error (c)
+	(push (list command (format nil "~A" c)) *minibuffer-history-tests-errors*))))
+  (ed::quit-recursive-edit))
+
+(defun minibuffer-history-tests--try-all (reader history)
+  (let ((up 'ed::minibuffer-previous-line-or-search-history)
+	(down 'ed::minibuffer-next-line-or-search-history)
+	(c-up 'ed::minibuffer-previous-line-or-history)
+	(c-down 'ed::minibuffer-next-line-or-history))
+    (let ((*minibuffer-file-name-history* history)
+	  (*minibuffer-directory-name-history* history)
+	  (*minibuffer-search-string-history* history)
+	  (*minibuffer-buffer-name-history* history)
+	  (*minibuffer-symbol-name-history* history)
+	  (*minibuffer-lisp-sexp-history* history)
+	  (*minibuffer-execute-history* history)
+	  (*minibuffer-default-history* history))
+      (declare (special *minibuffer-file-name-history*
+			*minibuffer-directory-name-history*
+			*minibuffer-search-string-history*
+			*minibuffer-buffer-name-history*
+			*minibuffer-symbol-name-history*
+			*minibuffer-lisp-sexp-history*
+			*minibuffer-execute-history*
+			*minibuffer-default-history*))
+      (with-temp-buffer
+	(set-default-directory (si:system-root))
+	(setf (symbol-function 'minibuffer-history-tests--command)
+	      #'(lambda () (interactive) (eval reader)))
+	(let ((map (make-sparse-keymap)))
+	  (define-key map #\F20 'minibuffer-history-tests--command)
+	  (use-keymap map))
+	(let ((keys (list up up up down down down c-up up c-down down)))
+	  (dolist (commands (list (append keys
+					  (mapcan #'(lambda (typed) (cons typed (copy-list keys)))
+						  '("" "me" "C:/src/" "[" "\\")))
+				  (cons '("me") keys)
+				  (cons '("\\") keys)))
+	    (setq *minibuffer-history-tests-commands* commands)
+	    (handler-case
+		(command-execute (concat (string #\F20) (string #\F19)))
+	      (quit (c) nil))))))))
+
+(deftest minibuffer-history-no-unexpected-errors ()
+  (let ((maps (list ed::minibuffer-local-map
+		    ed::minibuffer-local-completion-map
+		    ed::minibuffer-local-must-match-map
+		    ed::minibuffer-local-command-line-map))
+	;; run-tests.bat の -trace は、警告音のたびに呼び出し履歴を書き出して遅い
+	(si:*trace-on-error* nil))
+    (declare (special si:*trace-on-error*))
+    (setq *minibuffer-history-tests-errors* nil)
+    (setq *minibuffer-history-tests-count* 0)
+    (dolist (map maps)
+      (define-key map #\F19 'minibuffer-history-tests--run-commands))
+    (unwind-protect
+	(dolist (reader *minibuffer-history-tests-readers*)
+	  (dolist (history (list *minibuffer-history-tests-files* nil))
+	    (let ((before *minibuffer-history-tests-errors*))
+	      (minibuffer-history-tests--try-all reader history)
+	      (unless (eq before *minibuffer-history-tests-errors*)
+		(push reader *minibuffer-history-tests-errors*)))))
+      (dolist (map maps)
+	(undefine-key map #\F19)))
+    ;; 数も確かめて、何も実行しないまま成功することを防ぐ
+    (list *minibuffer-history-tests-errors* *minibuffer-history-tests-count*))
+  => (nil 3480))

@@ -169,3 +169,89 @@
       (find-file file nil t)
       (list made (recover-tests--text))))
   => (t "日本語😀a\n"))
+
+;;; 自動保存を別のディレクトリに置く設定 (backup.l)
+
+(require "backup")
+;; 読み込んだだけで、ほかのテストのバックアップの動きが変わらないようにする
+(setq ed::*make-backup-filename-hook* nil)
+
+(defmacro with-recover-backup-directory ((backup hierarchic) &body body)
+  "自動保存とバックアップを、まだない BACKUP の下に置く設定で BODY を実行する。"
+  `(let ((,backup (make-temp-file-name "bak" nil nil t))
+	 (vars '(ed::*make-backup-filename-hook* ed:*backup-directory*
+		 ed:*hierarchic-backup-directory* ed::*auto-save-to-backup-directory*))
+	 (values nil))
+     (setq values (mapcar #'symbol-value vars))
+     (delete-directory ,backup)
+     (unwind-protect
+	 (progn
+	   (mapc #'set vars (list #'ed::make-backup-directory-hook ,backup ,hierarchic t))
+	   ,@body)
+       (mapc #'set vars values)
+       (when (file-directory-p ,backup)
+	 (dolist (f (directory ,backup :absolute t :recursive t :file-only t))
+	   (delete-file f))
+	 (dolist (d (sort (directory ,backup :absolute t :recursive t :directory-only t)
+			  #'> :key #'length))
+	   (delete-directory d))
+	 (delete-directory ,backup)))))
+
+;; ファイルを開いただけでは、保存先のディレクトリを作らない
+(deftest find-file-recover-backup-directory-not-created ()
+  (with-recover-backup-directory (backup t)
+    (with-recover-files (file auto) ("a\n" nil) t
+      (find-file file nil t)
+      (list (recover-tests--text) recover-tests--asked (file-exist-p backup)
+	    (progn (insert "b") (do-auto-save t)
+	      (length (directory backup :recursive t :file-only t))))))
+  => ("a\n" 0 nil 1))
+
+(deftest find-file-recover-backup-directory ()
+  (with-recover-backup-directory (backup t)
+    (with-recover-files (file auto) ("old\n" nil) t
+      (find-file file nil t)
+      (let ((name (auto-save-file-name)))
+	(delete-buffer (selected-buffer))
+	(recover-tests--write name "new\n")
+	(find-file file nil t)
+	(list (recover-tests--text) recover-tests--asked
+	      (not (string-match "共通" recover-tests--message))))))
+  => ("new\n" 1 t))
+
+;; 1 つのディレクトリにまとめる設定なら、別のファイルのものかもしれないことを知らせる
+(deftest find-file-recover-shared-directory ()
+  (with-recover-backup-directory (backup nil)
+    (with-recover-files (file auto) ("old\n" nil) nil
+      (find-file file nil t)
+      (let ((name (auto-save-file-name)))
+	(delete-buffer (selected-buffer))
+	(recover-tests--write name "new\n")
+	(find-file file nil t)
+	(list (recover-tests--text) recover-tests--asked
+	      (and (string-match "共通" recover-tests--message) t)))))
+  => ("old\n" 1 t))
+
+;; その設定で新しいファイルを作るときは、確認しない
+(deftest find-file-recover-shared-directory-new-file ()
+  (with-recover-backup-directory (backup nil)
+    (with-recover-files (file auto) (nil nil) t
+      (find-file file nil t)
+      (let ((name (auto-save-file-name)))
+	(delete-buffer (selected-buffer))
+	(recover-tests--write name "new\n")
+	(find-file file nil t)
+	(list (recover-tests--text) recover-tests--asked))))
+  => ("" 0))
+
+;; 利用者が作ったフックは何をするか分からないので、ファイルを開いただけでは呼ばない
+(deftest find-file-recover-user-hook ()
+  (with-recover-backup-directory (backup t)
+    (let ((called 0))
+      (setq ed::*make-backup-filename-hook* #'(lambda (name) (incf called) nil))
+      (with-recover-files (file auto) ("old\n" "new\n") t
+	(find-file file nil t)
+	(list called recover-tests--asked
+	      (progn (recover-this-file) (recover-tests--text))
+	      (> called 0)))))
+  => (0 0 "new\n" t))

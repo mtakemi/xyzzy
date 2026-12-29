@@ -41753,6 +41753,11 @@ non-nil なら、ファイルを開くときに、そのファイルより新し
 復元するかを確認します。初期値は t です。
 
 ファイルがない(一度も保存していない)場合も確認します。内容が同じ場合は確認しません。
+
+自動セーブファイルを 1 つのディレクトリにまとめる設定(backup.l)では、別のディレクトリにある同じ
+名前のファイルのものかもしれないことを、確認のときに知らせます。*make-backup-filename-hook* に
+自分で作った関数を設定している場合は、ファイルを開いたときには確認しません(recover-this-file で
+復元できます)。
 </description>
 <seealso>recover-this-file</seealso>
 <seealso>find-file</seealso>
