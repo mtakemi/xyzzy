@@ -29242,6 +29242,9 @@ xyzzyを他のウィンドウの最前面に表示します。
 タスクバーのジャンプリストに表示する、最近使ったファイルの数です。初期値は 10 です。
 nil か 0 にすると表示しません。
 Windows の設定などによって、実際に表示される数はこれより少ないことがあります。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>update-jump-list</seealso>
 <section>ファイルシステム</section>
@@ -29260,6 +29263,9 @@ Windows の設定などによって、実際に表示される数はこれより
 
 一覧からファイルを選ぶと、実行中の xyzzy で開きます。実行していなければ、xyzzy を起動して
 開きます。リモートのファイルは表示しません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>*jump-list-file-count*</seealso>
 <section>ファイルシステム</section>
@@ -29282,6 +29288,9 @@ Windows の設定などによって、実際に表示される数はこれより
 2 つの値を返します。1 つ目は、Windows の設定で最近使ったファイルを表示しないようにして
 いるときは nil、それ以外は t です。2 つ目は、前回のあとに利用者が一覧から削除したファイルの
 リストです。これらは ITEMS にあっても表示しません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>update-jump-list</seealso>
 <seealso>si:*app-user-model-id</seealso>
@@ -40267,6 +40276,9 @@ FN と逆の結果（not）を返す関数を作り、その関数を返しま�
 <description>
 BUFFER を自動セーブするときのファイル名を返します。
 ファイル名のないバッファなら nil を返します。ファイルがあるとは限りません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>do-auto-save</seealso>
 <seealso>delete-auto-save-file</seealso>
@@ -41734,6 +41746,9 @@ FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できま�
 
 ファイルを開いたときに、そのファイルより新しい自動セーブファイルがあれば、復元するかを
 確認します。そのときに復元しなかった場合に使います。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>*find-file-check-auto-save-file*</seealso>
 <seealso>auto-save-file-name</seealso>
@@ -41758,6 +41773,9 @@ non-nil なら、ファイルを開くときに、そのファイルより新し
 名前のファイルのものかもしれないことを、確認のときに知らせます。*make-backup-filename-hook* に
 自分で作った関数を設定している場合は、ファイルを開いたときには確認しません(recover-this-file で
 復元できます)。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>recover-this-file</seealso>
 <seealso>find-file</seealso>
@@ -45402,6 +45420,9 @@ PATHは絶対パスで指定します。すでにあるときはエラーにな�
 
 絵文字などの U+10000 以降の文字と、タイ文字など内部の文字がない文字は、バッファの中では
 2文字分になります。forward-char などの関数は、今までどおり 2 と数えます。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
 </description>
 <seealso>forward-char</seealso>
 <section>ポジション</section>

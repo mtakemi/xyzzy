@@ -16,7 +16,7 @@ Emacs っぽいテキストエディタのようなものです。
 64bit 版への移行、リモートのファイルを扱う拡張への対応、セキュリティの改善などを加えています。
 オリジナルの開発者とは関係がないので、不具合は[こちらの Issues](https://github.com/mtakemi/xyzzy/issues) に報告してください。
 
-  * 変更点: [リリースノート](docs/release-note-0.2.2.301.md)
+  * 変更点: [リリースノート](docs/release-note-0.2.2.302.md)
   * ダウンロード: [Releases](https://github.com/mtakemi/xyzzy/releases)
 
 
