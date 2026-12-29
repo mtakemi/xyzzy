@@ -6,6 +6,8 @@
 ;;; 正しく、かなや漢字を含むときだけ UTF-8 で読む。それ以外は従来どおり
 ;;; Shift_JIS で読む (src/lread.cc の open_lisp_source)。
 
+(require "compile")
+
 (defvar *load-encoding-tests-value* nil)
 (defvar *load-encoding-tests-path* nil)
 
@@ -255,3 +257,31 @@ Shift_JIS なので、見ない"
 	    ";;; -*- Mode: Lisp; Encoding: Shift_JIS; -*-\n"
 	    ";;; -*- Mode: Lisp; Encoding: EUC-JP; -*-\n"))
   => ("日本語～－表ソ" "日本語～－表ソ" "日本語～－表ソ" "日本語～－表ソ"))
+
+(deftest compile-file-1-accepts-encoding ()
+  "0.2.2.235 と同じように、文字コードを付けて呼べる。.lc は変わらない"
+  (flet ((compile-1 (&rest encoding)
+	   (let* ((file (load-encoding-tests--write
+			 "(setq *load-encoding-tests-value* \"漢字\")\n" *encoding-sjis*))
+		  (lc (compile-file-pathname file)))
+	     (unwind-protect
+		 (with-open-file (is file)
+		   (let ((result (with-output-to-string (*standard-output*)
+				   (apply #'compiler::compile-file-1 file is encoding))))
+		     (setq *load-encoding-tests-value* nil)
+		     (load lc :verbose nil)
+		     (list result *load-encoding-tests-value*
+			   (with-open-file (s lc) (read-line s)))))
+	       (delete-file file)
+	       (when (file-exist-p lc)
+		 (delete-file lc))))))
+    (let ((plain (compile-1)))
+      (values (butlast plain)
+	      (equal plain (compile-1 "utf-8")))))
+  => ("done.\n" "漢字")
+  => t)
+
+(deftest compile-file-missing-source ()
+  "ソースがなければ、0.2.2.235 と同じ種類のエラーにする"
+  (compile-file (merge-pathnames "no-such-file.l" (si:system-root)))
+  !! file-error)

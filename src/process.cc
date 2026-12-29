@@ -5,6 +5,7 @@
 #include "byte-stream.h"
 #include "mainframe.h"
 #include "safe_ptr.h"
+#include "oleconv.h"
 
 class EnvStrings
 {
@@ -81,7 +82,8 @@ EnvStrings::setup (lisp lenv)
     {
       const char *dir = get_device_dir (d);
       int x = strlen (dir);
-      if (x > 3)
+      // 環境変数は Shift_JIS で渡すので、表せないものは渡さない
+      if (x > 3 && !path_escaped_p (dir))
         {
           l += x + sizeof "=X:=X:";
           n++;
@@ -109,7 +111,8 @@ EnvStrings::setup (lisp lenv)
     {
       const char *dir = get_device_dir (d);
       int x = strlen (dir);
-      if (x > 3)
+      // 環境変数は Shift_JIS で渡すので、表せないものは渡さない
+      if (x > 3 && !path_escaped_p (dir))
         {
           char *b0 = b;
           b += sprintf (b, "=%c:=%c:%s", 'A' + d, 'A' + d, dir) + 1;
@@ -193,6 +196,40 @@ show_window_parameter (lisp lshow, int defalt)
     return defalt;
 }
 
+/// <summary>
+/// CreateProcess の Unicode 版を呼ぶ。コマンドライン PREFIX + CMD の文字を失わない。
+/// DIR は char のパス (vfs.h)。
+/// </summary>
+static int
+create_process (const char *prefix, lisp cmd, int inherit, DWORD flags,
+                const char *env, const char *dir, STARTUPINFOW *si,
+                PROCESS_INFORMATION *pi)
+{
+  size_t l = strlen (prefix);
+  // CreateProcessW は、渡した文字列を書き換えることがある
+  safe_ptr <wchar_t> cmdline = new wchar_t [l + xstring_length (cmd) + 1];
+  for (size_t i = 0; i < l; i++)
+    cmdline[i] = prefix[i];
+  i2w (cmd, reinterpret_cast <ucs2_t *> (cmdline + l));
+  wide_path wdir (dir, INT_MAX);
+  // 長いディレクトリは渡せないので、今のディレクトリ (短い名前で移っている) を使わせる
+  const wchar_t *d = wcslen (wdir) < MAX_PATH - 2 ? static_cast <const wchar_t *> (wdir) : 0;
+  return CreateProcessW (0, cmdline, 0, 0, inherit, flags,
+                         const_cast <char *> (env), d, si, pi);
+}
+
+/// <summary>
+/// プロセスの起動のために変えたカレントディレクトリを戻す。
+/// </summary>
+static void
+restore_default_directory ()
+{
+  char dir[PATH_MAX + 1];
+  lisp d = xsymbol_value (Qdefault_dir);
+  path_w2s (dir, xstring_contents (d), xstring_length (d));
+  WINFS::SetCurrentDirectory (dir);
+}
+
 lisp
 Fcall_process (lisp cmd, lisp keys)
 {
@@ -200,9 +237,6 @@ Fcall_process (lisp cmd, lisp keys)
 
   EnvStrings env;
   env.setup (find_keyword (Kenviron, keys));
-
-  char *cmdline = (char *)alloca (xstring_length (cmd) * 2 + 1);
-  w2s (cmdline, cmd);
 
   int no_std_handles = find_keyword_bool (Kno_std_handles, keys);
 
@@ -241,7 +275,7 @@ Fcall_process (lisp cmd, lisp keys)
   if (lstdout != lstderr)
     open_for_write (herr, errfile, lstderr, &sa);
 
-  STARTUPINFO si;
+  STARTUPINFOW si;
   bzero (&si, sizeof si);
   si.cb = sizeof si;
   si.dwFlags = STARTF_USESHOWWINDOW;
@@ -259,15 +293,14 @@ Fcall_process (lisp cmd, lisp keys)
   WINFS::SetCurrentDirectory (dir);
 
   PROCESS_INFORMATION pi;
-  int result = CreateProcess (0, cmdline, 0, 0, !no_std_handles,
-                              (CREATE_DEFAULT_ERROR_MODE
-                               /*| CREATE_NEW_PROCESS_GROUP*/
-                               | NORMAL_PRIORITY_CLASS),
-                              (void *)env.str (), dir, &si, &pi);
+  int result = create_process ("", cmd, !no_std_handles,
+                               (CREATE_DEFAULT_ERROR_MODE
+                                /*| CREATE_NEW_PROCESS_GROUP*/
+                                | NORMAL_PRIORITY_CLASS),
+                               env.str (), dir, &si, &pi);
   int error = GetLastError ();
 
-  w2s (dir, xsymbol_value (Qdefault_dir));
-  WINFS::SetCurrentDirectory (dir);
+  restore_default_directory ();
 
   DWORD exit_code = 0;
   if (!result)
@@ -739,7 +772,7 @@ namespace
   /// <summary>STARTUPINFOEX と同じ配置の構造体。</summary>
   struct startupinfoex
   {
-    STARTUPINFO StartupInfo;
+    STARTUPINFOW StartupInfo;
     void *lpAttributeList;
   };
 
@@ -1183,11 +1216,10 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
   if (!event.valid ())
     file_error (GetLastError ());
 
-  char *cmdline = (char *)alloca (128 + xstring_length (command) * 2 + 1);
+  char cmdline[128];
   // c を付けると、xyzzyenv がコンソールを標準入力にしてコマンドを起動する
   sprintf (cmdline, "xyzzyenv -s%u%s %u ", show, p_console_stdin ? "c" : "",
            static_cast <unsigned> (reinterpret_cast <UINT_PTR> (HANDLE (event))));
-  w2s (cmdline + strlen (cmdline), command);
 
   u_int thread_id;
   HANDLE hread_thread = HANDLE (_beginthreadex (0, 0, Process::read_process, this,
@@ -1209,7 +1241,7 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
 
   startupinfoex six;
   bzero (&six, sizeof six);
-  STARTUPINFO &si = six.StartupInfo;
+  STARTUPINFOW &si = six.StartupInfo;
   si.cb = sizeof si;
   si.dwFlags = STARTF_USESHOWWINDOW | STARTF_USESTDHANDLES;
   si.wShowWindow = xshow;
@@ -1252,16 +1284,14 @@ NormalProcess::create (lisp command, lisp execdir, const char *env, int show,
   int result = 0;
   if (!error)
     {
-      result = CreateProcess (0, cmdline, 0, 0, 1, flags,
-                              (void *)env, dir, &si, &pi);
+      result = create_process (cmdline, command, 1, flags, env, dir, &si, &pi);
       error = GetLastError ();
     }
   if (attr_list)
     conpty.delete_attr (attr_list);
   delete [] attr_buf;
 
-  w2s (dir, xsymbol_value (Qdefault_dir));
-  WINFS::SetCurrentDirectory (dir);
+  restore_default_directory ();
 
   p_in.fix (opipe_r.unfix ());
   p_out.fix (ipipe_w.unfix ());
@@ -1910,39 +1940,41 @@ se_error (lisp lpath, int e)
 lisp
 Fshell_execute (lisp lpath, lisp ldir, lisp lparam, lisp keys)
 {
-  char *path, *dir, *param;
+  const wchar_t *path, *param = 0;
+  wchar_t *wdir = 0;
+  char dir[PATH_MAX + 1];
+  *dir = 0;
   if (ldir == Qt)
     {
       check_string (lpath);
-      path = (char *)alloca (xstring_length (lpath) * 2 + 1);
-      w2s (path, lpath);
-      dir = 0;
+      path = I2W (lpath);
     }
   else
     {
-      path = (char *)alloca (PATH_MAX + 1);
-      pathname2cstr (lpath, path);
-      map_sl_to_backsl (path);
+      char file[PATH_MAX + 1];
+      pathname2cstr (lpath, file);
+      map_sl_to_backsl (file);
+      wchar_t *w = static_cast <wchar_t *> (alloca ((strlen (file) + 1) * sizeof (wchar_t)));
+      path_to_utf16 (w, file);
+      path = w;
 
-      dir = (char *)alloca (PATH_MAX + 1);
       if (ldir && ldir != Qnil)
         pathname2cstr (ldir, dir);
       else
         pathname2cstr (Fdirectory_namestring (lpath), dir);
       map_sl_to_backsl (dir);
+      wdir = static_cast <wchar_t *> (alloca ((strlen (dir) + 1) * sizeof (wchar_t)));
+      path_to_utf16 (wdir, dir);
     }
 
   if (lparam && lparam != Qnil)
     {
       check_string (lparam);
-      param = (char *)alloca (xstring_length (lparam) * 2 + 1);
-      w2s (param, lparam);
+      param = I2W (lparam);
     }
-  else
-    param = 0;
 
   UINT omode = SetErrorMode (0);
-  if (dir)
+  if (wdir)
     WINFS::SetCurrentDirectory (dir);
 
   if (xsymbol_value (Vshell_execute_disregards_shift_key) != Qnil)
@@ -1954,37 +1986,30 @@ Fshell_execute (lisp lpath, lisp ldir, lisp lparam, lisp keys)
     }
 
   DWORD e;
-  typedef int (WINAPI *SHELLEXECUTEEX)(SHELLEXECUTEINFO *);
-  SHELLEXECUTEEX ex = (xsymbol_value (Vuse_shell_execute_ex) != Qnil
-                       ? (SHELLEXECUTEEX)GetProcAddress (GetModuleHandle ("shell32.dll"),
-                                                         "ShellExecuteExA")
-                       : 0);
-
-  char *verb = 0;
+  const wchar_t *verb = 0;
   lisp lverb = find_keyword (Kverb, keys);
   if (lverb != Qnil)
     {
       lverb = Fstring (lverb);
-      verb = (char *)alloca (xstring_length (lverb) * 2 + 1);
-      w2s (verb, lverb);
+      verb = I2W (lverb);
     }
 
-  if (ex)
+  if (xsymbol_value (Vuse_shell_execute_ex) != Qnil)
     {
-      SHELLEXECUTEINFO sei = {sizeof sei};
+      SHELLEXECUTEINFOW sei = {sizeof sei};
       sei.fMask = SEE_MASK_FLAG_NO_UI;
       sei.hwnd = get_active_window ();
       sei.lpFile = path;
       sei.lpParameters = param;
-      sei.lpDirectory = dir;
+      sei.lpDirectory = wdir;
       sei.lpVerb = verb;
       sei.nShow = SW_SHOW;
-      e = (*ex)(&sei) ? 33 : DWORD (INT_PTR (sei.hInstApp));
+      e = ShellExecuteExW (&sei) ? 33 : DWORD (INT_PTR (sei.hInstApp));
     }
   else
-    e = DWORD (INT_PTR (ShellExecute (get_active_window (), verb ? verb : "open",
-                             path, param, dir, SW_SHOWNORMAL)));
-  if (dir)
+    e = DWORD (INT_PTR (ShellExecuteW (get_active_window (), verb ? verb : L"open",
+                                       path, param, wdir, SW_SHOWNORMAL)));
+  if (wdir)
     WINFS::SetCurrentDirectory (sysdep.curdir);
   SetErrorMode (omode);
   if (e <= 32)

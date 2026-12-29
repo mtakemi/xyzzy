@@ -28,18 +28,23 @@ struct filer_data
   int mode;  // リモートのファイルの st_mode。ローカルなら -1
   Char *wname;  // Shift_JIS で表せない名前なら、元の名前 (name の表せない文字は ?)
   int wname_len;
-  char name[MAX_PATH];
+  char name[MAX_PATH * 2];  // 名前は最大 255 文字なので、Shift_JIS では 510 バイト
 
   void *operator new (size_t, FilerView *);
 #if _MSC_VER >= 1100
   void operator delete (void *, FilerView *) {}
 #endif
 
-  filer_data (const WIN32_FIND_DATA &);
+  filer_data (const winfs_find_data &);
   filer_data (const FILETIME &);
   filer_data (const char *name, DWORD attr, int mode, double bytes, const FILETIME &time);
   filer_data () : wname (0) {}
   void set_wname (const Char *, int);
+  /// <summary>
+  /// 名前を char のパス (vfs.h) にして B に入れる。B には PATH_BYTES バイトが必要。
+  /// </summary>
+  char *path_name (char *b) const;
+  enum {PATH_BYTES = MAX_PATH * 4 + 4};
 };
 
 class ex_lock
@@ -406,7 +411,7 @@ filer_data::operator new (size_t, FilerView *fv)
 }
 
 inline
-filer_data::filer_data (const WIN32_FIND_DATA &fd)
+filer_data::filer_data (const winfs_find_data &fd)
 {
   wname = 0;
   attr = fd.dwFileAttributes;
@@ -414,7 +419,15 @@ filer_data::filer_data (const WIN32_FIND_DATA &fd)
   bytes = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY
            ? -1.0
            : fd.nFileSizeHigh * 4294967296.0 + fd.nFileSizeLow);
-  strcpy (name, fd.cFileName);
+  if (path_escaped_p (fd.cFileName))
+    {
+      Char w[MAX_PATH * 4];
+      int l = path_s2w (w, fd.cFileName) - w;
+      w2s_display (name, w, l);
+      set_wname (w, l);
+    }
+  else
+    strcpy (name, fd.cFileName);
   icon_index = ICON_INVALID;
   mode = -1;
 }
@@ -454,6 +467,16 @@ filer_data::set_wname (const Char *s, int l)
   wname = (Char *)xmalloc (sizeof (Char) * l);
   bcopy (s, wname, l);
   wname_len = l;
+}
+
+inline char *
+filer_data::path_name (char *b) const
+{
+  if (wname)
+    path_w2s (b, wname, wname_len);
+  else
+    strcpy (b, name);
+  return b;
 }
 
 inline

@@ -78,6 +78,8 @@ void paint_button_off (HDC, const RECT &);
 void paint_button_on (HDC, const RECT &);
 void fill_rect (HDC, int, int, int, int, COLORREF);
 void fill_rect (HDC, const RECT &, COLORREF);
+HBITMAP scale_bitmap (HBITMAP hbm, int cx, int cy, int mode);
+HIMAGELIST load_image_list (int id, int cx, COLORREF mask);
 void draw_hline (HDC, int, int, int, COLORREF);
 void draw_vline (HDC, int, int, int, COLORREF);
 

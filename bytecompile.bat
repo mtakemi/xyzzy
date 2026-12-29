@@ -15,6 +15,8 @@ del /S /Q xyzzy.wxp >nul 2>&1
 set XYZZYHOME=%~dp0
 set XYZZYINIFILE=
 set XYZZYCONFIGPATH=
+rem Do not replace the jump list of the user (shared by all xyzzy folders).
+set XYZZY_NO_JUMP_LIST=1
 rem Do not stop at dialogs: write their messages to this file instead.
 set "XYZZY_DIALOG_LOG=%TEMP%\xyzzy-bytecompile-%RANDOM%%RANDOM%.txt"
 "%~dp0xyzzy.exe" -q -trace -load misc/makelc.l -e "(makelc:makelc-and-exit t)"

@@ -2264,7 +2264,7 @@ open_lisp_source (lisp filename, lisp if_does_not_exist, lisp *pathname)
     {
       FILE *fp;
       ~closer () {if (fp) fclose (fp);}
-    } f = {fopen (path, "rb")};
+    } f = {WINFS::open_file (path, "rb", _SH_DENYNO)};
   if (!f.fp)
     return stream;
   char head[1024];

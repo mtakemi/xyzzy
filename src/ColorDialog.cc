@@ -672,8 +672,7 @@ ChooseFontPage::init_page (PropSheet *sheet, int page_no, PROPSHEETPAGE *psp)
   ChangeColorsPageP::init_page (IDD_FONT, sheet, page_no, psp);
 
   for (int i = 0; i < FONT_MAX; i++)
-    GetObject (app.text_font.font (i), sizeof cfp_param.fs_logfont[i],
-               &cfp_param.fs_logfont[i]);
+    cfp_param.fs_logfont[i] = app.text_font.font (i).logfont ();
   cfp_param.fs_line_spacing = app.text_font.line_spacing ();
   cfp_param.fs_use_backsl = app.text_font.use_backsl_p ();
   cfp_param.fs_recommend_size = app.text_font.recommend_size_p ();

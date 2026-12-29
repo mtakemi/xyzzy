@@ -23,7 +23,9 @@
 # define BITS_PER_INT (sizeof (int) * CHAR_BIT)
 # define BITS_PER_LONG (sizeof (long) * CHAR_BIT)
 
-# define PATH_MAX 1024
+// char のパスの最大のバイト数。内部の文字 (WPATH_MAX まで) は、vfs.h の path_w2s で
+// 1 文字が最大 4 バイトになる
+# define PATH_MAX 4096
 # define BUFFER_NAME_MAX PATH_MAX
 
 typedef unsigned char u_char;

@@ -407,7 +407,7 @@ tool_bar::set_bitmap ()
   TBADDBITMAP tbab;
   tbab.hInst = 0;
   tbab.nID = (UINT_PTR)(HBITMAP)*t_bm;
-  add_bitmap (tbab, bm.bmWidth / 16);
+  add_bitmap (tbab, bm.bmWidth / t_bitmap_size.cx);
 }
 
 int
@@ -2482,6 +2482,8 @@ tool_bm::load_mapped_bitmap (const char *filename, HBITMAP &hbm)
                         (const char *)mf.base () + offset,
                         (const BITMAPINFO *)&b, DIB_RGB_COLORS);
   ReleaseDC (0, hdc);
+  if (hbm)
+    hbm = scale_bitmap (hbm, 16, 15, HALFTONE);
   return hbm ? LMB_NO_ERRORS : LMB_FAILED;
 }
 

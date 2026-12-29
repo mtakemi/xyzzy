@@ -191,7 +191,9 @@ nilでなければ、自動セーブファイルをここで指定するバッ�
 	    (setq backup (append-trail-slash (merge-pathnames backup dir))))
       (setq backup (format nil "~A~{~A/~}" backup
 			   (split-string (subseq dir (length templ)) "/:"))))
-    (create-directory backup :if-exists :skip)
+    ;; ファイルを開いただけで調べるときは作らない (files.l の find-file-auto-save-file-name)
+    (when *backup-directory-create*
+      (create-directory backup :if-exists :skip))
     backup))
 
 (setq *make-backup-filename-hook* #'make-backup-directory-hook)

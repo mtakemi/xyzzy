@@ -115,7 +115,17 @@
   (delete-region (point)
 		 (progn
 		   (forward-char n)
+		   ;; 絵文字などは 2 文字分で 1 文字なので、半分だけ残さない
+		   (when (si:split-character-p)
+		     (forward-char (if (minusp n) -1 1)))
 		   (point))))
+
+(defun forward-whole-char (&optional (n 1))
+  "forward-char と同じだが、絵文字などの途中では止まらない。"
+  (prog1
+      (forward-char n)
+    (when (si:split-character-p)
+      (forward-char (if (minusp n) -1 1)))))
 
 (defun delete-backward-char (&optional (n 1))
   (interactive "*p")
@@ -367,7 +377,9 @@
 			      (insert #\SPC nchars)
 			      (forward-char (- nchars)))
 			    (setq column (- nchars))))
-			 ((= (char-columns c) 2)
+			 ((or (= (char-columns c) 2)
+			      ;; 絵文字など、2 文字分で 1 文字のもの
+			      (si:split-character-p (1+ (point))))
 			  (delete-char 1)
 			  (when (= column 1)
 			    (insert #\SPC 1)
@@ -483,8 +495,8 @@
   (interactive "*p")
   (and (null f)
        (eolp)
-       (forward-char -1))
-  (transpose-region #'forward-char arg))
+       (forward-whole-char -1))
+  (transpose-region #'forward-whole-char arg))
 
 (defun transpose-words (&optional (arg 1))
   (interactive "*p")

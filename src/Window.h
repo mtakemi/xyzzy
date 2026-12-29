@@ -131,6 +131,11 @@ typedef u_long glyph_t;
 #  define GLYPH_CHARSET_ULATIN2       MAKE_GLYPH_CHARSET (21)
 # endif
 # define GLYPH_CHARSET_GEORGIAN       MAKE_GLYPH_CHARSET (22)
+// 内部では 2 つの Char で表す文字 (char_pair_p)。左右のセルに、コードポイントの下 16bit の
+// 上位・下位バイトを入れる
+# define GLYPH_CHARSET_BMP_PAIR       MAKE_GLYPH_CHARSET (23)
+# define GLYPH_CHARSET_PLANE1         MAKE_GLYPH_CHARSET (24)
+# define GLYPH_CHARSET_PLANE2         MAKE_GLYPH_CHARSET (25)
 
 # define GLYPH_CATEGORY_MASK     0xc0000000
 # define  GLYPH_JUNK             0x40000000

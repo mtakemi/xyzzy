@@ -56,6 +56,17 @@ struct Sysdep
   const char *windows_short_name;
 
   HFONT hfont_ruler;
+
+  /// <summary>
+  /// 画面の DPI (起動したときのもの)。100% なら 96。
+  /// </summary>
+  int dpi;
+  /// <summary>
+  /// 96 DPI での大きさを、画面での大きさにする。設定ファイルと Lisp で扱う大きさは、
+  /// DPI によらず 96 DPI でのもの。
+  /// </summary>
+  int scale (int x) const {return dpi == 96 ? x : MulDiv (x, dpi, 96);}
+  int unscale (int x) const {return dpi == 96 ? x : MulDiv (x, 96, dpi);}
   SIZE ruler_ext;
 
   enum machine_type

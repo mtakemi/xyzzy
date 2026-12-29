@@ -8,6 +8,9 @@
 #include "xstrlist.h"
 #include "version.h"
 #include "monitor.h"
+#include "oleconv.h"
+#include "pathname.h"
+#include "safe_ptr.h"
 
 void
 set_window_icon (HWND hwnd)
@@ -58,7 +61,7 @@ init_list_column (HWND list, int ncolumns, const int *width, const int *fmts,
   for (int i = 0; i < ncolumns; i++)
     {
       char buf[64];
-      lvc.cx = width[i];
+      lvc.cx = sysdep.scale (width[i]);
       LoadString (app.hinst, id_start + i, buf, sizeof buf);
       lvc.pszText = buf;
       lvc.iSubItem = i;
@@ -81,6 +84,8 @@ save_list_column_width (HWND list, int ncolumns, const char *entry, const char *
       if (v[i] > 0)
         good = 1;
     }
+  for (int i = 0; i < ncolumns; i++)
+    v[i] = sysdep.unscale (v[i]);
   if (good)
     write_conf (entry, key, v, ncolumns);
   flush_conf ();
@@ -111,9 +116,7 @@ buffer_list_init_column (HWND list)
   init_list_column (list, 4, width, fmts, IDS_SELECT_BUFFER1,
                     cfgBufferSelector, cfgColumn);
 
-  HIMAGELIST hil = ImageList_LoadBitmap (app.hinst,
-                                         MAKEINTRESOURCE (IDB_BUFSEL),
-                                         17, 1, RGB (255, 255, 255));
+  HIMAGELIST hil = load_image_list (IDB_BUFSEL, 17, RGB (255, 255, 255));
   ListView_SetImageList (list, hil, LVSIL_SMALL);
 }
 
@@ -583,14 +586,14 @@ count_filter_size (lisp filters)
 }
 
 static void
-make_filter_string (char *b, lisp filters)
+make_filter_string (WCHAR *b, lisp filters)
 {
   for (; consp (filters); filters = xcdr (filters))
     {
       lisp f = xcar (filters);
       lisp a = xcar (f), d = xcdr (f);
-      b = w2s (b, a) + 1;
-      b = w2s (b, d) + 1;
+      b = reinterpret_cast <WCHAR *> (i2w (a, reinterpret_cast <ucs2_t *> (b))) + 1;
+      b = reinterpret_cast <WCHAR *> (i2w (d, reinterpret_cast <ucs2_t *> (b))) + 1;
     }
   *b = 0;
 }
@@ -598,7 +601,7 @@ make_filter_string (char *b, lisp filters)
 static const UINT MSGFILEOK = RegisterWindowMessage (FILEOKSTRING);
 static const UINT MSGLBSELCH = RegisterWindowMessage (LBSELCHSTRING);
 
-struct OFN: public tagOFN
+struct OFN: public tagOFNW
 {
   HWND ofn_hwnd;
   int ofn_save;
@@ -809,7 +812,7 @@ OFN::wndproc (UINT msg, WPARAM wparam, LPARAM lparam)
                 {
                   hwnd = GetParent (ofn_hwnd);
                   if (ofn_ok_button)
-                    CommDlg_OpenSave_SetControlText (hwnd, IDOK, "OK");
+                    SendMessageW (hwnd, CDM_SETCONTROLTEXT, IDOK, LPARAM (L"OK"));
                 }
               else
                 hwnd = ofn_hwnd;
@@ -840,7 +843,7 @@ file_name_dialog_hook (HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
   OFN *ofn;
   if (msg == WM_INITDIALOG)
     {
-      lparam = ((OPENFILENAME *)lparam)->lCustData;
+      lparam = ((OPENFILENAMEW *)lparam)->lCustData;
       SetWindowLongPtr (hwnd, DWLP_USER, lparam);
       ofn = (OFN *)lparam;
       ofn->ofn_hwnd = hwnd;
@@ -907,18 +910,22 @@ Ffile_name_dialog (lisp keys)
   ofn.hInstance = app.hinst;
   ofn.lCustData = LPARAM (&ofn);
 
-  char buf[1024 * 32];
-  if (stringp (ldefault) && xstring_length (ldefault) < sizeof buf / 2 - 1)
+  // 選んだファイルの名前は、char のパス (vfs.h) にして返す
+  const int result_max = 1024 * 32;
+  safe_ptr <WCHAR> result_buf = new WCHAR [result_max];
+  safe_ptr <char> path_buf = new char [result_max * 4 + 2];
+  char *const buf = path_buf;
+  if (stringp (ldefault) && xstring_length (ldefault) < result_max - 1)
     {
-      w2s (buf, ldefault);
+      path_w2s (buf, xstring_contents (ldefault), xstring_length (ldefault));
       map_sl_to_backsl (buf);
     }
   else if (!filter_size)
     strcpy (buf, "*.*");
   else
     *buf = 0;
-  ofn.lpstrFile = buf;
-  ofn.nMaxFile = sizeof buf;
+  ofn.lpstrFile = result_buf;
+  ofn.nMaxFile = result_max;
 
   ofn.Flags = (OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | OFN_LONGNAMES
                | OFN_ENABLEHOOK | OFN_ENABLESIZING | OFN_SHAREAWARE);
@@ -939,39 +946,37 @@ Ffile_name_dialog (lisp keys)
   if (sysdep.Win5p ())
     ofn.Flags |= OFN_DONTADDTORECENT | OFN_FORCESHOWHIDDEN;
 
-  char *filter = 0;
+  WCHAR *filter = 0;
   if (filter_size)
     {
-      filter = (char *)alloca (filter_size);
+      filter = (WCHAR *)alloca (filter_size * sizeof (WCHAR));
       make_filter_string (filter, lfilters);
     }
   ofn.lpstrFilter = filter;
   ofn.nFilterIndex = filter_index;
 
-  ofn.lpstrInitialDir = *dir ? dir : 0;
+  wide_path wdir (dir, INT_MAX);
+  ofn.lpstrInitialDir = *dir ? static_cast <const WCHAR *> (wdir) : 0;
   int l = strlen (dir);
   if (l && !memicmp (dir, buf, l))
     {
       if (buf[l] == '\\')
         l++;
-      strcpy (buf, buf + l);
+      memmove (buf, buf + l, strlen (buf + l) + 1);
     }
+  path_to_utf16 (result_buf, buf);
 
-  char *title = 0;
+  const WCHAR *title = 0;
   if (stringp (ltitle))
     {
       ofn.ofn_ok_button = 1;
-      title = (char *)alloca (xstring_length (ltitle) * 2 + 1);
-      w2s (title, ltitle);
+      title = I2W (ltitle);
     }
   ofn.lpstrTitle = title;
 
-  char *ext = 0;
+  const WCHAR *ext = 0;
   if (stringp (lext))
-    {
-      ext = (char *)alloca (xstring_length (lext) * 2 + 1);
-      w2s (ext, lext);
-    }
+    ext = I2W (lext);
   ofn.lpstrDefExt = ext;
 
   ofn.ofn_save = save;
@@ -1010,23 +1015,36 @@ Ffile_name_dialog (lisp keys)
     {
       ofn.Flags |= OFN_ENABLETEMPLATE;
       ofn.lpTemplateName = (multiple
-                            ? MAKEINTRESOURCE (MULTIFILEOPENORD)
-                            : MAKEINTRESOURCE (FILEOPENORD));
+                            ? MAKEINTRESOURCEW (MULTIFILEOPENORD)
+                            : MAKEINTRESOURCEW (FILEOPENORD));
       if (!ofn.lpstrTitle && save)
         {
-          title = (char *)alloca (256);
-          LoadString (app.hinst, IDS_SAVE_AS, title, 256);
-          ofn.lpstrTitle = title;
+          WCHAR *t = (WCHAR *)alloca (256 * sizeof (WCHAR));
+          LoadStringW (app.hinst, IDS_SAVE_AS, t, 256);
+          ofn.lpstrTitle = t;
         }
     }
   else if (ofn.ofn_eol_req || ofn.ofn_encoding_req)
     {
       ofn.Flags |= OFN_ENABLETEMPLATE;
-      ofn.lpTemplateName = MAKEINTRESOURCE (IDD_CUST_EXPLORER);
+      ofn.lpTemplateName = MAKEINTRESOURCEW (IDD_CUST_EXPLORER);
     }
 
-  if (save ? !GetSaveFileName (&ofn) : !GetOpenFileName (&ofn))
+  if (save ? !GetSaveFileNameW (&ofn) : !GetOpenFileNameW (&ofn))
     return Qnil;
+
+  // 複数選んだときは、0 で区切った名前が続き、最後に 0 が 2 つある
+  {
+    char *b = buf;
+    const WCHAR *w = result_buf;
+    do
+      {
+        b += path_from_utf16 (b, buf + result_max * 4 + 1 - b, w) + 1;
+        w += wcslen (w) + 1;
+      }
+    while (multiple && explorer && w < result_buf + result_max && *w);
+    *b = 0;
+  }
 
   multiple_value::count () = 4;
   multiple_value::value (1) = make_fixnum (ofn.nFilterIndex);
@@ -1040,7 +1058,7 @@ Ffile_name_dialog (lisp keys)
   if (!multiple)
     {
       map_backsl_to_sl (buf);
-      return make_string (buf);
+      return make_path_string (buf);
     }
 
   lisp result = Qnil;
@@ -1049,7 +1067,7 @@ Ffile_name_dialog (lisp keys)
       char *b = buf + strlen (buf);
       map_backsl_to_sl (buf);
       if (!b[1])
-        return xcons (make_string (buf), Qnil);
+        return xcons (make_path_string (buf), Qnil);
       char *e = b++;
       if (jrindex (buf, '/') != e - 1)
         *e++ = '/';
@@ -1057,7 +1075,7 @@ Ffile_name_dialog (lisp keys)
         {
           char *p = stpcpy (e, b);
           b += p - e + 1;
-          result = xcons (make_string (buf), result);
+          result = xcons (make_path_string (buf), result);
         }
     }
   else
@@ -1066,7 +1084,7 @@ Ffile_name_dialog (lisp keys)
       if (!b)
         {
           map_backsl_to_sl (buf);
-          return xcons (make_string (buf), Qnil);
+          return xcons (make_path_string (buf), Qnil);
         }
       char *e = b++;
       *e = 0;
@@ -1082,7 +1100,7 @@ Ffile_name_dialog (lisp keys)
           if (WINFS::GetFullPathName (buf, sizeof path, path, &name))
             strcpy (e, name);
           map_backsl_to_sl (buf);
-          result = xcons (make_string (buf), result);
+          result = xcons (make_path_string (buf), result);
           if (!b2)
             break;
           b = b2 + 1;
@@ -1111,7 +1129,7 @@ void
 ODN::selch (HWND hwnd, int id)
 {
   char path[PATH_MAX];
-  GetCurrentDirectory (sizeof path, path);
+  WINFS::GetCurrentDirectory (sizeof path, path);
   if (!strcmp (path, odn_result))
     {
       if (id == lst2)
@@ -1234,9 +1252,9 @@ Fdirectory_name_dialog (lisp keys)
   odn.lpfnHook = directory_name_dialog_hook;
   odn.lpTemplateName = MAKEINTRESOURCE (IDD_DIRECTORY);
 
-  if (xstring_length (ldefault) < sizeof odn.odn_result / 2 - 1)
+  if (xstring_length (ldefault) < WPATH_MAX)
     {
-      w2s (odn.odn_result, ldefault);
+      path_w2s (odn.odn_result, xstring_contents (ldefault), xstring_length (ldefault));
       map_sl_to_backsl (odn.odn_result);
       odn.lpstrInitialDir = odn.odn_result;
     }
@@ -1256,7 +1274,7 @@ Fdirectory_name_dialog (lisp keys)
     return Qnil;
 
   map_backsl_to_sl (odn.odn_result);
-  return make_string (odn.odn_result);
+  return make_path_string (odn.odn_result);
 }
 
 INT_PTR CALLBACK
@@ -1476,9 +1494,7 @@ DriveDialog::setup_list (HWND hwnd)
       ListView_InsertColumn (hwnd, i, &lvc);
     }
 
-  HIMAGELIST hil = ImageList_LoadBitmap (app.hinst,
-                                         MAKEINTRESOURCE (IDB_FILESEL),
-                                         16, 1, RGB (0, 0, 255));
+  HIMAGELIST hil = load_image_list (IDB_FILESEL, 16, RGB (0, 0, 255));
   ListView_SetImageList (hwnd, hil, LVSIL_SMALL);
 }
 

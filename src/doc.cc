@@ -39,7 +39,7 @@ Fsi_snarf_documentation (lisp lpath, lisp symlist)
 {
   char path[PATH_MAX + 1];
   pathname2cstr (lpath, path);
-  FILE *fp = fopen (path, "wb");
+  FILE *fp = WINFS::open_file (path, "wb", _SH_DENYNO);
   if (!fp)
     FEsimple_crtl_error (errno, lpath);
 

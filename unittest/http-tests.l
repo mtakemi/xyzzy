@@ -210,13 +210,15 @@
   => (t t nil nil nil))
 
 ;;; 送受信 (127.0.0.1 の待ち受けにタイマーで応答する)
+;;;
+;;; タイマーは、クライアントが接続したあとに掛ける。接続する前に動くと、接続を待つ
+;;; accept-connection の下でクライアントが止まったままになり、終わらなくなる
 
 (defvar *http-tests-requests* nil
   "受け取ったリクエスト ((リクエストの行 ヘッダー 本文) ...)。")
 
 (defun http-tests--handle (server responses)
-  "SERVER で 1 つ接続を受け、リクエストを読んで RESPONSES の先頭を返す。
-残りがあれば、次の接続のためにタイマーを掛け直す。"
+  "SERVER で 1 つ接続を受け、リクエストを読んで RESPONSES の先頭を返す。"
   (let ((conn (accept-connection server :encoding :binary)))
     (unwind-protect
 	(let ((line (ed::http-read-line conn))
@@ -238,9 +240,7 @@
 		     response)
 		   conn)
 	    (finish-output conn)))
-      (close conn)))
-  (when (cdr responses)
-    (start-timer 0.01 #'(lambda () (http-tests--handle server (cdr responses))) t)))
+      (close conn))))
 
 (defmacro with-http-tests-server ((port responses) &body body)
   "127.0.0.1 で待ち受け、RESPONSES を順に返すサーバーを用意して BODY を実行する。
@@ -248,10 +248,18 @@ RESPONSES の要素は文字列か、ポート番号を受け取って文字列�
   `(let* ((server (make-listen-socket "127.0.0.1" 0))
 	  (,port (socket-stream-local-port server))
 	  (*http-tests-requests* nil)
-	  (*http-timeout* 5))
+	  (*http-timeout* 5)
+	  (http-tests-responses ,responses)
+	  (http-tests-connect #'connect))
      (unwind-protect
-	 (progn
-	   (start-timer 0.01 #'(lambda () (http-tests--handle server ,responses)) t)
+	 (with-fake-functions
+	     ((connect (&rest args)
+	       (prog1
+		   (apply http-tests-connect args)
+		 (when http-tests-responses
+		   (let ((responses http-tests-responses))
+		     (setq http-tests-responses (cdr responses))
+		     (start-timer 0.01 #'(lambda () (http-tests--handle server responses)) t))))))
 	   ,@body)
        (close server))))
 

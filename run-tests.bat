@@ -23,6 +23,8 @@ set TESTDIR=%~dp0unittest
 set XYZZYHOME=%TESTDIR%\..
 set XYZZYINIFILE=
 set XYZZYCONFIGPATH=
+rem Tests start other xyzzy processes: do not replace the jump list of the user.
+set XYZZY_NO_JUMP_LIST=1
 
 if /i not "%~1"=="-batch" goto interactive
 

@@ -295,15 +295,15 @@ do_dnd (HDROP hdrop)
                   ForceSetForegroundWindow (app.toplev);
                 }
               lisp list = Qnil;
-              int nfiles = DragQueryFile (hdrop, UINT (-1), 0, 0);
+              int nfiles = WINFS::DragQueryFile (hdrop, UINT (-1), 0, 0);
               save_cursor_depth cursor_depth;
               try
                 {
                   for (int i = 0; i < nfiles; i++)
                     {
                       char path[PATH_MAX];
-                      DragQueryFile (hdrop, i, path, sizeof path);
-                      list = xcons (make_string (path), list);
+                      WINFS::DragQueryFile (hdrop, i, path, sizeof path);
+                      list = xcons (make_path_string (path), list);
                     }
                   DragFinish (hdrop);
                   drag_finish_called = 1;
@@ -345,7 +345,8 @@ set_ime_caret ()
       cf.ptCurrentPos = pt;
       app.kbdq.gime.ImmSetCompositionWindow (hIMC, &cf);
 
-      app.kbdq.gime.ImmSetCompositionFont (hIMC, (LOGFONT *)&font.logfont ());
+      LOGFONT lf = font.device_logfont ();
+      app.kbdq.gime.ImmSetCompositionFont (hIMC, &lf);
       app.kbdq.gime.ImmReleaseContext (app.toplev, hIMC);
     }
 }
@@ -1455,6 +1456,25 @@ toplev_accept_mouse_move_p ()
   return g_map.finished_p ();
 }
 
+/// <summary>
+/// コマンドが終わったとき、カーソルが 2 つの Char で表す文字 (絵文字など) の途中に
+/// あれば、動いた向きに文字の端まで動かす。Lisp の関数の位置の数え方は変えない。
+/// OBUFP と OPOINT は、コマンドを実行する前のバッファと位置。
+/// </summary>
+static void
+adjust_split_char (const Buffer *obufp, point_t opoint)
+{
+  Window *wp = selected_window ();
+  if (!wp || !wp->w_bufp || !wp->w_point.split_char_p ())
+    return;
+  const Buffer *bp = wp->w_bufp;
+  const point_t p = wp->w_point.p_point;
+  int d = bp == obufp && opoint < p ? 1 : -1;
+  if (p + d < bp->b_contents.p1 || p + d > bp->b_contents.p2)
+    return;
+  bp->forward_char (wp->w_point, d);
+}
+
 static lisp
 dispatch (lChar cc)
 {
@@ -1555,6 +1575,8 @@ run_command:
       return Qnil;
     }
 
+  const Buffer *const obufp = selected_buffer ();
+  const point_t opoint = selected_window ()->w_point.p_point;
   lisp result = Qnil;
   try
     {
@@ -1570,6 +1592,7 @@ run_command:
       app.kbdq.clear ();
     }
   protect_gc gcpro (result);
+  adjust_split_char (obufp, opoint);
   selected_buffer ()->safe_run_hook (Vpost_command_hook, 1);
   app.kbdq.end_last_command_key ();
   erase_popup (0, 0);

@@ -1,6 +1,6 @@
 # xyzzy
 
-[![CI](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml?query=branch%3Amaster)
+[![CI](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/mtakemi/xyzzy/actions/workflows/ci.yml?query=branch%3Adevelop)
 [![Release](https://img.shields.io/github/v/release/mtakemi/xyzzy)](https://github.com/mtakemi/xyzzy/releases/latest)
 [![Windows 10+ x64](https://img.shields.io/badge/Windows-10%2B%20x64-0078D4)](#サポート-os)
 [![License: MIT](https://img.shields.io/github/license/mtakemi/xyzzy)](LICENSE)
@@ -16,7 +16,7 @@ Emacs っぽいテキストエディタのようなものです。
 64bit 版への移行、リモートのファイルを扱う拡張への対応、セキュリティの改善などを加えています。
 オリジナルの開発者とは関係がないので、不具合は[こちらの Issues](https://github.com/mtakemi/xyzzy/issues) に報告してください。
 
-  * 変更点: [リリースノート](docs/release-note-0.2.2.301.md)
+  * 変更点: [リリースノート](docs/release-note-0.2.2.302.md)
   * ダウンロード: [Releases](https://github.com/mtakemi/xyzzy/releases)
 
 
