@@ -566,7 +566,7 @@ cleanup_exception ()
 {
   const char* desc = get_exception_description (Win32Exception::code);
   char path[PATH_MAX];
-  GetModuleFileName (0, path, PATH_MAX);
+  WINFS::GetModuleFileName (0, path, PATH_MAX);
   int l = strlen (path);
   if (l >= 4 && !_stricmp (path + l - 4, ".exe"))
     strcpy (path + l - 4, ".BUG");
@@ -577,14 +577,14 @@ cleanup_exception ()
   if (!find_module_name (Win32Exception::r.ExceptionAddress, module))
     *module = 0;
 
-  FILE *fp = fopen (path, "w");
-  if (!fp && GetTempPath (sizeof path, path))
+  FILE *fp = WINFS::open_file (path, "w", _SH_DENYNO);
+  if (!fp && WINFS::GetTempPath (sizeof path, path))
     {
       char *p = find_last_slash (path);
       if (!p || p[1])
         strcat (path, "\\");
       strcat (path, "xyzzy.BUG");
-      fp = fopen (path, "w");
+      fp = WINFS::open_file (path, "w", _SH_DENYNO);
     }
   if (fp)
     {

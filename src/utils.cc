@@ -509,3 +509,63 @@ i2wl (const Char *p, int l)
   return r + 1;
 }
 
+/// <summary>
+/// CX x CY の絵が並ぶビットマップ HBM を、画面の DPI に合わせて絵ごとに拡大する。HBM は
+/// 削除し、新しいビットマップを返す。拡大しなくてよければ HBM をそのまま返す。
+/// </summary>
+/// <param name="mode">StretchBlt の方法。透明にする色があるなら、色が混ざらない
+/// COLORONCOLOR にする。</param>
+HBITMAP
+scale_bitmap (HBITMAP hbm, int cx, int cy, int mode)
+{
+  BITMAP bm;
+  if (sysdep.dpi == 96 || !GetObject (hbm, sizeof bm, &bm))
+    return hbm;
+  int nx = max (1, int (bm.bmWidth) / cx), ny = max (1, int (bm.bmHeight) / cy);
+  int dx = sysdep.scale (cx), dy = sysdep.scale (cy);
+
+  HDC hdc = GetDC (0);
+  HBITMAP result = CreateCompatibleBitmap (hdc, dx * nx, dy * ny);
+  if (result)
+    {
+      HDC src = CreateCompatibleDC (hdc), dst = CreateCompatibleDC (hdc);
+      HGDIOBJ osrc = SelectObject (src, hbm), odst = SelectObject (dst, result);
+      SetStretchBltMode (dst, mode);
+      SetBrushOrgEx (dst, 0, 0, 0);
+      for (int y = 0; y < ny; y++)
+        for (int x = 0; x < nx; x++)
+          StretchBlt (dst, x * dx, y * dy, dx, dy, src, x * cx, y * cy, cx, cy, SRCCOPY);
+      SelectObject (src, osrc);
+      SelectObject (dst, odst);
+      DeleteDC (src);
+      DeleteDC (dst);
+    }
+  ReleaseDC (0, hdc);
+  if (!result)
+    return hbm;
+  DeleteObject (hbm);
+  return result;
+}
+
+/// <summary>
+/// 幅 CX の絵が並ぶリソースのビットマップから、画面の DPI に合わせたイメージリストを作る。
+/// MASK は透明にする色。
+/// </summary>
+HIMAGELIST
+load_image_list (int id, int cx, COLORREF mask)
+{
+  if (sysdep.dpi == 96)
+    return ImageList_LoadBitmap (app.hinst, MAKEINTRESOURCE (id), cx, 1, mask);
+  HBITMAP hbm = HBITMAP (LoadImage (app.hinst, MAKEINTRESOURCE (id), IMAGE_BITMAP, 0, 0,
+                                    LR_CREATEDIBSECTION));
+  BITMAP bm;
+  if (!hbm || !GetObject (hbm, sizeof bm, &bm))
+    return 0;
+  hbm = scale_bitmap (hbm, cx, bm.bmHeight, COLORONCOLOR);
+  HIMAGELIST hil = ImageList_Create (sysdep.scale (cx), sysdep.scale (bm.bmHeight),
+                                     ILC_COLOR24 | ILC_MASK, bm.bmWidth / cx, 1);
+  if (hil)
+    ImageList_AddMasked (hil, hbm, mask);
+  DeleteObject (hbm);
+  return hil;
+}

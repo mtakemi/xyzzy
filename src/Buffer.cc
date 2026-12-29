@@ -1352,8 +1352,23 @@ char *
 Buffer::store_title (lisp x, char *b, char *be) const
 {
   if (x == lbuffer_name)
-    return buffer_name (b, be);
-  return w2s (b, x);
+    {
+      b = path_w2s (b, xstring_contents (x), xstring_length (x));
+      return b_version == 1 ? b : b + sprintf (b, "<%d>", b_version);
+    }
+  return path_w2s (b, xstring_contents (x), xstring_length (x));
+}
+
+/// <summary>
+/// 最上位のウィンドウのタイトルを変える。ウィンドウは ANSI 版の API で作っているが、
+/// DefWindowProcW に渡せば、Shift_JIS にない文字も表示される。
+/// </summary>
+static void
+set_toplevel_title (const char *title)
+{
+  WCHAR *w = static_cast <WCHAR *> (alloca ((strlen (title) + 1) * sizeof (WCHAR)));
+  path_to_utf16 (w, title);
+  DefWindowProcW (app.toplev, WM_SETTEXT, 0, LPARAM (w));
 }
 
 void
@@ -1373,7 +1388,7 @@ Buffer::refresh_title_bar () const
       if (x == Qnil)
         x = lbuffer_name;
 
-      int l = (xstring_length (x) * 2 + strlen (TitleBarString) + 32 + 8);
+      int l = (xstring_length (x) * 4 + strlen (TitleBarString) + 32 + 8);
       char *b0 = (char *)alloca (l);
       char *b = b0;
       if (Fadmin_user_p () == Qt && sysdep.Win6p ())
@@ -1383,7 +1398,7 @@ Buffer::refresh_title_bar () const
       else
         store_title (x, stpcpy (stpcpy (b, TitleBarString), " - "), b + l);
 
-      SetWindowText (app.toplev, b0);
+      set_toplevel_title (b0);
     }
   b_last_title_bar_buffer = 0; // 次回タイトルバーを強制的に再描画させる
 }

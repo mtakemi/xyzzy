@@ -1356,7 +1356,7 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		       ((eq result 'copy)
 			(copy-to-clipboard (format nil "~{~A~%~}" found)))))
 		(t
-		 (error "~{~A~^, ~}:~%見つかりません" pattern))))))))
+		 (error "~A:~%見つかりません" pattern))))))))
 
 (defun filer-search-name ()
   (multiple-value-bind (result data)

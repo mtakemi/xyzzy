@@ -151,7 +151,7 @@ eval_xyzzysrv_param (xyzzysrv_param *param, int data_length)
           safe_ptr <char> data (new char [data_length + 1]);
           memcpy (data, param->data, data_length);
           data[data_length] = 0;
-          stream = Fmake_string_input_stream (make_string (data), 0, 0);
+          stream = Fmake_string_input_stream (make_path_string (data), 0, 0);
           lisp obj = Feval (Fread (stream, Qnil, Qnil, Qnil));
           if (wait_object_p (obj)
               && xwait_object_hevent (obj)

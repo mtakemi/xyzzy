@@ -11096,6 +11096,14 @@ do*式の一般形は、
 TYPE がファイル名の種類(:file-name など)なら、最後のファイル名の * と ? を
 ワイルドカードとして扱います。一致するファイルが1つならそれに置き換え、
 2つ以上なら一覧を表示します。
+ファイル名以外の種類(:command-name、:buffer-name、:list など)でも、ミニバッファでの
+入力なら、* と ? を含む名前をワイルドカードとして扱います。大文字と小文字は区別しません。
+* と ? を含む名前がそのまま候補の先頭に一致するときは、その候補を補完します。
+ミニバッファ以外での補完と、コマンドラインの入力(:command-line)では、ファイル名以外の
+* と ? は普通の文字です。
+
+ミニバッファでの補完では、候補が1つに決まったときと、一致する候補がなくなったときに、
+表示していた候補の一覧を閉じます。
 
 使用例：
   ;;; カーソルの直前のパスを補完します。
@@ -29226,6 +29234,71 @@ xyzzyを他のウィンドウの最前面に表示します。
 </chapter>
 
 <chapter>
+<title>*jump-list-file-count*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+タスクバーのジャンプリストに表示する、最近使ったファイルの数です。初期値は 10 です。
+nil か 0 にすると表示しません。
+Windows の設定などによって、実際に表示される数はこれより少ないことがあります。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>update-jump-list</seealso>
+<section>ファイルシステム</section>
+<file>jumplist.l</file>
+</chapter>
+
+<chapter>
+<title>update-jump-list</title>
+<type>Function</type>
+<arguments>update-jump-list</arguments>
+<package>editor</package>
+<description>
+タスクバーのジャンプリスト(アイコンを右クリックしたときの一覧)を、最近使ったファイルの
+履歴に合わせて更新します。ファイルを開くと自動で更新されるので、普通は実行する必要は
+ありません。
+
+一覧からファイルを選ぶと、実行中の xyzzy で開きます。実行していなければ、xyzzy を起動して
+開きます。リモートのファイルは表示しません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>*jump-list-file-count*</seealso>
+<section>ファイルシステム</section>
+<file>jumplist.l</file>
+</chapter>
+
+<chapter>
+<title>si:*set-jump-list</title>
+<type>Function</type>
+<arguments>*set-jump-list PROGRAM CATEGORY ITEMS &amp;optional APP-USER-MODEL-ID</arguments>
+<package>system</package>
+<description>
+タスクバーのジャンプリストを ITEMS にします。ITEMS が nil なら消します。
+
+  PROGRAM           : 項目を選んだときに起動するプログラム。ファイルのパスを渡します。
+  CATEGORY          : 項目の見出し
+  ITEMS             : (表示する名前 . ファイルのパス) のリスト
+  APP-USER-MODEL-ID : 省略すると xyzzy のもの
+
+2 つの値を返します。1 つ目は、Windows の設定で最近使ったファイルを表示しないようにして
+いるときは nil、それ以外は t です。2 つ目は、前回のあとに利用者が一覧から削除したファイルの
+リストです。これらは ITEMS にあっても表示しません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>update-jump-list</seealso>
+<seealso>si:*app-user-model-id</seealso>
+<section>システム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>si:*app-user-model-id</title>
 <type>Function</type>
 <arguments>*app-user-model-id</arguments>
@@ -40196,6 +40269,25 @@ FN と逆の結果（not）を返す関数を作り、その関数を返しま�
 </chapter>
 
 <chapter>
+<title>auto-save-file-name</title>
+<type>Function</type>
+<arguments>auto-save-file-name &amp;optional BUFFER</arguments>
+<package>editor</package>
+<description>
+BUFFER を自動セーブするときのファイル名を返します。
+ファイル名のないバッファなら nil を返します。ファイルがあるとは限りません。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>do-auto-save</seealso>
+<seealso>delete-auto-save-file</seealso>
+<seealso>recover-this-file</seealso>
+<section>バッファ</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
 <title>delete-auto-save-file</title>
 <type>Function</type>
 <arguments>delete-auto-save-file BUFFER</arguments>
@@ -41641,6 +41733,54 @@ FILENAME には /ssh:HOST:PATH などのリモートの名前も指定できま�
 <link></link>
 <section>ファイルシステム</section>
 <file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>recover-this-file</title>
+<type>Function</type>
+<arguments>recover-this-file</arguments>
+<package>editor</package>
+<description>
+カレントバッファの内容を、自動セーブファイル(#foo.txt# など)の内容に戻します。
+戻す前に確認します。アンドゥで元に戻せます。保存するまで、元のファイルは変わりません。
+
+ファイルを開いたときに、そのファイルより新しい自動セーブファイルがあれば、復元するかを
+確認します。そのときに復元しなかった場合に使います。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>*find-file-check-auto-save-file*</seealso>
+<seealso>auto-save-file-name</seealso>
+<seealso>do-auto-save</seealso>
+<seealso>find-file</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
+</chapter>
+
+<chapter>
+<title>*find-file-check-auto-save-file*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+non-nil なら、ファイルを開くときに、そのファイルより新しい自動セーブファイルがあれば、
+復元するかを確認します。初期値は t です。
+
+ファイルがない(一度も保存していない)場合も確認します。内容が同じ場合は確認しません。
+
+自動セーブファイルを 1 つのディレクトリにまとめる設定(backup.l)では、別のディレクトリにある同じ
+名前のファイルのものかもしれないことを、確認のときに知らせます。*make-backup-filename-hook* に
+自分で作った関数を設定している場合は、ファイルを開いたときには確認しません(recover-this-file で
+復元できます)。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>recover-this-file</seealso>
+<seealso>find-file</seealso>
+<section>ファイルシステム</section>
+<file>files.l</file>
 </chapter>
 
 <chapter>
@@ -45266,6 +45406,26 @@ PATHは絶対パスで指定します。すでにあるときはエラーにな�
 </description>
 <seealso>si:unicode-move-file</seealso>
 <section>ファイルシステム</section>
+<file>builtin.l</file>
+</chapter>
+
+<chapter>
+<title>si:split-character-p</title>
+<type>Function</type>
+<arguments>split-character-p &amp;optional POINT</arguments>
+<package>system</package>
+<description>
+カレントバッファの POINT (省略したときはカーソルの位置)が、1つの文字の途中なら t を
+返します。
+
+絵文字などの U+10000 以降の文字と、タイ文字など内部の文字がない文字は、バッファの中では
+2文字分になります。forward-char などの関数は、今までどおり 2 と数えます。
+
+補足：
+  xyzzy 0.2.2.302 から利用可能です。
+</description>
+<seealso>forward-char</seealso>
+<section>ポジション</section>
 <file>builtin.l</file>
 </chapter>
 

@@ -33,8 +33,38 @@ get_os_version (OSVERSIONINFO &ver)
   GetVersionEx (&ver);
 }
 
+// 拡大表示の画面で、Windows に引き延ばされて文字がぼやけないように、DPI に対応している
+// ことを知らせる。ウィンドウや DC を作る前に呼ぶ。
+//
+// マニフェストに書かないのは、exe に埋め込むと、利用者が置いた xyzzy.exe.manifest
+// (コモンコントロールの新しい見た目を使うなど) が無視されるため。xyzzy.exe.manifest で
+// 宣言していれば、この呼び出しは失敗し、そちらが優先される。XYZZY_DPI_UNAWARE を設定
+// すると、今までどおり Windows に拡大させる。
+static void
+set_dpi_awareness ()
+{
+  if (GetEnvironmentVariable ("XYZZY_DPI_UNAWARE", 0, 0))
+    return;
+  // _WIN32_WINNT が古いので、ヘッダーには宣言がない
+  typedef BOOL (WINAPI *SETPROCESSDPIAWARE)();
+  SETPROCESSDPIAWARE set_process_dpi_aware =
+    reinterpret_cast <SETPROCESSDPIAWARE> (GetProcAddress (GetModuleHandle ("user32.dll"),
+                                                           "SetProcessDPIAware"));
+  if (set_process_dpi_aware)
+    set_process_dpi_aware ();
+}
+
 Sysdep::Sysdep ()
 {
+  set_dpi_awareness ();
+  dpi = 96;
+  HDC screen = GetDC (0);
+  if (screen)
+    {
+      dpi = max (96, GetDeviceCaps (screen, LOGPIXELSY));
+      ReleaseDC (0, screen);
+    }
+
   memset (&os_ver, 0, sizeof os_ver);
   os_ver.dwOSVersionInfoSize = sizeof os_ver;
   get_os_version (os_ver);
@@ -43,10 +73,10 @@ Sysdep::Sysdep ()
   init_machine_type ();
   init_process_type ();
 
-  GetCurrentDirectory (sizeof curdir, curdir);
+  WINFS::GetCurrentDirectory (sizeof curdir, curdir);
   if (*curdir == '\\')
     {
-      GetWindowsDirectory (curdir, sizeof curdir);
+      WINFS::GetWindowsDirectory (curdir, sizeof curdir);
       WINFS::SetCurrentDirectory (curdir);
     }
 
@@ -77,7 +107,7 @@ Sysdep::Sysdep ()
 
   LOGFONT lf;
   memset (&lf, 0, sizeof lf);
-  lf.lfHeight = 12;
+  lf.lfHeight = scale (12);
   strcpy (lf.lfFaceName, "Arial");
   hfont_ruler = CreateFontIndirect (&lf);
   HDC hdc = GetDC (0);
@@ -220,7 +250,7 @@ Sysdep::create_ui_font (int e)
 {
   LOGFONT lf;
   bzero (&lf, sizeof lf);
-  lf.lfHeight = 12;
+  lf.lfHeight = sysdep.scale (12);
   lf.lfCharSet = SHIFTJIS_CHARSET;
   lf.lfEscapement = e;
   strcpy (lf.lfFaceName, "MS UI Gothic");

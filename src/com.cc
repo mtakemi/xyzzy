@@ -3,25 +3,23 @@
 #include "com.h"
 #include "oleconv.h"
 #include "sysdep.h"
+#include "safe_ptr.h"
+#include "jumplist.h"
 
 static void
-set_desc (IShellLink *sl, lisp ldesc)
+set_desc (IShellLinkW *sl, lisp ldesc)
 {
-  char *b = (char *)alloca (xstring_length (ldesc) * 2 + 1);
-  w2s (b, ldesc);
-  ole_error (sl->SetDescription (b));
+  ole_error (sl->SetDescription (I2W (ldesc)));
 }
 
 static void
-set_args (IShellLink *sl, lisp largs)
+set_args (IShellLinkW *sl, lisp largs)
 {
-  char *b = (char *)alloca (xstring_length (largs) * 2 + 1);
-  w2s (b, largs);
-  ole_error (sl->SetArguments (b));
+  ole_error (sl->SetArguments (I2W (largs)));
 }
 
 static void
-set_appid (IShellLink *sl, lisp lappid)
+set_appid (IShellLinkW *sl, lisp lappid)
 {
   if (!sysdep.Win6_1p ())
     return;
@@ -74,9 +72,9 @@ Fcreate_shortcut (lisp lobject, lisp llink, lisp keys)
   if (lappid)
     check_string (lappid);
 
-  safe_com <IShellLink> sl;
+  safe_com <IShellLinkW> sl;
   ole_error (CoCreateInstance (CLSID_ShellLink, 0, CLSCTX_INPROC_SERVER,
-                               IID_IShellLink, (void **)&sl));
+                               IID_IShellLinkW, (void **)&sl));
   char path[PATH_MAX + 1];
   pathname2cstr (lobject, path);
 
@@ -89,17 +87,15 @@ Fcreate_shortcut (lisp lobject, lisp llink, lisp keys)
       ole_error (SHGetDesktopFolder (&sf));
 
       map_sl_to_backsl (path);
-      int l = (strlen (path) + 1);
-      wchar_t *w = (wchar_t *)alloca (l * sizeof (wchar_t));
-      MultiByteToWideChar (CP_ACP, 0, path, -1, w, l);
+      wide_path w (path, INT_MAX);
 
       ULONG ul;
       safe_idl idl (ialloc);
-      ole_error (sf->ParseDisplayName (get_active_window (), 0, w, &ul, &idl, 0));
+      ole_error (sf->ParseDisplayName (get_active_window (), 0, w.str (), &ul, &idl, 0));
       ole_error (sl->SetIDList (idl));
     }
   else
-    ole_error (sl->SetPath (path));
+    ole_error (sl->SetPath (wide_path (path, INT_MAX)));
 
   if (ldesc)
     set_desc (sl, ldesc);
@@ -108,7 +104,7 @@ Fcreate_shortcut (lisp lobject, lisp llink, lisp keys)
   if (lworkdir)
     {
       pathname2cstr (lworkdir, path);
-      ole_error (sl->SetWorkingDirectory (path));
+      ole_error (sl->SetWorkingDirectory (wide_path (path, INT_MAX)));
     }
   if (lshow)
     ole_error (sl->SetShowCmd (show));
@@ -119,12 +115,71 @@ Fcreate_shortcut (lisp lobject, lisp llink, lisp keys)
   ole_error (sl->QueryInterface (IID_IPersistFile, (void **)&pf));
 
   pathname2cstr (llink, path);
-  int l = (strlen (path) + 1);
-  wchar_t *w = (wchar_t *)alloca (l * sizeof (wchar_t));
-  MultiByteToWideChar (CP_ACP, 0, path, -1, w, l);
-  ole_error (pf->Save (w, 1));
+  ole_error (pf->Save (wide_path (path), 1));
 
   return Qt;
+}
+
+static void
+add_removed_item (const wchar_t *path, void *arg)
+{
+  size_t l = wcslen (path) * 4 + 1;
+  safe_ptr <char> b = new char [l];
+  path_from_utf16 (b, l, path);
+  map_backsl_to_sl (b);
+  lisp &list = *static_cast <lisp *> (arg);
+  list = xcons (make_path_string (b), list);
+}
+
+// タスクバーのジャンプリストを ITEMS ((表示する名前 . パス) のリスト) にする
+lisp
+Fsi_set_jump_list (lisp lprogram, lisp lcategory, lisp litems, lisp lappid)
+{
+  check_string (lcategory);
+  if (!lappid || lappid == Qnil)
+    lappid = xsymbol_value (Qapp_user_model_id);
+  check_string (lappid);
+
+  char program[PATH_MAX + 1], icon[PATH_MAX + 1];
+  pathname2cstr (lprogram, program);
+  WINFS::GetModuleFileName (0, icon, sizeof icon);
+
+  int n = 0;
+  size_t nchars = 0;
+  for (lisp p = litems; consp (p); p = xcdr (p), n++)
+    {
+      lisp x = xcar (p);
+      check_cons (x);
+      check_string (xcar (x));
+      check_string (xcdr (x));
+      nchars += xstring_length (xcar (x)) + xstring_length (xcdr (x)) + 2;
+    }
+
+  safe_ptr <jump_list_item> items = new jump_list_item [n + 1];
+  safe_ptr <wchar_t> buf = new wchar_t [nchars + 1];
+  wchar_t *b = buf;
+  int i = 0;
+  for (lisp p = litems; consp (p); p = xcdr (p), i++)
+    {
+      lisp x = xcar (p);
+      items[i].title = b;
+      b = reinterpret_cast <wchar_t *> (i2w (xcar (x), reinterpret_cast <ucs2_t *> (b))) + 1;
+      items[i].path = b;
+      b = reinterpret_cast <wchar_t *> (i2w (xcdr (x), reinterpret_cast <ucs2_t *> (b))) + 1;
+      for (wchar_t *q = const_cast <wchar_t *> (items[i].path); *q; q++)
+        if (*q == '/')
+          *q = '\\';
+    }
+
+  lisp removed = Qnil;
+  protect_gc gcpro (removed);
+  HRESULT hr = set_jump_list (I2W (lappid), I2W (lcategory),
+                              wide_path (program, INT_MAX), wide_path (icon, INT_MAX),
+                              items, n, add_removed_item, &removed);
+  ole_error (hr);
+  multiple_value::count () = 2;
+  multiple_value::value (1) = Fnreverse (removed);
+  return boole (hr == S_OK);
 }
 
 lisp
@@ -171,11 +226,11 @@ Fget_special_folder_location (lisp place)
 
     case STRRET_WSTR:
       {
-        int l = 2 + WideCharToMultiByte (CP_OEMCP, 0, name.pOleStr, -1, 0, 0, 0, 0);
+        int l = wcslen (name.pOleStr) * 4 + 1;
         char *b = (char *)alloca (l);
-        WideCharToMultiByte (CP_OEMCP, 0, name.pOleStr, -1, b, l, 0, 0);
+        path_from_utf16 (b, l, name.pOleStr);
         ialloc->Free (name.pOleStr);
-        return make_string (b);
+        return make_path_string (b);
       }
 
     case STRRET_OFFSET:
@@ -192,13 +247,11 @@ Fresolve_shortcut (lisp lshortcut)
   char shortcut[PATH_MAX + 1];
   pathname2cstr (lshortcut, shortcut);
   map_sl_to_backsl (shortcut);
-  int l = (strlen (shortcut) + 1);
-  wchar_t *w = (wchar_t *)alloca (l * sizeof (wchar_t));
-  MultiByteToWideChar (CP_ACP, 0, shortcut, -1, w, l);
+  wide_path w (shortcut);
 
-  safe_com <IShellLink> sl;
+  safe_com <IShellLinkW> sl;
   ole_error (CoCreateInstance (CLSID_ShellLink, 0, CLSCTX_INPROC_SERVER,
-                               IID_IShellLink, (void **)&sl));
+                               IID_IShellLinkW, (void **)&sl));
 
   safe_com <IPersistFile> pf;
   ole_error (sl->QueryInterface (IID_IPersistFile, (void **)&pf));
@@ -207,28 +260,30 @@ Fresolve_shortcut (lisp lshortcut)
     FEfile_error (Enot_a_shortcut, lshortcut);
   ole_error (hr);
 
-  WIN32_FIND_DATA fd;
-  char path[PATH_MAX], desc[PATH_MAX];
-  ole_error (sl->GetPath (path, sizeof path, &fd, 0));
+  WIN32_FIND_DATAW fd;
+  WCHAR wpath[PATH_MAX / 4], desc[PATH_MAX / 4];
+  char path[PATH_MAX];
+  ole_error (sl->GetPath (wpath, _countof (wpath), &fd, 0));
+  path_from_utf16 (path, sizeof path, wpath);
   if (!*path)
     FEfile_error (Enot_a_shortcut, lshortcut);
-  ole_error (sl->GetDescription (desc, sizeof desc));
+  ole_error (sl->GetDescription (desc, _countof (desc)));
+  char descbuf[PATH_MAX];
+  path_from_utf16 (descbuf, sizeof descbuf, desc);
 
   map_backsl_to_sl (path);
   multiple_value::count () = 2;
-  multiple_value::value (1) = make_string (desc);
-  return make_string (path);
+  multiple_value::value (1) = make_path_string (descbuf);
+  return make_path_string (path);
 }
 
 lisp
 Fole_drop_files (lisp lpath, lisp lclsid, lisp ldir, lisp lfiles)
 {
-  USES_CONVERSION;
-
   char path[PATH_MAX + 1];
   pathname2cstr (lpath, path);
   map_sl_to_backsl (path);
-  wchar_t *wpath = A2W (path);
+  wide_path wpath (path);
 
   check_string (lclsid);
   wchar_t *wclsid = I2W (lclsid);
@@ -264,7 +319,7 @@ Fole_drop_files (lisp lpath, lisp lclsid, lisp ldir, lisp lfiles)
 
   maxl++;
   wchar_t *wbuf = (wchar_t *)alloca (sizeof *wbuf * maxl);
-  MultiByteToWideChar (CP_ACP, 0, dir, -1, wbuf, maxl);
+  path_to_utf16 (wbuf, dir);
 
   ULONG eaten;
   safe_idl dir_idl (ialloc);

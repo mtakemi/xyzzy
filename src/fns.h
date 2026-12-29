@@ -28,12 +28,14 @@ char *pathname2cstr (lisp, char *);
 int special_file_p (const char *);
 int sub_directory_p (char *, const char *);
 lisp make_path (const char *s, int append_slash = 1);
+lisp make_path_string (const char *s);
 void map_backsl_to_sl (Char *, int);
 int match_suffixes (const char *, lisp);
 int set_device_dir (const char *, int);
 const char *get_device_dir (int);
-int strict_get_file_data (const char *, WIN32_FIND_DATA &);
-lisp make_file_info (const WIN32_FIND_DATA &);
+struct winfs_find_data;
+int strict_get_file_data (const char *, winfs_find_data &);
+lisp make_file_info (const winfs_find_data &);
 char *root_path_name (char *, const char *);
 
 /* lprint.cc */

@@ -605,7 +605,7 @@ completion::complete_filename (const char *path, lisp show_dots, lisp ignores)
 {
   int ignored = 0;
 
-  WIN32_FIND_DATA *fd = (WIN32_FIND_DATA *)alloca (sizeof *fd + 2);
+  winfs_find_data *fd = (winfs_find_data *)alloca (sizeof *fd + 2);
   HANDLE h = WINFS::FindFirstFile (path, fd);
   if (h == INVALID_HANDLE_VALUE)
     {
@@ -629,7 +629,7 @@ completion::complete_filename (const char *path, lisp show_dots, lisp ignores)
       else if (c_type == Kdirectory_name)
         continue;
 
-      lisp name = make_string (fd->cFileName);
+      lisp name = make_path_string (fd->cFileName);
       for (lisp p = ignores; consp (p); p = xcdr (p))
         {
           lisp ext = xcar (p);
@@ -753,8 +753,8 @@ completion::complete_filename ()
 
   if (!complete_UNC (directory))
     {
-      char *path = (char *)alloca (2 * xstring_length (directory) + 10);
-      w2s (path, directory);
+      char *path = (char *)alloca (4 * xstring_length (directory) + 10);
+      path_w2s (path, xstring_contents (directory), xstring_length (directory));
       map_sl_to_backsl (path);
       strcat (path, "*");
 

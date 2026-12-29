@@ -1404,7 +1404,7 @@ print_engine::fmt_filename_short (char *b, char *be)
        p--)
     ;
   char s[PATH_MAX + 1];
-  w2s (s, p, pe - p);
+  w2s_display (s, p, min (int (pe - p), PATH_MAX / 2));
   return stpncpy (b, s, be - b);
 }
 
@@ -1416,7 +1416,7 @@ print_engine::fmt_filename_long (char *b, char *be)
     return fmt_buffer_name (b, be);
 
   char s[PATH_MAX + 1];
-  w2s (s, name);
+  w2s_display (s, xstring_contents (name), min (xstring_length (name), PATH_MAX / 2));
   return stpncpy (b, s, be - b);
 }
 

@@ -35,6 +35,30 @@ Buffer::check_range (Point &point) const
     goto_char (point, b_contents.p2);
 }
 
+/// <summary>
+/// 2 つの Char で表す文字 (::char_pair_p) の途中を指していれば真。
+/// </summary>
+int
+Point::split_char_p () const
+{
+  return (p_point > 0 && p_offset < p_chunk->c_used
+          && ::char_pair_p (prevch (), ch ()));
+}
+
+/// <summary>
+/// 2 つの Char で表す文字の先頭を指していれば真。
+/// </summary>
+int
+Point::char_pair_p () const
+{
+  if (p_offset >= p_chunk->c_used)
+    return 0;
+  if (p_offset + 1 < p_chunk->c_used)
+    return ::char_pair_p (ch (), p_chunk->c_text[p_offset + 1]);
+  const Chunk *cp = p_chunk->c_next;
+  return cp && cp->c_used && ::char_pair_p (ch (), *cp->c_text);
+}
+
 int
 Buffer::forward_char (Point &point, long nchars) const
 {
@@ -983,6 +1007,41 @@ kinsoku (const Buffer *bp, fold_info &f, const fold_parameter &param)
     }
 }
 
+/// <summary>
+/// 2 つの Char で表す文字の途中で折り返すなら、その文字の前で折り返すようにする。
+/// </summary>
+static void
+avoid_split_char (fold_info &f, const Chunk *cp0, const Char *p0)
+{
+  Chunk *cp = f.cp;
+  const Char *p = f.p;
+  if (p == cp->c_text + cp->c_used)
+    {
+      cp = cp->c_next;
+      if (!cp)
+        return;
+      p = cp->c_text;
+    }
+  Char lo = *p;
+
+  cp = f.cp;
+  p = f.p;
+  if (p == cp->c_text)
+    {
+      cp = cp->c_prev;
+      if (!cp)
+        return;
+      p = cp->c_text + cp->c_used;
+    }
+  p--;
+  // 行の先頭まで戻ると、1 文字も進まなくなる
+  if (!char_pair_p (*p, lo) || (cp == cp0 && p == p0))
+    return;
+  f.cp = cp;
+  f.p = p;
+  f.pe = cp->c_text + cp->c_used;
+}
+
 int
 Buffer::parse_fold_line (Point &point, long fold_columns,
                          const fold_parameter &param) const
@@ -998,6 +1057,8 @@ Buffer::parse_fold_line (Point &point, long fold_columns,
   f.p0 = f.p = f.cp->c_text + point.p_offset;
   f.pe = f.cp->c_text + f.cp->c_used;
   f.column = 0;
+  const Chunk *const cp0 = f.cp;
+  const Char *const p0 = f.p;
 
   while (1)
     {
@@ -1036,6 +1097,7 @@ Buffer::parse_fold_line (Point &point, long fold_columns,
               point.p_chunk = 0;
               return 0;
             }
+          avoid_split_char (f, cp0, p0);
           break;
         }
     }
@@ -1068,6 +1130,8 @@ Buffer::parse_fold_line (Point &point, long max_width, const glyph_width &gw,
   f.p0 = f.p = f.cp->c_text + point.p_offset;
   f.pe = f.cp->c_text + f.cp->c_used;
   f.column = 0;
+  const Chunk *const cp0 = f.cp;
+  const Char *const p0 = f.p;
   int pixel = 0;
 
   while (1)
@@ -1112,6 +1176,7 @@ Buffer::parse_fold_line (Point &point, long max_width, const glyph_width &gw,
               point.p_chunk = 0;
               return 0;
             }
+          avoid_split_char (f, cp0, p0);
           break;
         }
     }
@@ -1579,6 +1644,17 @@ Buffer::folded_goto_column (Point &point, long column, int exceed) const
       curcol = folded_point_column (point);
     }
   return curcol;
+}
+
+// 絵文字のように 2 つの Char で表す文字の途中に POINT があれば t を返す
+lisp
+Fsi_split_character_p (lisp lpoint)
+{
+  const Window *wp = selected_window ();
+  Point point (wp->w_point);
+  if (lpoint && lpoint != Qnil)
+    wp->w_bufp->goto_char (point, wp->w_bufp->coerce_to_restricted_point (lpoint));
+  return boole (point.split_char_p ());
 }
 
 lisp

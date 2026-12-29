@@ -74,7 +74,7 @@ static void
 init_module_dir ()
 {
   char path[PATH_MAX];
-  GetModuleFileName (0, path, sizeof path);
+  WINFS::GetModuleFileName (0, path, sizeof path);
   char *p = jrindex (path, '\\');
   if (p)
     p[1] = 0;
@@ -91,11 +91,22 @@ static void
 init_windows_dir ()
 {
   char path[PATH_MAX];
-  GetWindowsDirectory (path, sizeof path);
+  WINFS::GetWindowsDirectory (path, sizeof path);
   xsymbol_value (Qwindows_dir) = make_path (path);
 
-  GetSystemDirectory (path, sizeof path);
+  WINFS::GetSystemDirectory (path, sizeof path);
   xsymbol_value (Qsystem_dir) = make_path (path);
+}
+
+/// <summary>
+/// 環境変数の値を char のパスにして BUF に入れる。なければ 0 を返す。
+/// </summary>
+static const char *
+getenv_path (const wchar_t *name, char (&buf)[PATH_MAX])
+{
+  WCHAR w[PATH_MAX / 4];
+  DWORD l = GetEnvironmentVariableW (name, w, _countof (w));
+  return l && l < _countof (w) && path_from_utf16 (buf, sizeof buf, w) ? buf : 0;
 }
 
 static int
@@ -116,7 +127,7 @@ static void
 init_home_dir ()
 {
   char path[PATH_MAX];
-  static const char xyzzyhome[] = "XYZZYHOME";
+  static const wchar_t xyzzyhome[] = L"XYZZYHOME";
   static const char cfgInit[] = "init";
 
   if (read_conf (cfgInit, "homeDir", path, sizeof path)
@@ -125,13 +136,14 @@ init_home_dir ()
 
   for (int i = 0; i <= 5; i += 5)
     {
-      char *e = getenv (xyzzyhome + i);
+      const char *e = getenv_path (xyzzyhome + i, path);
       if (e && init_home_dir (e))
         return;
     }
 
-  char *drive = getenv ("HOMEDRIVE");
-  char *dir = getenv ("HOMEPATH");
+  char drivebuf[PATH_MAX], dirbuf[PATH_MAX];
+  const char *drive = getenv_path (L"HOMEDRIVE", drivebuf);
+  const char *dir = getenv_path (L"HOMEPATH", dirbuf);
   if (drive && dir && strlen (drive) + strlen (dir) < sizeof path - 1)
     {
       strcpy (stpcpy (path, drive), dir);
@@ -170,8 +182,9 @@ init_load_path ()
 static void
 init_user_config_path (const char *config_path)
 {
+  char env[PATH_MAX];
   if (!config_path)
-    config_path = getenv ("XYZZYCONFIGPATH");
+    config_path = getenv_path (L"XYZZYCONFIGPATH", env);
   if (config_path)
     {
       char path[PATH_MAX], *tem;
@@ -187,13 +200,14 @@ init_user_config_path (const char *config_path)
         }
     }
 
-  char *path = (char *)alloca (w2sl (xsymbol_value (Qmodule_dir))
-                               + w2sl (xsymbol_value (Vuser_name))
-                               + 32);
-  char *p = stpcpy (w2s (path, xsymbol_value (Qmodule_dir)), "usr");
+  lisp module_dir = xsymbol_value (Qmodule_dir), user = xsymbol_value (Vuser_name);
+  char *path = (char *)alloca (xstring_length (module_dir) * 4
+                               + xstring_length (user) * 4 + 32);
+  char *p = stpcpy (path_w2s (path, xstring_contents (module_dir),
+                              xstring_length (module_dir)), "usr");
   WINFS::CreateDirectory (path, 0);
   *p++ = '/';
-  p = w2s (p, xsymbol_value (Vuser_name));
+  p = path_w2s (p, xstring_contents (user), xstring_length (user));
   WINFS::CreateDirectory (path, 0);
   *p++ = '/';
   strcpy (p, sysdep.windows_short_name);
@@ -205,23 +219,43 @@ init_user_config_path (const char *config_path)
     xsymbol_value (Quser_config_path) = xsymbol_value (Qmodule_dir);
 }
 
+/// <summary>
+/// 設定ファイルのパスを覚える。GetPrivateProfileString などは ANSI 版を使うので、
+/// Shift_JIS で表せないパスは短い名前 (8.3 形式) にする。
+/// </summary>
+static void
+set_ini_file_path (const char *path)
+{
+  char buf[MAX_PATH];
+  if (path_escaped_p (path) || strlen (path) >= MAX_PATH)
+    {
+      // 短い名前は、ファイルがないと調べられない
+      HANDLE h = WINFS::CreateFile (path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                    0, OPEN_ALWAYS, FILE_ATTRIBUTE_ARCHIVE, 0);
+      if (h != INVALID_HANDLE_VALUE)
+        CloseHandle (h);
+    }
+  app.ini_file_path = xstrdup (WINFS::ansi_path (path, buf));
+}
+
 static void
 init_user_inifile_path (const char *ini_file)
 {
+  char env[PATH_MAX];
   if (!ini_file)
-    ini_file = getenv ("XYZZYINIFILE");
+    ini_file = getenv_path (L"XYZZYINIFILE", env);
   if (ini_file && find_slash (ini_file))
     {
       char path[PATH_MAX], *tem;
       int l = WINFS::GetFullPathName (ini_file, sizeof path, path, &tem);
       if (l && l < sizeof path)
         {
-          HANDLE h = CreateFile (path, GENERIC_READ, 0, 0, OPEN_ALWAYS,
+          HANDLE h = WINFS::CreateFile (path, GENERIC_READ, 0, 0, OPEN_ALWAYS,
                                  FILE_ATTRIBUTE_ARCHIVE, 0);
           if (h != INVALID_HANDLE_VALUE)
             {
               CloseHandle (h);
-              app.ini_file_path = xstrdup (path);
+              set_ini_file_path (path);
               return;
             }
         }
@@ -230,10 +264,11 @@ init_user_inifile_path (const char *ini_file)
   if (!ini_file)
     ini_file = "xyzzy.ini";
 
-  char *path = (char *)alloca (w2sl (xsymbol_value (Quser_config_path))
+  char *path = (char *)alloca (xstring_length (xsymbol_value (Quser_config_path)) * 4
                                + strlen (ini_file) + 32);
-  strcpy (w2s (path, xsymbol_value (Quser_config_path)), ini_file);
-  app.ini_file_path = xstrdup (path);
+  lisp dir = xsymbol_value (Quser_config_path);
+  strcpy (path_w2s (path, xstring_contents (dir), xstring_length (dir)), ini_file);
+  set_ini_file_path (path);
 }
 
 static void
@@ -241,7 +276,7 @@ init_dump_path ()
 {
   if (!*app.dump_image)
     {
-      int l = GetModuleFileName (0, app.dump_image, PATH_MAX);
+      int l = WINFS::GetModuleFileName (0, app.dump_image, PATH_MAX);
       char *e = app.dump_image + l;
       if (l > 4 && !_stricmp (e - 4, ".exe"))
         e -= 3;
@@ -546,12 +581,37 @@ init_symbol_value ()
   xsymbol_value (Vlast_match_string) = Qnil;
 }
 
+/// <summary>
+/// コマンドラインの引数を char のパス (vfs.h) にしたもの。ファイル名に Shift_JIS に
+/// ない文字があっても失われない。
+/// </summary>
+static char **command_args;
+
+static void
+init_command_args ()
+{
+  // CRT に、__argv と同じ規則で分けた wchar_t の引数を作らせる
+  if (_configure_wide_argv (_crt_argv_unexpanded_arguments) || !__wargv)
+    {
+      command_args = __argv;
+      return;
+    }
+  command_args = static_cast <char **> (xmalloc (sizeof (char *) * (__argc + 1)));
+  for (int i = 0; i < __argc; i++)
+    {
+      size_t size = wcslen (__wargv[i]) * 4 + 1;
+      command_args[i] = static_cast <char *> (xmalloc (size));
+      path_from_utf16 (command_args[i], size, __wargv[i]);
+    }
+  command_args[__argc] = 0;
+}
+
 static void
 init_command_line (int ac)
 {
   lisp p = Qnil;
   for (int i = __argc - 1; i >= ac; i--)
-    p = xcons (make_string (__argv[i]), p);
+    p = xcons (make_path_string (command_args[i]), p);
   xsymbol_value (Vsi_command_line_args) = p;
 }
 
@@ -573,21 +633,22 @@ init_lisp_objects ()
 {
   const char *config_path = 0, *ini_file = 0;
   *app.dump_image = 0;
+  init_command_args ();
 
   int ac;
   for (ac = 1; ac < __argc - 1; ac += 2)
-    if (!strcmp (__argv[ac], "-image"))
+    if (!strcmp (command_args[ac], "-image"))
       {
         char *tem;
-        int l = WINFS::GetFullPathName (__argv[ac + 1], sizeof app.dump_image,
+        int l = WINFS::GetFullPathName (command_args[ac + 1], sizeof app.dump_image,
                                         app.dump_image, &tem);
         if (!l || l >= sizeof app.dump_image)
           *app.dump_image = 0;
       }
-    else if (!strcmp (__argv[ac], "-config"))
-      config_path = __argv[ac + 1];
-    else if (!strcmp (__argv[ac], "-ini"))
-      ini_file = __argv[ac + 1];
+    else if (!strcmp (command_args[ac], "-config"))
+      config_path = command_args[ac + 1];
+    else if (!strcmp (command_args[ac], "-ini"))
+      ini_file = command_args[ac + 1];
     else
       break;
 

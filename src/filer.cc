@@ -83,7 +83,7 @@ FilerView::~FilerView ()
 void
 FilerView::measure_item (MEASUREITEMSTRUCT *mis) const
 {
-  mis->itemHeight = get_font_height (fv_hwnd) + 5;
+  mis->itemHeight = get_font_height (fv_hwnd) + sysdep.scale (5);
 }
 
 void
@@ -119,16 +119,16 @@ FilerView::set_colors () const
 int
 FilerView::chdir (lisp dir)
 {
-  char *b = (char *)alloca (xstring_length (dir) * 2 + 1);
-  w2s (b, dir);
+  char *b = (char *)alloca (xstring_length (dir) * 4 + 1);
+  path_w2s (b, xstring_contents (dir), xstring_length (dir));
   return WINFS::SetCurrentDirectory (b);
 }
 
 int
 FilerView::chdevdir (lisp dir)
 {
-  char *b = (char *)alloca (xstring_length (dir) * 2 + 1);
-  w2s (b, dir);
+  char *b = (char *)alloca (xstring_length (dir) * 4 + 1);
+  path_w2s (b, xstring_contents (dir), xstring_length (dir));
   return set_device_dir (b, 0);
 }
 
@@ -277,7 +277,7 @@ FilerView::load_remote_contents (const char *mask)
   cleanup_chunk ();
 
   fv_nskips = 0;
-  char name[MAX_PATH * 2 + 1];
+  char name[sizeof (((filer_data *)0)->name)];
   try
     {
       for (; consp (list); list = xcdr (list))
@@ -300,11 +300,6 @@ FilerView::load_remote_contents (const char *mask)
             }
           int lossless = w2s_display (name, xstring_contents (lname),
                                       xstring_length (lname));
-          if (strlen (name) >= MAX_PATH)
-            {
-              fv_nskips++;
-              continue;
-            }
           if (*name && !accept_file_p (name, attr, mask, ignores))
             continue;
 
@@ -334,13 +329,16 @@ FilerView::load_contents (const char *mask)
   if (remote_directory_p (fv_ldir))
     return load_remote_contents (mask);
 
-  if (!chdir (fv_ldir))
+  // 長いディレクトリには移れないので、絶対パスで読む
+  char *path = (char *)alloca (xstring_length (fv_ldir) * 4 + 2);
+  char *pathe = path_w2s (path, xstring_contents (fv_ldir), xstring_length (fv_ldir));
+  if (WINFS::GetFileAttributes (path) == DWORD (-1))
     file_error (GetLastError (), fv_ldir);
 
-  WIN32_FIND_DATA fd;
-  HANDLE h = WINFS::FindFirstFile ("*", &fd);
+  winfs_find_data fd;
+  strcpy (pathe, "*");
+  HANDLE h = WINFS::FindFirstFile (path, &fd);
   int error = GetLastError ();
-  fv_parent->restore_dir ();
   if (h == INVALID_HANDLE_VALUE && error != ERROR_FILE_NOT_FOUND)
     return 0;
 
@@ -391,7 +389,9 @@ FilerView::load_contents (const char *mask)
             ;
           if (p != pe)
             {
-              FindClose (WINFS::FindFirstFile (".", &fd));
+              bzero (&fd, sizeof fd);
+              strcpy (pathe, ".");
+              WINFS::get_file_data (path, fd);
               new (this) filer_data (fd.ftLastWriteTime);
             }
         }
@@ -602,25 +602,21 @@ FilerView::init_view (HWND hwnd, HWND hwnd_mask, HWND hwnd_marks,
   fv_directory_index = -(filer_data::ICON_DIRECTORY + 1);
   if (!fv_retrieve_icon)
     {
-      HIMAGELIST hil = ImageList_LoadBitmap (app.hinst,
-                                             MAKEINTRESOURCE (IDB_FILESEL),
-                                             16, 1, RGB (0, 0, 255));
+      HIMAGELIST hil = load_image_list (IDB_FILESEL, 16, RGB (0, 0, 255));
       ListView_SetImageList (fv_hwnd, hil, LVSIL_SMALL);
     }
   else
     {
       SHFILEINFO fi;
       int flags = (SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES
-                   | (filer_font.size ().cy >= 32 ? SHGFI_LARGEICON : SHGFI_SMALLICON));
+                   | (filer_font.size ().cy >= sysdep.scale (32) ? SHGFI_LARGEICON : SHGFI_SMALLICON));
       HIMAGELIST hil =
         HIMAGELIST (SHGetFileInfo ("", 0, &fi, sizeof fi, flags));
       fv_regular_file_index = fi.iIcon;
       if (SHGetFileInfo ("", FILE_ATTRIBUTE_DIRECTORY, &fi, sizeof fi, flags))
         fv_directory_index = fi.iIcon;
       ListView_SetImageList (fv_hwnd, hil, LVSIL_SMALL);
-      hil = ImageList_LoadBitmap (app.hinst,
-                                  MAKEINTRESOURCE (IDB_FILESEL),
-                                  16, 1, RGB (0, 0, 255));
+      hil = load_image_list (IDB_FILESEL, 16, RGB (0, 0, 255));
       ListView_SetSubImageList (fv_hwnd, hil, 0);
     }
 
@@ -1006,9 +1002,9 @@ FilerView::reload (lisp lmask)
   wait_cursor wc;
   fv_subscribed = 0;
   fv_marks_changed = 1;
-  char last[MAX_PATH];
+  char last[sizeof (((filer_data *)0)->name)];
   *last = 0;
-  Char wlast[MAX_PATH];
+  Char wlast[MAX_PATH * 2];  // 1 文字が 2 つの Char になることがある
   int wlast_len = 0;
   if (fv_llastdir == fv_ldir
       || (stringp (fv_llastdir) && string_equal (fv_llastdir, fv_ldir)))
@@ -1036,8 +1032,8 @@ FilerView::reload (lisp lmask)
   char *mask;
   if (stringp (fv_lmask))
     {
-      mask = (char *)alloca (xstring_length (fv_lmask) * 2 + 1);
-      w2s (mask, fv_lmask);
+      mask = (char *)alloca (xstring_length (fv_lmask) * 4 + 1);
+      path_w2s (mask, xstring_contents (fv_lmask), xstring_length (fv_lmask));
     }
   else
     mask = 0;
@@ -1139,15 +1135,29 @@ FilerView::set_directory (lisp dir)
         }
     }
   protect_gc gcpro (dir);
+  // 長いディレクトリには移れない (移れても短い名前になる) ので、そのまま使う
+  {
+    lisp full = Fmerge_pathnames (dir, fv_ldir);
+    if (stringp (full) && xstring_length (full) >= MAX_PATH - 3
+        && Ffile_directory_p (full) != Qnil)
+      {
+        full = Fappend_trail_slash (full);
+        if (string_equal (fv_ldir, full))
+          return 0;
+        fv_llastdir = fv_ldir;
+        fv_ldir = full;
+        return 1;
+      }
+  }
   if (!remote_directory_p (fv_ldir))
     chdir (fv_ldir);
   if (!chdevdir (dir))
     file_error (GetLastError (), dir);
 
   char cur[PATH_MAX];
-  GetCurrentDirectory (sizeof cur, cur);
+  WINFS::GetCurrentDirectory (sizeof cur, cur);
   fv_parent->restore_dir ();
-  lisp lcur = make_string (cur);
+  lisp lcur = make_path_string (cur);
   map_backsl_to_sl (xstring_contents (lcur),
                     xstring_length (lcur));
   lcur = Fappend_trail_slash (lcur);
@@ -1662,7 +1672,7 @@ FilerView::thread_main ()
           continue;
 
         len = strlen (fv_icon_path);
-        path = (char *)alloca (len + MAX_PATH + 1);
+        path = (char *)alloca (len + filer_data::PATH_BYTES);
         strcpy (path, fv_icon_path);
         sequence = fv_sequence;
         chunk = fv_chunk;
@@ -1696,15 +1706,16 @@ FilerView::thread_main ()
                                && fd->icon_index != filer_data::ICON_INVALID_REF))
               continue;
 
-            strcpy (path + len, fd->name);
+            fd->path_name (path + len);
             attr = fd->attr;
           }
 
-          SHFILEINFO fi;
+          SHFILEINFOW fi;
           // リモートのファイル (フォルダの名前が空) は、拡張子だけで決める
-          if (!SHGetFileInfo (path, attr, &fi, sizeof fi,
+          wide_path wpath (path, INT_MAX);
+          if (!SHGetFileInfoW (wpath, attr, &fi, sizeof fi,
                               (SHGFI_ICON | (len ? SHGFI_OVERLAYINDEX : SHGFI_USEFILEATTRIBUTES)
-                               | ((filer_font.size ().cy >= 32 ? SHGFI_LARGEICON : SHGFI_SMALLICON)))))
+                               | ((filer_font.size ().cy >= sysdep.scale (32) ? SHGFI_LARGEICON : SHGFI_SMALLICON)))))
             continue;
 
           DestroyIcon (fi.hIcon);
@@ -1745,13 +1756,13 @@ FilerView::restart_thread ()
 {
   if (!fv_hthread)
     return;
-  char *path = (char *)malloc (xstring_length (fv_ldir) * 2 + 1);
+  char *path = (char *)malloc (xstring_length (fv_ldir) * 4 + 1);
   if (!path)
     return;
   if (remote_directory_p (fv_ldir))
     *path = 0;
   else
-    w2s (path, fv_ldir);
+    path_w2s (path, xstring_contents (fv_ldir), xstring_length (fv_ldir));
   map_sl_to_backsl (path);
 
   ex_lock lock (fv_lockobj);
@@ -1855,7 +1866,7 @@ static void
 add_combo (HWND combo, lisp string)
 {
   char *b = (char *)alloca (xstring_length (string) * 2 + 1);
-  w2s (b, string);
+  w2s_display (b, xstring_contents (string), xstring_length (string));
   SendMessage (combo, CB_ADDSTRING, 0, LPARAM (b));
 }
 
@@ -2720,7 +2731,7 @@ Filer::set_text (lisp string)
 {
   check_string (string);
   char *b = (char *)alloca (xstring_length (string) * 2 + 1);
-  w2s (b, string);
+  w2s_display (b, xstring_contents (string), xstring_length (string));
   SetDlgItemText (id_hwnd, IDC_NAME, b);
 }
 
@@ -3538,8 +3549,8 @@ Filer::do_keyup ()
       else
         {
           lisp dir = v->get_directory ();
-          char *path = (char *)alloca (xstring_length (dir) * 2 + MAX_PATH + 1);
-          strcpy (w2s (path, dir), d->name);
+          char *path = (char *)alloca (xstring_length (dir) * 4 + filer_data::PATH_BYTES);
+          d->path_name (path_w2s (path, xstring_contents (dir), xstring_length (dir)));
           try
             {
               f_vbuffer.readin (&f_vwindow, path);

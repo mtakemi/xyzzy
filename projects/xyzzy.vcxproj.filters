@@ -87,6 +87,9 @@
     <ClCompile Include="..\src\com.cc">
       <Filter>ソース ファイル\ed</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\jumplist.cc">
+      <Filter>ソース ファイル\ed</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\conf.cc">
       <Filter>ソース ファイル\ed</Filter>
     </ClCompile>
@@ -583,6 +586,9 @@
     <ClInclude Include="..\src\pane.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\path-escape.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\pathname.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -680,6 +686,9 @@
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="..\src\com.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\jumplist.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="..\src\comm-arc.h">

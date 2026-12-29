@@ -1173,12 +1173,18 @@ static int
 abbrev_string (char *buf, int maxl, int pathname_p)
 {
   HDC hdc (GetDC (0));
-  HGDIOBJ of (SelectObject (hdc, sysdep.ui_font ()));
+  // 結果が画面の DPI で変わらないように、96 DPI での大きさのフォントで測る
+  LOGFONT lf;
+  GetObject (sysdep.ui_font (), sizeof lf, &lf);
+  lf.lfHeight = 12;
+  HFONT hfont = CreateFontIndirect (&lf);
+  HGDIOBJ of (SelectObject (hdc, hfont));
   TEXTMETRIC tm;
   GetTextMetrics (hdc, &tm);
   int maxpxl = tm.tmAveCharWidth * maxl;
   int r = abbreviate_string (hdc, buf, maxpxl, pathname_p);
   SelectObject (hdc, of);
+  DeleteObject (hfont);
   ReleaseDC (0, hdc);
   return r;
 }

@@ -22,7 +22,8 @@
 	  find-file-read-only *find-file-read-only-hook*
 	  *auto-mode-last-buffer* *find-file-auto-mode-function*
 	  *find-file-default-encoding* *confirm-encoding-alist*
-	  *remote-default-eol-code*))
+	  *remote-default-eol-code*
+	  recover-this-file *find-file-check-auto-save-file*))
 
 ;; files
 
@@ -278,6 +279,121 @@ find-file-default-encoding にする。"
 	     (message "新しいファイルです"))
 	 nil)))
 
+;;; 自動保存されたファイルからの復元
+
+(defvar *find-file-check-auto-save-file* t
+  "nil でなければ、ファイルを開くとき、そのファイルより新しい自動保存されたファイル
+(#foo.txt# など) があれば、復元するかを確認する。")
+
+(defvar *backup-directory-create* t
+  "nil なら、make-backup-directory-hook (backup.l) は保存先のディレクトリを作らない。")
+
+(defun find-file-auto-save-file-name ()
+  "カレントバッファの自動保存のファイル名を、何も作らずに調べて返す。調べられなければ nil。
+自動保存の場所を決める *make-backup-filename-hook* は、保存先のディレクトリを作ることが
+あるので、ファイルを開いただけのときは、作らないと分かっている backup.l のものだけを呼ぶ。"
+  (when (or (not (boundp '*auto-save-to-backup-directory*))
+	    (null *auto-save-to-backup-directory*)
+	    (not (boundp '*make-backup-filename-hook*))
+	    (null *make-backup-filename-hook*)
+	    (and (fboundp 'make-backup-directory-hook)
+		 (or (eq *make-backup-filename-hook* 'make-backup-directory-hook)
+		     (eq *make-backup-filename-hook* #'make-backup-directory-hook))))
+    (let ((*backup-directory-create* nil))
+      (auto-save-file-name))))
+
+(defun auto-save-file-shared-p (auto filename)
+  "自動保存のファイル AUTO が、別のディレクトリにある FILENAME と同じ名前のファイルのもの
+かもしれなければ t を返す (すべての自動保存を 1 つのディレクトリに置く設定のとき)。"
+  (let ((dir (directory-namestring filename))
+	(auto-dir (directory-namestring auto)))
+    (not (or (eql (string-not-equal dir auto-dir) (length dir))
+	     (string-equal dir auto-dir)
+	     (and (boundp '*hierarchic-backup-directory*)
+		  *hierarchic-backup-directory*)))))
+
+(defvar *auto-save-file-shared-message*
+  "自動保存の場所が共通なので、別のフォルダにある同じ名前のファイルのものかもしれません。")
+
+(defun auto-save-file-newer-p (auto filename)
+  "自動保存されたファイル AUTO が FILENAME より新しいか、FILENAME がなければ t を返す。
+中身が同じなら nil。"
+  (and auto
+       (file-exist-p auto)
+       (not (file-directory-p auto))
+       (or (not (file-exist-p filename))
+	   (and (file-newer-than-file-p auto filename)
+		(not (compare-file auto filename))))))
+
+(defun insert-auto-save-file (auto)
+  "カレントバッファの内容を、自動保存されたファイル AUTO の内容に置き換える。"
+  (let ((point (point))
+	(eol (buffer-eol-code))
+	(encoding (buffer-fileio-encoding))
+	(read-only buffer-read-only)
+	(temp (create-new-buffer " *recover*")))
+    ;; 読み終わるまで、今の内容は消さない。自動保存は、そのバッファの文字コードで
+    ;; 書いている
+    (unwind-protect
+	(progn
+	  (save-excursion
+	    (set-buffer temp)
+	    (let ((*expected-fileio-encoding* encoding))
+	      (declare (special *expected-fileio-encoding*))
+	      (insert-file-contents auto)))
+	  (unwind-protect
+	      (progn
+		(setq buffer-read-only nil)
+		(widen)
+		(undo-boundary)
+		(delete-region (point-min) (point-max))
+		(insert-buffer-substring temp)
+		(set-buffer-eol-code eol)
+		(set-buffer-fileio-encoding encoding)
+		(set-buffer-modified-p t)
+		(goto-char point))
+	    (setq buffer-read-only read-only)))
+      (delete-buffer temp))
+    ;; ここで自動保存しておくと、保存したときに自動保存のファイルも消える
+    (do-auto-save t)
+    (message "自動保存されたファイルから復元しました。保存するまで、元のファイルは変わりません")
+    t))
+
+(defun find-file-check-auto-save (filename)
+  "開いたファイル FILENAME より新しい自動保存のファイルがあれば、確認して復元する。"
+  (when *find-file-check-auto-save-file*
+    (let* ((auto (find-file-auto-save-file-name))
+	   (shared (and auto (auto-save-file-shared-p auto filename))))
+      (when (and (auto-save-file-newer-p auto filename)
+		 ;; 新しいファイルを作るたびに、別のファイルのものを勧めない
+		 (or (not shared) (file-exist-p filename))
+		 (yes-or-no-p "~A~%~%自動保存されたファイルがあります (~A)。~%前回、保存しないまま終わった変更が残っているかもしれません。~%自動保存された内容に復元しますか?~%~%「いいえ」を選んでも、あとで M-x recover-this-file で復元できます。~%ただし、変更すると、自動保存されたファイルは上書きされます。~@[~%~%~A~]"
+			      filename
+			      (format-date-string "%Y-%m-%d %H:%M" (file-write-time auto))
+			      (and shared *auto-save-file-shared-message*)))
+	(insert-auto-save-file auto)))))
+
+(defun recover-this-file ()
+  "カレントバッファの内容を、自動保存されたファイルの内容に戻す。"
+  (interactive)
+  (let ((filename (get-buffer-file-name))
+	(auto (auto-save-file-name)))
+    (unless filename
+      (plain-error "ファイル名のないバッファです"))
+    (unless (and auto (file-exist-p auto))
+      (plain-error "自動保存されたファイルはありません"))
+    (when (yes-or-no-p "~A~%~%自動保存された内容 (~A) に復元しますか?~@[~%~%~A~]~@[~%~%~A~]"
+		       filename
+		       (format-date-string "%Y-%m-%d %H:%M" (file-write-time auto))
+		       (cond ((and (file-exist-p filename)
+				   (not (file-newer-than-file-p auto filename)))
+			      "ファイルのほうが新しいので、古い内容に戻ります。")
+			     ((buffer-modified-p (selected-buffer))
+			      "今の変更は失われます (アンドゥで戻せます)。"))
+		       (and (auto-save-file-shared-p auto filename)
+			    *auto-save-file-shared-message*))
+      (insert-auto-save-file auto))))
+
 (defun find-file-scan-params ()
   (save-excursion
     (let (beg end (params nil))
@@ -450,7 +566,9 @@ find-file-default-encoding にする。"
 		    (null (run-hook-with-args-until-success
 			   '*find-file-file-not-found-hook* nil)))
 	    (find-file-process-params params last-buffer)
-	    (run-hooks '*find-file-hooks*)))))
+	    (run-hooks '*find-file-hooks*))
+	  (unless nowarn
+	    (find-file-check-auto-save filename)))))
     buffer))
 
 (defun find-file (filename &optional encoding nomsg)

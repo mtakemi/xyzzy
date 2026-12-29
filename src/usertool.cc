@@ -258,8 +258,8 @@ user_tool_bar::create (lisp bitmap, lisp items)
                          0))
     FEsimple_error (ECannot_create_toolbar);
 
-  set_bitmap_size (16, 15);
-  set_button_size (23, 22);
+  set_bitmap_size (sysdep.scale (16), sysdep.scale (15));
+  set_button_size (sysdep.scale (23), sysdep.scale (22));
   if (new_comctl_p ())
     modify_style (0, TBSTYLE_FLAT);
 
@@ -279,7 +279,7 @@ user_tool_bar::create (lisp bitmap, lisp items)
   for (i = 0; i < u_nitems; i++)
     if (u_item[i].ti_id == -1)
       {
-        tbb[i].iBitmap = 8;
+        tbb[i].iBitmap = sysdep.scale (8);
         tbb[i].idCommand = 0;
         tbb[i].fsState = 0;
         tbb[i].fsStyle = TBSTYLE_SEP;

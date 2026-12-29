@@ -279,7 +279,7 @@ Buffer::read_file_contents (ReadFileContext &rfc, const char *filename,
 
   xinput_strstream str (bb, be - bb);
 
-  WIN32_FIND_DATA fd;
+  winfs_find_data fd;
   if (WINFS::get_file_data (filename, fd))
     rfc.r_modtime = fd.ftLastWriteTime;
   else if (!GetFileTime (mf, 0, 0, &rfc.r_modtime))
@@ -648,7 +648,7 @@ Buffer::make_auto_save_file_name (char *name)
 {
   if (!stringp (lfile_name))
     {
-      GetModuleFileName (0, name, PATH_MAX);
+      WINFS::GetModuleFileName (0, name, PATH_MAX);
       char *p = jrindex (name, '\\');
       if (!p)
         return 0;
@@ -770,7 +770,7 @@ Buffer::make_backup_file_name (char *backup, const char *xoriginal)
       u_char bitmap[MAXVERSIONS];
       bzero (bitmap, sizeof bitmap);
 
-      WIN32_FIND_DATA fd;
+      winfs_find_data fd;
       char tem[2];
       tem[0] = name[0];
       tem[1] = name[1];
@@ -1135,7 +1135,7 @@ make_temp_file (char *tmpname, const char *filename)
       if (e == ERROR_PATH_NOT_FOUND)
         {
           p[1] = 0;
-          file_error (e, make_string (tmpname));
+          file_error (e, make_path_string (tmpname));
         }
       file_error (Ecannot_make_temp_file_name);
     }
@@ -1257,7 +1257,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
             make_temp_file (backup, filename);
         }
 
-      if (*backup && !CopyFile (filename, backup, 0))
+      if (*backup && !WINFS::CopyFile (filename, backup, 0))
         {
           int e = GetLastError ();
           WINFS::DeleteFile (backup);
@@ -1273,7 +1273,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
       if (nlines < 0)
         {
           if (!wr_param.error_open && *backup)
-            FEfile_lost_error (lfile_name, make_string (backup));
+            FEfile_lost_error (lfile_name, make_path_string (backup));
           if (wr_param.error)
             file_error (wr_param.error, lfile_name);
           file_error (Ewrite_error, lfile_name);
@@ -1344,7 +1344,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
       if (!WINFS::MoveFile (tmpname, filename))
         {
           if (file_lost)
-            FEfile_lost_error (lfile_name, make_string (tmpname));
+            FEfile_lost_error (lfile_name, make_path_string (tmpname));
           error = GetLastError ();
           WINFS::DeleteFile (tmpname);
           file_error (error, lfile_name);
@@ -1369,7 +1369,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
   format_message (MFwrote_n_lines, nlines);
 
   if (backup_result)
-    warn_msgbox (message_code (backup_result), make_string (backup));
+    warn_msgbox (message_code (backup_result), make_path_string (backup));
 
   run_hook (Vafter_save_buffer_hook);
   return Qt;
@@ -1386,6 +1386,17 @@ Fdelete_auto_save_file (lisp buffer)
 {
   Buffer::coerce_to_buffer (buffer)->delete_auto_save_file ();
   return Qt;
+}
+
+// BUFFER を自動保存するファイルの名前を返す。ファイル名のないバッファなら nil
+lisp
+Fauto_save_file_name (lisp buffer)
+{
+  Buffer *bp = Buffer::coerce_to_buffer (buffer);
+  char name[PATH_MAX + 16];
+  if (!stringp (bp->lfile_name) || !bp->make_auto_save_file_name (name))
+    return Qnil;
+  return make_path (name, 0);
 }
 
 void
