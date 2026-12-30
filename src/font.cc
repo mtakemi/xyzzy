@@ -125,6 +125,8 @@ FontObject::get_metrics (HDC hdc, SIZE &ex1, SIZE &ex2)
   fo_size.cx = tm.tmAveCharWidth;
   fo_size.cy = tm.tmAscent + tm.tmDescent;
   fo_ascent = tm.tmAscent;
+  fo_bitmap_font = !(tm.tmPitchAndFamily & (TMPF_VECTOR | TMPF_TRUETYPE));
+  fo_charset = tm.tmCharSet;
   GetTextExtentPoint32 (hdc, "A", 1, &ex1);
   GetTextExtentPoint32 (hdc, "あ", 2, &ex2);
   SelectObject (hdc, of);
