@@ -2,6 +2,7 @@
 ;;; conf-tests.l
 ;;;
 ;;; 設定ファイル (xyzzy.ini) の保存 (src/conf.cc)。値が変わった項目だけを書く。
+;;; 設定がないときのフォント (src/font.cc) も確かめる。
 
 (defmacro with-conf-tests-directory ((dir ini) &body body)
   "DIR を設定のフォルダにして、別の xyzzy を起動して終了する関数 (run) を使える
@@ -60,3 +61,27 @@
 	      (member "sizePixel=broken" new :test #'string=)
 	      (= (length new) (length lines))))))
   => (t t nil t))
+
+(defun conf-tests--fonts (ini)
+  "INI の英数字と日本語のフォントの行を返す。"
+  (remove-if-not #'(lambda (x) (string-match "^\\(Ascii\\|Japanese\\)=" x))
+		 (conf-tests--lines ini)))
+
+(deftest conf-default-font ()
+  "設定がなければ、フォントは ＭＳ ゴシック (日本語の文字セット) にする"
+  (with-conf-tests-directory (dir ini)
+    (run)
+    ;; 印刷のフォント (大きさが 100) は書かれないことがある
+    (remove-if #'(lambda (x) (string-match "=100," x)) (conf-tests--fonts ini)))
+  => ("Ascii=18,\"ＭＳ ゴシック\",128" "Japanese=18,\"ＭＳ ゴシック\",128"))
+
+(deftest conf-font-is-kept ()
+  "設定があれば、初期設定だった FixedSys もそのまま使う"
+  (with-conf-tests-directory (dir ini)
+    (let ((lines '("Ascii=16,\"FixedSys\",128" "Japanese=16,\"FixedSys\",128")))
+      (with-open-file (s ini :direction :output)
+	(format s "[Font]~%~{~A~%~}" lines))
+      (run)
+      (equal (remove-if #'(lambda (x) (string-match "=100," x)) (conf-tests--fonts ini))
+	     lines)))
+  => t)

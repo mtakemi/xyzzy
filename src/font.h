@@ -105,7 +105,7 @@ protected:
   static const UINT fs_lang_id[];
   static const lisp *const fs_lang_key[];
   static const char *const fs_regent[];
-  struct fontface {const char *disp, *print; int charset;};
+  struct fontface {const char *face; int charset;};
   static const fontface fs_default_face[];
 public:
   enum
@@ -160,9 +160,7 @@ public:
   int size_pixel_p () const {return fs_size_pixel;}
 
   static const char *regent (int n) {return fs_regent[n];}
-  static const char *default_face (int n, int print)
-    {return (!print || !fs_default_face[n].print
-             ? fs_default_face[n].disp : fs_default_face[n].print);}
+  static const char *default_face (int n) {return fs_default_face[n].face;}
   static int default_charset (int n) {return fs_default_face[n].charset;}
   static UINT lang_id (int n) {return fs_lang_id[n];}
   static const lisp lang_key (int n) {return *fs_lang_key[n];}

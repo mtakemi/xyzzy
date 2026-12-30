@@ -43,14 +43,14 @@ const char *const FontSet::fs_regent[] =
 
 const FontSet::fontface FontSet::fs_default_face[] =
 {
-  {"FixedSys", "ＭＳ ゴシック", SHIFTJIS_CHARSET},
-  {"FixedSys", "ＭＳ ゴシック", SHIFTJIS_CHARSET},
+  {"ＭＳ ゴシック", SHIFTJIS_CHARSET},
+  {"ＭＳ ゴシック", SHIFTJIS_CHARSET},
   {"Courier New"},
   {"Courier New"},
   {"Courier New"},
-  {"MS Hei", 0, GB2312_CHARSET},
-  {"MingLiu", 0, CHINESEBIG5_CHARSET},
-  {"GulimChe", 0, HANGEUL_CHARSET},
+  {"MS Hei", GB2312_CHARSET},
+  {"MingLiu", CHINESEBIG5_CHARSET},
+  {"GulimChe", HANGEUL_CHARSET},
   {"BPG Courier New U"},
 };
 
@@ -487,16 +487,11 @@ FontSet::load_params (FontSetParam &param)
     {
       if (!*param.fs_logfont[i].lfFaceName)
         {
-          // FixedSys は決まった大きさしかないので、拡大表示では使わない
-          strcpy (param.fs_logfont[i].lfFaceName, default_face (i, sysdep.dpi > 96));
-          if (!i)
-            {
-              LOGFONT lf;
-              GetObject (GetStockObject (SYSTEM_FIXED_FONT), sizeof lf, &lf);
-              param.fs_logfont[0].lfHeight = sysdep.dpi > 96 ? 18 : lf.lfHeight;
-            }
-          else
-            param.fs_logfont[i].lfHeight = param.fs_logfont[0].lfHeight;
+          strcpy (param.fs_logfont[i].lfFaceName, default_face (i));
+          // ＭＳ ゴシックは欧文の文字セットにも対応しているので、指定しないと欧文になる
+          if (i == FONT_ASCII || i == FONT_JP)
+            param.fs_logfont[i].lfCharSet = static_cast <BYTE> (default_charset (i));
+          param.fs_logfont[i].lfHeight = i ? param.fs_logfont[0].lfHeight : 18;
         }
       param.fs_logfont[i].lfPitchAndFamily &= ~3;
       param.fs_logfont[i].lfPitchAndFamily |= FIXED_PITCH;

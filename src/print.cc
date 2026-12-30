@@ -48,7 +48,7 @@ print_settings::init_faces ()
   for (int i = 0; i < FONT_MAX; i++)
     if (!*ps_font[i].face)
       {
-        strcpy (ps_font[i].face, FontSet::default_face (i, 1));
+        strcpy (ps_font[i].face, FontSet::default_face (i));
         ps_font[i].charset = FontSet::default_charset (i);
         ps_font[i].point = 100;
         ps_font[i].bold = 0;
