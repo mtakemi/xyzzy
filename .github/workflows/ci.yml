@@ -29,7 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      # ほかの人が作った Action は、中身が変わらないようにコミットで指定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
       - run: xmllint --valid --noout reference/reference.xml
 
@@ -44,10 +47,11 @@ jobs:
     steps:
       # テキストファイルは LF のまま取り出す (.gitattributes では指定していない)
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # バージョンの表示に git describe を使う
           fetch-depth: 0
+          persist-credentials: false
       - name: Build (Debug)
         run: call build.bat Debug Build minimal x64 /warnaserror
       # Release の exe だけがルートにコピーされるので、最後にビルドする

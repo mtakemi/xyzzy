@@ -195,18 +195,122 @@ find_server (lookup_server &ls)
   return ls.hwnd;
 }
 
+/// <summary>
+/// 起動するプログラムの指定 CMD の、先頭の L バイトの名前のファイルがあるかを返す。
+/// CreateProcess と同じように、フォルダがなければ xyzzycli.exe のフォルダなどから
+/// 探し、拡張子がなければ .exe を補う。
+/// </summary>
+static bool
+program_exists_p (const char *cmd, int l)
+{
+  char name[MAX_PATH], path[MAX_PATH], *file;
+  if (l >= int (sizeof name))
+    return false;
+  memcpy (name, cmd, l);
+  name[l] = 0;
+  DWORD n = SearchPath (0, name, ".exe", sizeof path, path, &file);
+  if (!n || n >= sizeof path)
+    return false;
+  DWORD a = GetFileAttributes (path);
+  return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+/// <summary>
+/// xyzzycli.ini の path に書かれた CMD のうち、プログラムの名前の長さを返す。引用符で
+/// 囲む必要がないか、どこまでが名前か分からないときは 0。空白を含む名前を囲まずに
+/// 渡すと、CreateProcess は C:\Program Files\... に対して C:\Program.exe を先に探す。
+/// path には、名前に続けてオプションも書ける (xyzzy.exe -q など)。
+/// </summary>
+static int
+program_name_length (const char *cmd)
+{
+  bool space = false;
+  int len = 0;
+  for (; cmd[len]; len++)
+    {
+      if (cmd[len] == '"')
+        return 0;
+      if (cmd[len] == ' ' || cmd[len] == '\t')
+        space = true;
+    }
+  if (!space)
+    return 0;
+
+  if (program_exists_p (cmd, len))
+    return len;
+  for (int l = len - 1; l > 0; l--)
+    if ((cmd[l] == ' ' || cmd[l] == '\t')
+        && (cmd[l + 1] == '-' || (l > 4 && !_strnicmp (cmd + l - 4, ".exe", 4)))
+        && program_exists_p (cmd, l))
+      return l;
+
+  // 絶対パスのファイルがなければ、途中までの名前の別のプログラムを起動せずに失敗させる
+  return cmd[1] == ':' || *cmd == '\\' || *cmd == '/' ? len : 0;
+}
+
+/// <summary>
+/// 引数 S を、起動した側で 1 つの引数に戻るように D に書く。そのまま渡せるものは
+/// 変えない。必要な領域は最大で S の長さの 2 倍 + 2。
+/// </summary>
+static char *
+store_arg (char *d, const char *s)
+{
+  bool quote = !*s;
+  for (const char *p = s; *p; p++)
+    if (*p == ' ' || *p == '\t' || *p == '"')
+      quote = true;
+  if (!quote)
+    return stpcpy (d, s);
+
+  *d++ = '"';
+  int nbacksl = 0;
+  while (*s)
+    {
+      if (IsDBCSLeadByte (*s) && s[1])
+        {
+          *d++ = *s++;
+          nbacksl = 0;
+        }
+      else if (*s == '\\')
+        nbacksl++;
+      else
+        {
+          // " の直前の \ は 2 つずつ書く
+          if (*s == '"')
+            for (nbacksl++; nbacksl > 0; nbacksl--)
+              *d++ = '\\';
+          nbacksl = 0;
+        }
+      *d++ = *s++;
+    }
+  while (nbacksl-- > 0)
+    *d++ = '\\';
+  *d++ = '"';
+  *d = 0;
+  return d;
+}
+
 static int
 run_xyzzy (int argc, char **argv, const char *xyzzy)
 {
-  int l = lstrlen (xyzzy) + 1;
-  for (int i = 1; i < argc; l += lstrlen (argv[i]) + 1, i++)
+  int l = lstrlen (xyzzy) + 3;
+  for (int i = 1; i < argc; l += lstrlen (argv[i]) * 2 + 3, i++)
     ;
   char *const cl = (char *)_alloca (l);
-  char *p = stpcpy (cl, xyzzy);
+  char *p = cl;
+  if (int n = program_name_length (xyzzy))
+    {
+      *p++ = '"';
+      memcpy (p, xyzzy, n);
+      p += n;
+      *p++ = '"';
+      xyzzy += n;
+    }
+  p = stpcpy (p, xyzzy);
   for (int i = 1; i < argc; i++)
     {
       *p++ = ' ';
-      p = stpcpy (p, argv[i]);
+      p = store_arg (p, argv[i]);
     }
 
   PROCESS_INFORMATION pi;
