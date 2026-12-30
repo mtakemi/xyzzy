@@ -16,19 +16,28 @@ int gc_threshold = 1000;
 #endif
 long bignum_gc_threshold = 5 * 1024 * 1024;
 
+/// <summary>
+/// スタックの残りを調べる。残りが NORMAL_RESERVE より少なければ、あふれたとみなす。
+/// あふれたあとの処理 (stack_reserve) の間だけは、残りがその半分になるまで使える。その中で
+/// またあふれたときは、さらに半分まで使える (LAST_RESERVE が限度)。
+/// </summary>
 class check_stack_depth
 {
+  enum {NORMAL_RESERVE = 512 * 1024, LAST_RESERVE = 64 * 1024};
+  char *base;
   char *limit;
 public:
   check_stack_depth ();
   void check ();
+  friend class stack_reserve;
 };
 
 check_stack_depth::check_stack_depth ()
 {
   MEMORY_BASIC_INFORMATION mbi;
   VirtualQuery (&mbi, &mbi, sizeof mbi);
-  limit = (char *)mbi.AllocationBase + 512 * 1024;
+  base = (char *)mbi.AllocationBase;
+  limit = base + NORMAL_RESERVE;
 }
 
 inline void
@@ -46,6 +55,28 @@ check_stack_overflow ()
 {
   stack_depth.check ();
 }
+
+stack_reserve::stack_reserve ()
+     : last (stack_depth.limit)
+{
+  ptrdiff_t reserve = (last - stack_depth.base) / 2;
+  if (reserve < check_stack_depth::LAST_RESERVE)
+    reserve = check_stack_depth::LAST_RESERVE;
+  stack_depth.limit = stack_depth.base + reserve;
+}
+
+stack_reserve::~stack_reserve ()
+{
+  stack_depth.limit = last;
+}
+
+/*
+  nonlocal_jump を catch して、自分あてでなければ外側に送り直すところでは、catch の
+  中で throw; とせずに、catch を抜けてから nonlocal_jump を投げる。x64 では、catch の
+  中から投げると、それまでに使ったスタックが外側の catch を抜けるまで解放されない。
+  深い再帰の途中でエラーになると、再帰の段ごとに積み重なって、スタックが足りなくなり
+  異常終了する。飛び先は nonlocal_jump::data () にあるので、投げ直しても失われない。
+*/
 
 lclosure *
 make_closure (lisp body, lisp vars, lisp fns, lisp frame)
@@ -1171,19 +1202,17 @@ Fblock (lisp arg, lex_env &olex)
   lex_env nlex (olex);
   nlex.bind_frame (Qblock, name, frame);
 
-  lisp result;
   try
     {
-      result = Fprogn (body, nlex);
+      return Fprogn (body, nlex);
     }
   catch (nonlocal_jump &)
     {
       nonlocal_data *nld = nonlocal_jump::data ();
       if (nld->type == Qblock && nld->tag == name && nld->id == frame)
         return nld->value;
-      throw;
     }
-  return result;
+  throw nonlocal_jump ();
 }
 
 lisp
@@ -1241,6 +1270,8 @@ restart:
             eval (f, nlex);
           QUIT;
         }
+      multiple_value::clear ();
+      return Qnil;
     }
   catch (nonlocal_jump &)
     {
@@ -1255,10 +1286,8 @@ restart:
               }
           assert (0);
         }
-      throw;
     }
-  multiple_value::clear ();
-  return Qnil;
+  throw nonlocal_jump ();
 }
 
 lisp
@@ -1295,23 +1324,32 @@ Funwind_protect (lisp arg, lex_env &lex)
 {
   if (!consp (arg))
     FEtoo_few_arguments ();
-  lisp x;
+  lisp x = Qnil;
+  bool jumped = false;
   try
     {
       x = eval (xcar (arg), lex);
     }
   catch (nonlocal_jump &)
     {
-      save_multiple_value save_mvalue (multiple_value::value (0));
-      save_nonlocal_jump save_nlocal;
-      try
-        {
-          Fprogn (xcdr (arg), lex);
-        }
-      catch (nonlocal_jump &)
-        {
-        }
-      throw;
+      jumped = true;
+    }
+  if (jumped)
+    {
+      {
+        save_multiple_value save_mvalue (multiple_value::value (0));
+        save_nonlocal_jump save_nlocal;
+        // スタックがあふれた場所の近くでも、後始末を実行できるようにする
+        stack_reserve reserve;
+        try
+          {
+            Fprogn (xcdr (arg), lex);
+          }
+        catch (nonlocal_jump &)
+          {
+          }
+      }
+      throw nonlocal_jump ();
     }
   save_multiple_value save_mvalue (x);
   Fprogn (xcdr (arg), lex);
@@ -1325,19 +1363,17 @@ Fcatch (lisp arg, lex_env &lex)
     FEtoo_few_arguments ();
   lisp tag = eval (xcar (arg), lex);
   protect_gc gcpro (tag);
-  lisp result;
   try
     {
-      result = Fprogn (xcdr (arg), lex);
+      return Fprogn (xcdr (arg), lex);
     }
   catch (nonlocal_jump &)
     {
       nonlocal_data *nld = nonlocal_jump::data ();
       if (nld->type == Qcatch && nld->tag == tag)
         return nld->value;
-      throw;
     }
-  return result;
+  throw nonlocal_jump ();
 }
 
 lisp

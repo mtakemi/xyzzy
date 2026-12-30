@@ -408,6 +408,8 @@ FEstorage_error ()
 lisp
 FEstack_overflow ()
 {
+  // 予備を使わないと、ハンドラーの呼び出しも「あふれた」とみなされて実行できない
+  stack_reserve reserve;
   COND0 (stack_overflow);
 }
 

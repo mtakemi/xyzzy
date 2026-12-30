@@ -462,16 +462,21 @@ ByteCode::xblock (lex_env &olex)
   try
     {
       process (nlex, bc_pc, next_pc);
+      return;
     }
   catch (nonlocal_jump &)
     {
       nonlocal_data *nld = nonlocal_jump::data ();
-      if (nld->type != Qblock || nld->tag != tag || nld->id != frame)
-        throw;
-      set_pc (next_pc);
-      set_stack (depth);
-      push (nld->value);
+      if (nld->type == Qblock && nld->tag == tag && nld->id == frame)
+        {
+          set_pc (next_pc);
+          set_stack (depth);
+          push (nld->value);
+          return;
+        }
     }
+  // catch の中では送り直さない (eval.cc の stack_reserve の下の説明)
+  throw nonlocal_jump ();
 }
 
 void
@@ -499,6 +504,7 @@ restart:
   try
     {
       process (nlex, start_pc, end_pc);
+      return;
     }
   catch (nonlocal_jump &)
     {
@@ -517,8 +523,8 @@ restart:
                 }
             }
         }
-      throw;
     }
+  throw nonlocal_jump ();
 }
 
 void
@@ -617,32 +623,45 @@ ByteCode::xunwind_protect (lex_env &lex)
   int cleanup_pc = fetch ();
   int depth = stack_depth ();
 
+  bool jumped = false;
   try
     {
       process (lex, bc_pc, protect_pc);
     }
   catch (nonlocal_jump &)
     {
-      save_multiple_value save_mvalue (multiple_value::value (0));
-      save_nonlocal_jump save_nlocal;
-      try
-        {
-          set_stack (depth + 1);
-          set_pc (protect_pc);
-          process (lex, protect_pc, cleanup_pc);
-        }
-      catch (nonlocal_jump &)
-        {
-        }
-      throw;
+      jumped = true;
     }
-  save_multiple_value save_mvalue (top ());
+  if (jumped)
+    {
+      {
+        save_multiple_value save_mvalue (multiple_value::value (0));
+        save_nonlocal_jump save_nlocal;
+        stack_reserve reserve;
+        try
+          {
+            set_stack (depth + 1);
+            set_pc (protect_pc);
+            process (lex, protect_pc, cleanup_pc);
+          }
+        catch (nonlocal_jump &)
+          {
+          }
+      }
+      throw nonlocal_jump ();
+    }
+  // 本体の外への go や return-from は、同じ関数の中ならただのジャンプになる。そのときの
+  // スタックの深さは飛び先のもの (go なら値がないので depth 以下) なので、後始末の
+  // あとで元に戻す。後始末は、残っている値を壊さないように、いつも depth + 1 から使う
+  int exit_depth = stack_depth ();
   int next_pc = bc_pc == protect_pc ? cleanup_pc : bc_pc;
-  assert (stack_depth () == depth + 1);
+  assert (exit_depth <= depth + 1 && (next_pc != cleanup_pc || exit_depth == depth + 1));
+  save_multiple_value save_mvalue (exit_depth ? top () : Qnil);
+  set_stack (depth + 1);
   set_pc (protect_pc);
   process (lex, protect_pc, cleanup_pc);
   set_pc (next_pc);
-  set_stack (depth + 1);
+  set_stack (exit_depth);
 }
 
 void
@@ -656,6 +675,7 @@ ByteCode::xcatch (lex_env &lex)
   try
     {
       process (lex, bc_pc, next_pc);
+      return;
     }
   catch (nonlocal_jump &)
     {
@@ -667,8 +687,8 @@ ByteCode::xcatch (lex_env &lex)
           push (nld->value);
           return;
         }
-      throw;
     }
+  throw nonlocal_jump ();
 }
 
 void
