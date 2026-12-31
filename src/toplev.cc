@@ -1523,7 +1523,7 @@ toplev_accept_mouse_move_p ()
 }
 
 /// <summary>
-/// コマンドが終わったとき、カーソルが 2 つの Char で表す文字 (絵文字など) の途中に
+/// コマンドが終わったとき、カーソルが 2 つ以上の Char で表す文字 (絵文字など) の途中に
 /// あれば、動いた向きに文字の端まで動かす。Lisp の関数の位置の数え方は変えない。
 /// OBUFP と OPOINT は、コマンドを実行する前のバッファと位置。
 /// </summary>
@@ -1534,11 +1534,15 @@ adjust_split_char (const Buffer *obufp, point_t opoint)
   if (!wp || !wp->w_bufp || !wp->w_point.split_char_p ())
     return;
   const Buffer *bp = wp->w_bufp;
-  const point_t p = wp->w_point.p_point;
-  int d = bp == obufp && opoint < p ? 1 : -1;
-  if (p + d < bp->b_contents.p1 || p + d > bp->b_contents.p2)
-    return;
-  bp->forward_char (wp->w_point, d);
+  const int d = bp == obufp && opoint < wp->w_point.p_point ? 1 : -1;
+  do
+    {
+      const point_t p = wp->w_point.p_point + d;
+      if (p < bp->b_contents.p1 || p > bp->b_contents.p2)
+        return;
+      bp->forward_char (wp->w_point, d);
+    }
+  while (wp->w_point.split_char_p ());
 }
 
 static lisp
