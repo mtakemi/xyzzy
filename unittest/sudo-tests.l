@@ -374,12 +374,15 @@
 ;;; 補助プログラム
 
 (defun sudo-tests--serve (file input)
-  "xyzzycli -sudo-serve FILE に INPUT を渡した出力と、終了コードを返す。"
+  "xyzzycli -sudo-serve FILE に INPUT を渡した出力と、終了コードを返す。READY のあとの数字は、
+管理者権限なら 1 (CI など)、普通の権限なら 0 なので、どちらも * にする。"
   (with-temp-files (in out)
     (sudo-tests--write in input)
     (let ((code (call-process (sudo-tests--command-line file) :input in :output out
 			      :wait t :show :hide)))
-      (list (substitute-string (sudo-tests--read out) "\n" "|") code))))
+      (list (substitute-string (substitute-string (sudo-tests--read out) "\n" "|")
+			       "^READY [01]|" "READY *|")
+	    code))))
 
 (deftest sudo-helper-protocol ()
   (with-sudo-tests (dir)
@@ -389,10 +392,10 @@
 	    (sudo-tests--serve file "WRITE 3\nWFla")
 	    (sudo-tests--serve file "RUN cmd\nREAD\n")
 	    (sudo-tests--read file))))
-  => (("READY 0|NG 2|OK 3|NG 80|OK 3|YWJj|.|" 0)
-      ("READY 0|NG 13|NG 13|NG 13|OK 3|YWJj|.|" 0)
-      ("READY 0|" 2)
-      ("READY 0|NG 1|" 2)
+  => (("READY *|NG 2|OK 3|NG 80|OK 3|YWJj|.|" 0)
+      ("READY *|NG 13|NG 13|NG 13|OK 3|YWJj|.|" 0)
+      ("READY *|" 2)
+      ("READY *|NG 1|" 2)
       "abc"))
 
 ;; 普通のファイル以外の名前は断る
