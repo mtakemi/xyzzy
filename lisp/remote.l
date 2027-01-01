@@ -167,19 +167,45 @@ LOCAL が non-nil なら、このマシンのファイルを扱う方式で、�
   "STRING が、拡張が扱うディレクトリの名前 (パスが空か / で終わる) なら t を返す。"
   (and (remote-file-name-match string "[^:/]+:\\(.*/\\)?$") t))
 
-(defun remote-file-name-after-cancel (string)
-  "ミニバッファで、リモートの名前のあとに /// を付けて別の名前を入力したもの
-(/ssh:HOST:/foo///ssh:HOST2:/bar など) なら、あとの名前 (/ssh:HOST2:/bar) を返す。
-そうでなければ nil。/ が 2 つまでなら HOST の中のファイルとみなす (Emacs の TRAMP と同じ)。"
-  (let ((pos (and (remote-file-name-match string "[^:/]+:")
-		  (match-end 0)))
-	(regexp (concat "//\\(/\\(" *remote-file-methods-regexp* "\\):\\)"))
-	(start nil))
-    (when pos
-      (while (string-match regexp string pos)
-	(setq start (match-beginning 1)
-	      pos (match-end 0)))
-      (and start (subseq string start)))))
+(defun remote-file-name-path-start (string)
+  "リモートの名前 STRING の、パス (/ssh:HOST: のあと) の開始位置を返す。リモートの名前で
+なければ nil。"
+  (when (remote-file-name-match string "[^:/]+:")
+    (let ((method (match-beginning 2))
+	  (pos (match-end 0)))
+      ;; /ssh:HOST|sudo:USER@HOST: なら、2 つ目の : まで
+      (if (and (find #\| (subseq string method pos))
+	       (string-match "^[^:/]*:" (subseq string pos)))
+	  (+ pos (match-end 0))
+	pos))))
+
+(defun remote-file-name-substitute (string)
+  "ミニバッファで、リモートの名前のあとに続けて別の名前を入力したものなら、あとの名前を
+返す。そうでなければ nil。ローカルの名前や、Emacs の TRAMP と同じ。
+
+  /ssh:HOST:/foo//bar		/ssh:HOST:/bar (同じホストのルートから)
+  /ssh:HOST:/foo/~/bar		/ssh:HOST:~/bar
+  /ssh:HOST:/foo///bar		/bar (ローカル。/foo//~/bar なら ~/bar)
+  /ssh:HOST:/foo///C:/bar	C:/bar
+  /ssh:HOST:/foo///ssh:HOST2:/bar	/ssh:HOST2:/bar"
+  (let ((pos (remote-file-name-path-start string))
+	rest)
+    (cond ((null pos)
+	   nil)
+	  ((remote-file-local-name-p string)
+	   ;; /sudo:: のあとは、ローカルの名前として namestring が同じことをする
+	   (and (string-match (concat "//\\(/\\(" *remote-file-methods-regexp* "\\):\\)")
+			      string pos)
+		(setq rest (subseq string (match-beginning 1)))
+		(or (remote-file-name-substitute rest) rest)))
+	  ((string-match "//\\(~/\\)\\|///*\\(/~/\\|/[A-Za-z]:\\|/\\)" string pos)
+	   (setq rest (subseq string (or (match-beginning 1) (match-beginning 2))))
+	   ;; /~/ と /C: の前の / は、区切り
+	   (when (string-match "^/\\(~/\\|[A-Za-z]:\\)" rest)
+	     (setq rest (subseq rest 1)))
+	   (or (remote-file-name-substitute rest) rest))
+	  ((string-match "^.*/\\(/\\|~/\\)" (setq rest (subseq string pos)))
+	   (concat (subseq string 0 pos) (subseq rest (match-beginning 1)))))))
 
 (defun remote-file-host (name)
   "リモートの名前 NAME の、接続先の部分 (/ssh:HOST: など) を返す。"

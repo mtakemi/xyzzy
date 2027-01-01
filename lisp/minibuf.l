@@ -459,8 +459,8 @@ FORWARD なら新しいほうに探す。なければ nil。"
 	 t))
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
-	 ;; /ssh:HOST:/foo///ssh:HOST2:/bar なら、前の名前を消す
-	 (let ((name (remote-file-name-after-cancel contents)))
+	 ;; /ssh:HOST:/foo//bar なら、前の /foo を消すなど
+	 (let ((name (remote-file-name-substitute contents)))
 	   (when name
 	     (delete-region (point-min) (point-max))
 	     (insert name)

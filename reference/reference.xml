@@ -13789,8 +13789,13 @@ Windows の sudo を使って管理者権限になり、Windows の確認画面�
 Windows 11 24H2 以降で、設定の「sudo を有効にする」がオンのときに使えます (sudo のモードは
 既定の「新しいウィンドウ」のままでかまいません)。ファイラーと Grep には対応していません (0.2.2.303 から)。
 
-ミニバッファでは、リモートの名前 (/ssh:HOST:PATH など) のあとに ///ssh:HOST2:PATH のように / を
-3 つ付けると、前の名前を消して、あとの名前を使います (0.2.2.303 から)。
+ミニバッファで、リモートの名前のあとに続けて別の名前を入力すると、次のように扱います
+(0.2.2.303 から)。
+
+  /ssh:HOST:/foo//bar            : /ssh:HOST:/bar (同じホストのルートから)
+  /ssh:HOST:/foo/~/bar           : /ssh:HOST:~/bar (同じホストのホームから)
+  /ssh:HOST:/foo///ssh:HOST2:/bar : /ssh:HOST2:/bar
+  /ssh:HOST:/foo///C:/bar        : C:/bar (ローカル)
 </description>
 <seealso>find-other-file</seealso>
 <seealso>find-file-other-window</seealso>

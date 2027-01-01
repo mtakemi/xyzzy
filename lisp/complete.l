@@ -327,12 +327,8 @@
 
 (defun remote-method-name-start (string)
   "STRING が /方式: の途中 (/ss、C:/foo//ss など) かもしれなければ、方式の名前の開始位置を返す。
-//ss はサーバーの名前、C:/ss は普通のパスなので、nil を返す。リモートの名前のあとでは、
-前の名前を打ち消す /// のあと (/ssh:HOST:/foo///ss) だけを、方式の名前とみなす。"
-  (and (string-match (if (remote-completion-name-p string)
-			 "///[A-Za-z][A-Za-z0-9_-]*$"
-		       "\\(^\\|/\\)/[A-Za-z][A-Za-z0-9_-]*$")
-		     string)
+//ss はサーバーの名前、C:/ss は普通のパスなので、nil を返す。"
+  (and (string-match "\\(^\\|/\\)/[A-Za-z][A-Za-z0-9_-]*$" string)
        (not (string-match "^//[^/]*$" string))
        (string-match "[^/]*$" string)))
 
@@ -340,7 +336,7 @@
   "ファイル名 STRING を補完する。リモートの名前は拡張が補完する (lisp/remote.l)。
 /ss のように、拡張の方式の名前 (ssh: など) の途中かもしれなければ、方式の名前も候補にする。"
   (let* ((remote (remote-completion-name-p string))
-	 (start (remote-method-name-start string))
+	 (start (and (not remote) (remote-method-name-start string)))
 	 (name (and start (subseq string start)))
 	 (methods (and name
 		       (mapcan #'(lambda (x)
@@ -351,11 +347,9 @@
 			       *remote-file-handlers*))))
     (cond (methods
 	   (let ((prefix (subseq string 0 start))
-		 (files (and (not remote)
-			     (handler-case (second (multiple-value-list
-						    (*do-completion string type)))
-			       ;; ドライブがないときなども、方式の名前は補完できる
-			       (error () nil)))))
+		 (files (handler-case (second (multiple-value-list (*do-completion string type)))
+			  ;; ドライブがないときなども、方式の名前は補完できる
+			  (error () nil))))
 	     (multiple-value-bind (result list)
 		 (*do-completion name :list-ignore-case word (append methods files))
 	       ;; C:/foo//ssh を C:/ssh にすると方式の名前ではなくなるので、前の部分は変えない
@@ -374,7 +368,7 @@
 	(file-type-p (member type '(:file-name :exist-file-name
 				    :file-name-list :directory-name)))
 	start)
-    (let ((name (and file-type-p (remote-file-name-after-cancel string))))
+    (let ((name (and file-type-p (remote-file-name-substitute string))))
       (when name
 	(delete-region from to)
 	(insert name)
