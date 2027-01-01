@@ -48,22 +48,42 @@
       (quit))
     (or (cdr (assoc 'text data)) "")))
 
+(defun read-secret-string-clipboard ()
+  "クリップボードの文字列を、末尾の改行を除いて返す。加えるものがなければ nil。1 行の文字
+列として入力できないものなら、nil と、その理由を返す (理由に中身は含めない)。"
+  (let ((text (string-right-trim '(#\RET #\LFD) (or (get-clipboard-data) ""))))
+    (cond ((zerop (length text))
+	   nil)
+	  ((or (find #\LFD text) (find #\RET text))
+	   (values nil "途中に改行があるので貼り付けません"))
+	  ((notevery #'graphic-char-p text)
+	   (values nil "使えない文字があるので貼り付けません"))
+	  (t
+	   text))))
+
 (defun read-secret-string (prompt &key show (caption "xyzzy"))
   "PROMPT を表示して文字列を読む。入力した文字は * で表示し、キーボードマクロにも最近の
 キーにも残さない。SHOW が non-nil なら、普通に表示して、残す (ユーザー名など)。
+C-y、C-v、S-Insert で、クリップボードの文字列を末尾に貼り付ける。末尾の改行は除く。途中に
+改行や使えない文字があれば、何も加えずに理由を表示する。
 CAPTION は、ファイラーが開いていてダイアログで聞くときの題名。C-g でやめると quit する。"
   ;; 補完の途中 (ミニバッファの中) からも呼べるように、read-string ではなく read-char で読む
   (when (ignore-errors (filer-modal-p) t)
     (return-from read-secret-string
       (read-secret-string-dialog prompt show caption)))
   (let ((chars nil)
+	(notice nil)
 	(old-mode (and (not show) (si:set-kbd-secret-mode t))))
     (unwind-protect
 	(loop
-	  (minibuffer-prompt "~A ~A" prompt
+	  ;; 貼り付けられない理由は、message で出すと次の表示で消えるので、同じ行に付けて、
+	  ;; 次のキーまで残す
+	  (minibuffer-prompt "~A ~A~A" prompt
 			     (if show
 				 (coerce (reverse chars) 'string)
-			       (make-sequence 'string (length chars) :initial-element #\*)))
+			       (make-sequence 'string (length chars) :initial-element #\*))
+			     (if notice (concat "  [" notice "]") ""))
+	  (setq notice nil)
 	  (let ((c (read-char *keyboard*)))
 	    (case c
 	      ((#\RET #\LFD)
@@ -74,6 +94,11 @@ CAPTION は、ファイラーが開いていてダイアログで聞くときの
 	       (pop chars))
 	      (#\C-u
 	       (setq chars nil))
+	      ((#\C-y #\C-v #\S-Insert)
+	       (multiple-value-bind (text reason)
+		   (read-secret-string-clipboard)
+		 (setq chars (append (reverse (coerce text 'list)) chars)
+		       notice reason)))
 	      (t
 	       (when (graphic-char-p c)
 		 (push c chars))))))
