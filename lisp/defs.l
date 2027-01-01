@@ -268,7 +268,8 @@
 (define-key ctl-x-map #\/ 'dabbrev-expand)
 (define-key ctl-x-map #\\ 'dabbrev-popup)
 
-(export 'shell)
+;; これらのコマンドは、shell.l を読み込む前に .xyzzy でキーを割り当てられるようにする
+(export '(shell shell-previous-input shell-next-input shell-beginning-of-line))
 (autoload 'shell "shell" t)
 (export '(open-terminal *open-terminal-use-windows-terminal*))
 (autoload 'open-terminal "terminal" t)

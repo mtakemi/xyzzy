@@ -46156,6 +46156,9 @@ http-request などで受け取る本文の、最大のバイト数です。gzip
 
   RET     : 入力した行をシェルに送る (shell-send-input)
   C-j     : 改行コードを変えて送る (shell-alternate-send-input)
+  C-a     : コマンドの先頭に移動する (shell-beginning-of-line)
+  M-p     : 前に送ったコマンドを出す (shell-previous-input)
+  M-n     : 次に送ったコマンドを出す (shell-next-input)
   C-c C-c : 実行中のコマンドを止める (shell-send-interrupt)
 
 vim や top のように画面全体を使うプログラムは使えません。open-terminal を使って
@@ -46196,6 +46199,69 @@ shell-send-input と同じですが、行の終わりに送る文字を LF と C
 </description>
 <seealso>shell-send-input</seealso>
 <seealso>*shell-ret*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-beginning-of-line</title>
+<type>Function</type>
+<arguments>shell-beginning-of-line</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、コマンドの先頭 (プロンプトの直後) に移動します。入力中の行でも、
+前に送ったコマンドの行でも使えます。プロンプトの中や、コマンドの出力などのほかの
+行では、行頭に移動します。
+
+前に送ったコマンドの行は、送ったときの位置を覚えておいて見分けます。リモートの
+シェルをつなぎ直すと、それより前の行では行頭に移動します。
+
+C-a が beginning-of-line に割り当てられているときだけ、シェルのバッファの C-a に
+割り当てます。
+</description>
+<seealso>shell</seealso>
+<seealso>beginning-of-line</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-previous-input</title>
+<type>Function</type>
+<arguments>shell-previous-input &amp;optional (ARG 1)</arguments>
+<package>editor</package>
+<description>
+シェルのバッファで、入力中の行を、前に送ったコマンドに置き換えます。続けて実行
+すると、さらに前のコマンドになります。一番古いものの次は空の行に戻ります。
+
+  ARG : いくつ前のコマンドにするか。対話的に呼び出したときは前置引数です。
+
+入力の途中で実行すると、その入力を履歴に加えてから置き換えるので、
+shell-next-input で戻せます。履歴から出したコマンドを書き換えたときも同じです。
+
+履歴はシェルのバッファの名前ごとで、同じコマンドは 1 つにまとめます。シェルを
+開き直しても残りますが、xyzzy を終了すると消えます。数は
+*minibuffer-maximum-history-count* までです。
+</description>
+<seealso>shell-next-input</seealso>
+<seealso>shell-send-input</seealso>
+<seealso>*minibuffer-maximum-history-count*</seealso>
+<section>プロセス</section>
+<file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-next-input</title>
+<type>Function</type>
+<arguments>shell-next-input &amp;optional (ARG 1)</arguments>
+<package>editor</package>
+<description>
+shell-previous-input と逆に、次に送ったコマンドに置き換えます。一番新しいものの
+次は空の行で、その次は一番古いものです。
+
+  ARG : いくつ次のコマンドにするか。対話的に呼び出したときは前置引数です。
+</description>
+<seealso>shell-previous-input</seealso>
 <section>プロセス</section>
 <file>shell.l</file>
 </chapter>

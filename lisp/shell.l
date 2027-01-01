@@ -9,18 +9,35 @@
 
 (export '(*shell-mode-hook* *shell-prompt-regexp* *shell-mode-map*
 	  *shell-ret* *shell-echo* shell shell-send-input shell-send-interrupt
-	  shell-alternate-send-input))
+	  shell-alternate-send-input shell-previous-input shell-next-input
+	  shell-beginning-of-line))
 
 (defvar *shell-mode-hook* nil)
 (defvar *shell-prompt-regexp* "^[^#$%>?\n]*[#$%>?] *")
 (defvar-local *shell-ret* "\n")
 (defvar-local *shell-echo* nil)
 
+;; シェルのバッファの名前ごとの、送ったコマンドのリスト (新しい順)。リモートのシェルは
+;; つなぎ直すとバッファを作り直すので、バッファローカルにはしない
+(defvar *shell-input-history* (make-hash-table :test #'equal))
+
+;; いま表示している履歴の番号。0 が一番新しく、-1 は履歴をたどっていない
+(defvar-local *shell-input-history-index* -1)
+
+;; 送ったコマンドの先頭 (プロンプトの直後) のマーカーのリスト。プロンプトを見た目で判断すると、
+;; > や % を含む出力と区別できないので、送ったときの位置を覚えておく
+(defvar-local *shell-input-starts* nil)
+
 (defvar *shell-mode-map* nil)
 (unless *shell-mode-map*
   (setq *shell-mode-map* (make-sparse-keymap))
   (define-key *shell-mode-map* #\RET 'shell-send-input)
   (define-key *shell-mode-map* #\C-j 'shell-alternate-send-input)
+  ;; Gates.l などで C-a をほかのことに使っていれば、そのままにする
+  (when (eq (lookup-keymap *global-keymap* #\C-a) 'beginning-of-line)
+    (define-key *shell-mode-map* #\C-a 'shell-beginning-of-line))
+  (define-key *shell-mode-map* #\M-p 'shell-previous-input)
+  (define-key *shell-mode-map* #\M-n 'shell-next-input)
   (define-key *shell-mode-map* '(#\C-c #\C-c) 'shell-send-interrupt))
 
 (defun shell-remote-p ()
@@ -92,6 +109,7 @@
 	       (eq (process-status process) :run))
       (cond ((>= (point) (marker-point (process-marker process)))
 	     (setq start (marker-point (process-marker process)))
+	     (shell-note-input-start start)
 	     (setq end (progn (goto-eol) (point))))
 	    ((save-excursion
 	      (goto-bol)
@@ -110,11 +128,15 @@
 	       (goto-char (point-max))
 	       (or (bolp)
 		   (insert "\n"))
-	       (and prompt (insert prompt))
+	       (when prompt
+		 (insert prompt)
+		 (shell-note-input-start (point)))
 	       (unless *shell-echo*
 		 (insert cmd "\n"))))
 	(set-marker (process-marker process))
 	(process-send-string process (concatenate 'string cmd *shell-ret*))
+	(shell-add-input-history cmd)
+	(setq *shell-input-history-index* -1)
 	(when (shell-remote-p)
 	  (remote-call-handlers :shell-note-input))))))
 
@@ -123,6 +145,89 @@
   (let ((*shell-ret* (if (equal *shell-ret* "\n") "\r" "\n")))
     (declare (special *shell-ret*))
     (shell-send-input)))
+
+(defun shell-note-input-start (point)
+  "POINT を、送ったコマンドの先頭として覚える。プロンプトがなければ (行頭なら) 覚えない。"
+  (unless (save-excursion (goto-char point) (bolp))
+    (let ((marker (make-marker)))
+      (set-marker marker point)
+      (push marker *shell-input-starts*))))
+
+(defun shell-beginning-of-line ()
+  "コマンドの先頭 (プロンプトの直後) に移動する。入力中の行でも、前に送った行でもよい。
+プロンプトの中や、ほかの行では、行頭に移動する (Emacs の shell と同じ)。"
+  (interactive)
+  (let* ((process (buffer-process (selected-buffer)))
+	 (bol (save-excursion (goto-bol) (point)))
+	 (target bol))
+    (flet ((try (start)
+	     (when (and start (<= target start (point)))
+	       (setq target start))))
+      (when (and process
+		 (eq (process-status process) :run))
+	(try (marker-point (process-marker process))))
+      (dolist (marker *shell-input-starts*)
+	(try (marker-point marker))))
+    (goto-char target)))
+
+;;; コマンドの履歴 (M-p と M-n)
+;;;
+;;; Magit のコミットメッセージの履歴 (git-commit-prev-message) に合わせてある。入力の途中で
+;;; たどり始めたり、履歴から出したものを書き換えてから移ったりしたときは、入力を履歴に
+;;; 加えてから移るので、消えない。端まで行くと反対の端に回る。Magit と違って、一番新しい
+;;; ものと一番古いものの間に、空の行がある。
+
+(defun shell-blank-input-p (input)
+  (string= (string-trim " \t\n" input) ""))
+
+(defun shell-input-history ()
+  (gethash (buffer-name (selected-buffer)) *shell-input-history*))
+
+(defun shell-add-input-history (input)
+  "INPUT を、いまのシェルの履歴の先頭に加える。同じものがあれば先頭に移す。
+空白だけなら加えない。"
+  (unless (shell-blank-input-p input)
+    (let* ((history (cons input (remove input (shell-input-history) :test #'string=)))
+	   (exceed (- (length history) *minibuffer-maximum-history-count*)))
+      (setf (gethash (buffer-name (selected-buffer)) *shell-input-history*)
+	    (if (> exceed 0)
+		(butlast history exceed)
+	      history)))))
+
+(defun shell-previous-input (&optional (arg 1))
+  "入力中の行を、ARG 個前に送ったコマンドに置き換える。"
+  (interactive "*p")
+  (let ((process (buffer-process (selected-buffer))))
+    (unless (and process
+		 (eq (process-status process) :run))
+      (error "シェルが動いていません"))
+    (let* ((start (marker-point (process-marker process)))
+	   (input (buffer-substring start (point-max))))
+      (cond ((shell-blank-input-p input)
+	     (setq *shell-input-history-index* -1))
+	    ((not (member input (shell-input-history) :test #'string=))
+	     (shell-add-input-history input)
+	     (incf *shell-input-history-index*)))
+      (let* ((history (shell-input-history))
+	     (count (length history)))
+	(when (zerop count)
+	  (ding)
+	  (message "シェルの履歴はありません")
+	  (return-from shell-previous-input nil))
+	;; 空の行 (-1) も含めて回る
+	(let ((index (1- (mod (+ *shell-input-history-index* 1 arg) (1+ count)))))
+	  (setq *shell-input-history-index* index)
+	  (delete-region start (point-max))
+	  (goto-char (point-max))
+	  (when (>= index 0)
+	    (insert (nth index history)))
+	  (message "シェルの履歴 ~D/~D" (1+ index) count)
+	  t)))))
+
+(defun shell-next-input (&optional (arg 1))
+  "入力中の行を、ARG 個あとに送ったコマンドに置き換える。"
+  (interactive "*p")
+  (shell-previous-input (- arg)))
 
 (defun shell-send-interrupt ()
   (interactive)
