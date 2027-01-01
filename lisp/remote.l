@@ -202,8 +202,13 @@ LOCAL が non-nil なら、このマシンのファイルを扱う方式で、�
 	(return value)))))
 
 (defun remote-buffer-directory (&optional (buffer (selected-buffer)))
-  "BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前を返す。"
-  (remote-call-handlers :buffer-directory buffer))
+  "BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前を返す。
+シェルなら、分かっているカレントディレクトリを返す。"
+  (let ((dir (remote-call-handlers :buffer-directory buffer)))
+    (or (and dir
+	     (fboundp 'shell-known-directory)
+	     (shell-known-directory buffer))
+	dir)))
 
 (defun remote-find-file (filename)
   "*before-find-file-hook* に入れる関数。"

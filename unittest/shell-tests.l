@@ -246,3 +246,379 @@
 	       (global-set-key #\C-a old)))))
     (list (key 'beginning-of-line) (key 'selection-whole-buffer)))
   => (shell-beginning-of-line nil))
+
+;;; 補完 (lisp/shell-complete.l)
+
+(require "shell-complete")
+
+(deftest shell-split-words ()
+  "引用符とエスケープを除き、コマンド名の位置を見分ける"
+  (flet ((try (string syntax)
+	   (mapcar #'(lambda (w)
+		       (list (ed::shell-word-text w) (and (ed::shell-word-command w) t)
+			     (ed::shell-word-start w) (ed::shell-word-name w)))
+		   (ed::shell-split-words string syntax))))
+    (list (try "ls a\\ b/c" :sh)
+	  (try "A=1 sudo ls|wc 'x y'/\"z" :sh)
+	  (try "x 2>/dev/nu" :sh)
+	  (try "cc --dir=/us" :sh)
+	  (try "dir \"C:\\Program Files\\a" :cmd)
+	  (try "a & " :cmd)
+	  (try "" :cmd)))
+  => ((("ls" t 0 0) ("a b/c" nil 3 8))
+      (("1" nil 2 2) ("sudo" t 4 4) ("ls" t 9 9) ("wc" t 12 12) ("x y/z" nil 15 22))
+      (("x" t 0 0) ("/dev/nu" nil 4 9))
+      (("cc" t 0 0) ("/us" nil 9 10))
+      (("dir" t 0 0) ("C:\\Program Files\\a" nil 4 22))
+      (("a" t 0 0) ("" t 4 4))
+      (("" t 0 0))))
+
+(deftest shell-resolve-directory ()
+  (let ((ed::*remote-file-handlers* nil)
+	(ed::*remote-file-methods-regexp* nil)
+	(ed::*remote-file-prefixes* nil))
+    (register-remote-file-handler '("ssh") 'shell-tests--remote-handler)
+    (mapcar #'(lambda (x) (apply #'ed::shell-resolve-directory x))
+	  '(("src/../lib" "C:/a/" :cmd) ("..\\b" "C:/a/" :cmd) ("\\x" "D:/a/" :cmd)
+	    ("d:" "C:/a/" :cmd) ("d:foo" "C:/a/" :cmd) ("../../.." "C:/a/" :cmd)
+	    ("/c/foo" "D:/a/" :sh)
+	    ("/etc" "/ssh:h:/tmp/" :sh) ("a" "/ssh:u@h#22|sudo:root@h:/tmp/" :sh)
+	    ("~" "/ssh:h:/tmp/" :sh) ("../x" "/ssh:h:~/a/" :sh) (".." "/ssh:h:" :sh)
+	    ("../etc" "//wsl$/Ubuntu/usr/" :sh) ("/" "//wsl.localhost/Ubuntu" :sh))))
+  => ("C:/a/lib/" "C:/b/" "D:/x/" "d:/" nil "C:/" "c:/foo/"
+      "/ssh:h:/etc/" "/ssh:u@h#22|sudo:root@h:/tmp/a/" "/ssh:h:~/" "/ssh:h:~/x/" "/ssh:h:../"
+      "//wsl$/Ubuntu/etc/" "//wsl.localhost/Ubuntu/"))
+
+(deftest shell-wsl-names ()
+  "Windows で使えない文字を含む WSL のファイルの名前は、U+F000 を足した文字で表す"
+  (let* ((name "a\"*:<>?\\|日本")
+	 (path (ed::shell-resolve-directory name "//wsl$/Ubuntu/" :sh)))
+    (list (string-match "[\"*:<>?\\|]" path)
+	  (string= (ed::shell-decode-wsl-name path) (concat "//wsl$/Ubuntu/" name "/"))
+	  (ed::shell-decode-wsl-name "普通.txt")))
+  => (nil t "普通.txt"))
+
+(deftest shell-directory-commands ()
+  "分からない移動先と、( ) の中は無視する"
+  (append
+   (mapcar #'(lambda (x) (ed::shell-directory-commands x :sh))
+	   '("cd" "cd /a && make; cd -" "pushd x\\ y" "popd" "(cd /tmp; ls)" "cd $X" "echo cd /a"
+	     "A=1 cd -P 'b c'" "cd a b"))
+   (mapcar #'(lambda (x) (ed::shell-directory-commands x :cmd))
+	   '("cd" "cd.." "cd\\a" "CD /D d:\\x y" "d:" "cd %TEMP%")))
+  => (((:cd "~")) ((:cd "/a") (:cd "-")) ((:pushd "x y")) ((:popd nil)) nil nil nil
+      ((:cd "b c")) nil
+      ((:cd nil)) ((:cd "..")) ((:cd "\\a")) ((:cd "d:\\x y")) ((:cd "d:")) nil))
+
+(deftest shell-prompt-directory ()
+  (with-temp-buffer
+    (mapcar #'(lambda (x)
+		(erase-buffer (selected-buffer))
+		(insert "前の行\n" (car x))
+		(ed::shell-prompt-directory (point) (second x)))
+	    '(("C:\\a b>" :cmd) ("PS D:\\x> " :powershell) (">" :cmd)
+	      ("u@h:~$ " :sh) ("(venv) u@h:/a b# " :sh) ("h:~/.../c$ " :sh) ("bash-5.1$ " :sh)
+	      ("[u@h tmp]$ " :sh) ("Password: " :sh))))
+  => ("C:\\a b" "D:\\x" nil "~" "/a b" nil nil nil nil))
+
+(defun shell-tests--delete-directory (dir)
+  (dolist (name (directory dir))
+    (if (string-match "/$" name)
+	(shell-tests--delete-directory (concat dir name))
+      (delete-file (concat dir name))))
+  (delete-directory dir))
+
+(defmacro with-shell-complete-tests ((&rest names) &body body)
+  "NAMES のファイル (/ で終わればフォルダ) がある一時フォルダに cd した cmd.exe で、BODY を
+実行する。"
+  `(with-shell-tests ()
+     (let* ((root (append-trail-slash (truename (make-temp-file-name nil nil nil t))))
+	    (names ',names))
+       (flet ((tab (string)
+		;; 入力中の行を STRING にして TAB を押す
+		(goto-char (point-max))
+		(delete-region (shell-tests--marker) (point-max))
+		(insert string)
+		(shell-tests--keys #\TAB)))
+	 (unwind-protect
+	     (progn
+	       (dolist (name names)
+		 (if (string-match "/$" name)
+		     (create-directory (concat root name))
+		   (with-open-file (s (concat root name) :direction :output))))
+	       (insert "cd /d \"" (map-slash-to-backslash root) "\"")
+	       (shell-tests--keys #\RET)
+	       (shell-tests--wait (concat (regexp-quote
+					   (string-right-trim
+					    "\\" (map-slash-to-backslash root)))
+					  "\\\\?>$"))
+	       (goto-char (point-max))
+	       (progn ,@body))
+	   ;; シェルのカレントディレクトリになっているフォルダは消せない
+	   (shell-tests--stop (selected-buffer))
+	   ;; 終わった直後は、まだ消せないことがある
+	   (dotimes (i 50)
+	     (when (ignore-errors (shell-tests--delete-directory root) t)
+	       (return))
+	     (sit-for 0.1)))))))
+
+(deftest shell-complete-file-names-in-cmd ()
+  "プロンプトに出ているフォルダから補完する。大文字と小文字は区別せず、記号は引用符で囲む"
+  (with-shell-complete-tests ("alpha1.txt" "alpha2.txt" "Beta.txt" "dir1/" "dir1/in&side.txt"
+			      "my file.txt" "日本語 名.txt" ".hidden" "50%TEMP%.txt")
+    (list (tab "type a") (tab "type alpha1") (tab "type b") (tab "type DI")
+	  (tab "type dir1\\") (tab "type dir1/i") (tab "type my") (tab "type \"my f")
+	  (tab "type 日") (tab "type .h") (tab "type none") (tab "type 50")
+	  (tab "cd ") (tab "type x>al") (tab "echo a&type be")))
+  => ("type alpha" "type alpha1.txt " "type Beta.txt " "type dir1\\"
+      "type \"dir1\\in&side.txt\" " "type \"dir1\\in&side.txt\" " "type \"my file.txt\" "
+      "type \"my file.txt\" " "type \"日本語 名.txt\" " "type .hidden " "type none" "type 50"
+      "cd dir1\\" "type x>alpha" "echo a&type Beta.txt "))
+
+(deftest shell-complete-commands-in-cmd ()
+  "最初の単語は、内部コマンド、カレントディレクトリ、PATH から補完する"
+  (with-shell-complete-tests ("zqtool1.bat" "zqdata.txt" "zzz.txt")
+    (list (tab "zqt") (tab "zqtool1.b") (tab "xcop") (tab "mkl") (tab "zzz") (tab "dir zqt")))
+  => ("zqtool1 " "zqtool1.bat " "xcopy " "mklink " "zzz.txt " "dir zqtool1.bat "))
+
+(deftest shell-complete-variables-in-cmd ()
+  (with-shell-complete-tests ()
+    (list (string-upcase (tab "echo %COMSP") :start 5)
+	  (string-upcase (tab "cd %SystemRoo") :start 3) (string-match "^dir %SystemRoot%\\\\System32\\\\$"
+								  (tab "dir %SystemRoot%\\system32"))
+	  (tab "echo 100%")))
+  => ("echo %COMSPEC%" "cd %SYSTEMROOT%\\" 0 "echo 100%"))
+
+(deftest shell-complete-follows-cd-without-prompt ()
+  "プロンプトからフォルダが分からなければ、cd をたどる。失敗した cd は無視する"
+  (with-shell-complete-tests ("sub/" "sub/inner.txt" "top.txt")
+    (insert "prompt $G")
+    (shell-tests--keys #\RET)
+    (shell-tests--wait "^>$")
+    (setq ed::*shell-directory* root)
+    (let (r)
+      (flet ((send (string)
+	       (goto-char (point-max))
+	       (delete-region (shell-tests--marker) (point-max))
+	       (insert string)
+	       (shell-tests--keys #\RET)
+	       (sit-for 0.3)
+	       (do-events)))
+	(push (tab "type i") r)
+	(send "cd sub") (push (tab "type i") r)
+	(send "cd nonexistent") (push (tab "type i") r)
+	(send "cd ..") (push (tab "type t") r)
+	(send "pushd sub") (push (tab "type i") r)
+	(send "popd") (push (tab "type t") r))
+      (nreverse r)))
+  => ("type i" "type inner.txt " "type inner.txt " "type top.txt " "type inner.txt "
+      "type top.txt "))
+
+(deftest shell-complete-outside-input ()
+  "前の出力の中と、終わったシェルでは、何も変えない"
+  (with-shell-tests ()
+    (let ((before (buffer-substring (point-min) (point-max))))
+      (goto-char (point-min))
+      (command-execute (string #\TAB))
+      (shell-tests--stop (selected-buffer))
+      (goto-char (point-max))
+      (let ((text (buffer-substring (point-min) (point-max))))
+	(list (and (string-match (concat "^" (regexp-quote before)) text) t)
+	      (handler-case (shell-complete) (error () :error))
+	      (string= text (buffer-substring (point-min) (point-max)))))))
+  => (t :error t))
+
+(defvar *shell-tests-remote-files* nil)
+
+(defun shell-tests--remote-handler (operation &rest args)
+  (let ((name (car args)))
+    (case operation
+      (:shell-buffer-p t)
+      (:buffer-directory "/fake:h:/home/u/")
+      (:connected-p t)
+      (:filer-directory-p (and (assoc name *shell-tests-remote-files* :test #'string=) t))
+      (:complete
+       (let* ((dir (string-right-trim "." name))
+	      (dots (and (string/= dir name) t)))
+	 (values nil
+		 (remove-if #'(lambda (x) (not (eq dots (char= (char x 0) #\.))))
+			    (cdr (assoc dir *shell-tests-remote-files* :test #'string=)))
+		 ""))))))
+
+(defmacro with-shell-remote-tests (&body body)
+  "リモートのシェルに見せかけたバッファで BODY を実行する (中身は cmd.exe)。"
+  `(let ((ed::*remote-file-handlers* nil)
+	 (ed::*remote-file-methods-regexp* nil)
+	 (ed::*remote-file-prefixes* nil)
+	 (*shell-tests-remote-files*
+	  '(("/fake:h:/home/u/" "a b.txt" "A.txt" "sub/" "it's" "$(reboot)" "x;y" "esc\x1b" "-rf"
+	     ".profile")
+	    ("/fake:h:/home/u/sub/" "deep")
+	    ("/fake:h:~/" "home.txt")
+	    ("/fake:h:/usr/bin/" "zqless" "zqmore" "zqdir/"))))
+     (with-shell-tests ()
+       (register-remote-file-handler '("fake") 'shell-tests--remote-handler)
+       (flet ((tab (string)
+		(goto-char (point-max))
+		(delete-region (shell-tests--marker) (point-max))
+		(insert string)
+		(shell-tests--keys #\TAB)))
+	 (setq ed::*shell-directory* nil)
+	 ,@body))))
+
+(deftest shell-complete-remote ()
+  "リモートのファイルで補完する。大文字と小文字を区別し、記号はエスケープする"
+  (with-shell-remote-tests
+    (list (tab "cat a") (tab "cat 'a") (tab "cat \"a") (tab "cat A") (tab "cat i") (tab "cat 'i")
+	  (tab "cat \"\\$") (tab "cat \\$") (tab "cat x") (tab "cat esc") (tab "cat .p")
+	  (tab "cat sub/") (tab "cat s") (tab "cat ~/h") (tab "cat $HOME/h") (tab "cat ~")
+	  (tab "zq") (tab "zql") (tab "echo $HOM") (tab "echo ${HOM") (tab "echo $NOPE")
+	  (tab "cat $NOPE/h")))
+  => ("cat a\\ b.txt " "cat 'a b.txt' " "cat \"a b.txt\" " "cat A.txt " "cat it\\'s "
+      "cat 'it'\\''s' " "cat \"\\$(reboot)\" " "cat \\$\\(reboot\\) " "cat x\\;y " "cat esc"
+      "cat .profile " "cat sub/deep " "cat sub/" "cat ~/home.txt " "cat $HOME/home.txt "
+      "cat ~/" "zq" "zqless " "echo $HOME/" "echo ${HOME}/" "echo $NOPE" "cat $NOPE/h"))
+
+(deftest shell-complete-remote-follows-cd ()
+  (with-shell-remote-tests
+    (flet ((after (&rest commands)
+	     (setq ed::*shell-directory* nil
+		   ed::*shell-directory-commands* (reverse commands))
+	     (list (tab "cat d") (tab "cat ho"))))
+      (list (after "cd sub") (after "cd nope" "cd sub") (after "cd sub" "cd") (after "cd sub" "cd -" "cd sub"))))
+  => (("cat deep " "cat ho") ("cat deep " "cat ho") ("cat d" "cat home.txt ")
+      ("cat deep " "cat ho")))
+
+(deftest shell-complete-list-window ()
+  "候補の一覧を表示してもシェルのウィンドウのままで、送るか 1 つに決まると一覧を閉じる"
+  (with-shell-complete-tests ("alpha1.txt" "alpha2.txt")
+    (delete-other-windows)
+    (flet ((state () (list (and (ed::completion-list-window) t) (count-windows)
+			   (buffer-name (selected-buffer)) (shell-tests--input))))
+      (let ((*popup-completion-list-default* nil)
+	    (name (buffer-name (selected-buffer)))
+	    r)
+	(insert "type alpha")
+	(shell-complete)
+	(push (state) r)
+	(insert "1")
+	(shell-complete)
+	(push (state) r)
+	(tab "type alpha")
+	(shell-complete)
+	(push (state) r)
+	(shell-tests--keys #\C-a #\C-k #\RET)
+	(push (state) r)
+	(mapcar #'(lambda (x) (list (first x) (second x) (string= (third x) name) (fourth x)))
+		(nreverse r)))))
+  => ((t 2 t "type alpha") (nil 1 t "type alpha1.txt ") (t 2 t "type alpha") (nil 1 t "")))
+
+(defun shell-tests--select (name &optional direct)
+  "候補の一覧に移り、NAME の上で RET を押す。キー入力ではエラーが分からないので、DIRECT なら
+コマンドを直接呼ぶ。"
+  (set-window (ed::completion-list-window))
+  (goto-char (point-min))
+  (scan-buffer name)
+  (if direct
+      (ed::completion-list-copy)
+    (command-execute (string #\RET))))
+
+(deftest shell-complete-select-from-list ()
+  "一覧で RET を押すと、その候補を引用符なども付けて入力し、一覧を閉じてシェルに戻る"
+  (with-shell-complete-tests ("al one.txt" "al&two.txt" "al3/")
+    (delete-other-windows)
+    (let ((*popup-completion-list-default* nil)
+	  (shell-buffer (selected-buffer)))
+      (mapcar #'(lambda (x)
+		  (goto-char (point-max))
+		  (delete-region (shell-tests--marker) (point-max))
+		  (insert (car x))
+		  (shell-complete)
+		  (shell-tests--select (second x))
+		  (list (eq (selected-buffer) shell-buffer) (count-windows) (eobp)
+			(shell-tests--input)))
+	      '(("type al" "al one") ("type al" "al&two") ("cd & dir al" "al3") ("type \"al" "al&two")))))
+  => ((t 1 t "type \"al one.txt\" ") (t 1 t "type \"al&two.txt\" ") (t 1 t "cd & dir al3\\")
+      (t 1 t "type \"al&two.txt\" ")))
+
+(deftest shell-complete-select-after-change ()
+  "一覧を出したあとで入力が変わっていたら、選んでも何も変えない。見出しの行も選べない"
+  (with-shell-complete-tests ("alpha1.txt" "alpha2.txt")
+    (delete-other-windows)
+    (let ((*popup-completion-list-default* nil)
+	  window
+	  r)
+      (insert "type alpha")
+      (shell-complete)
+      (setq window (selected-window))
+      (push (handler-case (shell-tests--select "Possible" t) (error () :error)) r)
+      (set-window window)
+      (insert "x")
+      (push (handler-case (shell-tests--select "alpha1" t) (error () :error)) r)
+      (set-window window)
+      (push (shell-tests--input) r)
+      (delete-other-windows)
+      (nreverse r)))
+  => (:error :error "type alphax"))
+
+(deftest minibuffer-completion-list-still-works ()
+  "シェルで一覧を使ったあとも、ほかの一覧に選ぶ関数が残らない"
+  (with-shell-complete-tests ("alpha1.txt" "alpha2.txt")
+    (delete-other-windows)
+    (let ((*popup-completion-list-default* nil) r)
+      (flet ((fn () (save-excursion (set-buffer " *Completion*")
+			       (and ed::*completion-select-function* t))))
+	(insert "type alpha")
+	(shell-complete)
+	(push (fn) r)
+	(print-completion-list (list "x" "y") nil "")
+	(push (fn) r))
+      (delete-other-windows)
+      (nreverse r)))
+  => (t nil))
+
+(deftest shell-default-directory-follows-cd ()
+  "ローカルのシェルでは、default-directory が cd に合わせて変わる"
+  (with-shell-complete-tests ("sub dir/" "sub dir/inner/")
+    (let (r)
+      (flet ((dir ()
+	       (ed::shell-track-directory)
+	       (let ((d (default-directory)))
+		 (if (eql (string-not-equal root d) (length root))
+		     (subseq d (length root))
+		   (if (string-equal root d) :root d))))
+	     (send (string regexp)
+	       (goto-char (point-max))
+	       (insert string)
+	       (shell-tests--keys #\RET)
+	       (shell-tests--wait regexp)
+	       (goto-char (point-max))))
+	(push (dir) r)
+	(send "cd \"sub dir\"" "sub dir>$") (push (dir) r)
+	(send "cd nonexistent" "sub dir>$") (push (dir) r)
+	(send "cd inner" "inner>$") (push (dir) r)
+	;; 自分で変えたものは、次に cd するまで変えない
+	(set-default-directory root) (push (dir) r)
+	(send "cd .." "inner>cd \\.\\.\n+.*sub dir>$") (push (dir) r)
+	(send "cd /d C:\\" "^C:\\\\>$") (push (dir) r))
+      (nreverse r)))
+  => (:root "sub dir/" "sub dir/" "sub dir/inner/" :root "sub dir/" "C:/"))
+
+(deftest shell-find-file-starts-at-current-directory ()
+  "リモートのシェルでは、C-x C-f などの既定のディレクトリが cd に合わせて変わる。
+使えるかどうかは、拡張の関数に従う"
+  (let ((*minibuffer-default-directory-function*
+	 #'(lambda (buffer type) (and (eq type :file-name-list) "/fake:h:/home/u/")))
+	(ed::*shell-original-default-directory-function* nil))
+    (with-shell-remote-tests
+      (ed::shell-mode)
+      (flet ((dir (type) (funcall *minibuffer-default-directory-function*
+				  (selected-buffer) type)))
+	(list (dir :file-name-list)
+	      (progn (push "cd sub" ed::*shell-directory-commands*)
+		     (list (remote-buffer-directory) (dir :file-name-list)
+			   (remote-buffer-directory)))
+	      (progn (push "cd nope" ed::*shell-directory-commands*) (dir :file-name-list))
+	      (dir :exist-file-name)))))
+  => ("/fake:h:/home/u/" ("/fake:h:/home/u/" "/fake:h:/home/u/sub/" "/fake:h:/home/u/sub/")
+      "/fake:h:/home/u/sub/" nil))

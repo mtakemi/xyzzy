@@ -46156,6 +46156,7 @@ http-request などで受け取る本文の、最大のバイト数です。gzip
 
   RET     : 入力した行をシェルに送る (shell-send-input)
   C-j     : 改行コードを変えて送る (shell-alternate-send-input)
+  TAB     : 環境変数、コマンド名、ファイル名を補完する (shell-complete)
   C-a     : コマンドの先頭に移動する (shell-beginning-of-line)
   M-p     : 前に送ったコマンドを出す (shell-previous-input)
   M-n     : 次に送ったコマンドを出す (shell-next-input)
@@ -46201,6 +46202,60 @@ shell-send-input と同じですが、行の終わりに送る文字を LF と C
 <seealso>*shell-ret*</seealso>
 <section>プロセス</section>
 <file>shell.l</file>
+</chapter>
+
+<chapter>
+<title>shell-complete</title>
+<type>Function</type>
+<arguments>shell-complete</arguments>
+<package>editor</package>
+<description>
+シェルのバッファの入力中の行で、ポイントの前を補完します。候補が 2 つ以上あれば、
+共通する部分まで補完し、それ以上進まなければ一覧を表示します。
+
+  $NAME、%NAME%     : 環境変数の名前
+  コマンドの位置    : コマンド名 (なければファイル名)
+  ほかの位置        : ファイル名。cd などのあとではディレクトリだけ
+
+リモートと WSL のシェルでは、そのホストのコマンドとファイルで補完します。
+リモートでは、ファイルを読み書きするための接続を使うので、初めて補完するときに
+パスワードを聞かれることがあります。
+
+空白や記号を含む名前は、シェルに合わせて引用符や \ を付けます。. で始まる名前は、
+. から入力したときだけ候補になります。
+
+相対パスは、シェルのカレントディレクトリから探します。プロンプトにカレント
+ディレクトリが出ていればそれを使い、出ていなければ、送った cd、pushd、popd を
+たどります。cd $VAR や、スクリプトの中で移ったものは分かりません。そのときは、
+cd /foo/bar のように、絶対パスでもう一度移ってください。
+
+候補の一覧では、C-x o で一覧に移って RET を押すと、その行の候補を入力できます。
+
+C-x C-f なども、シェルのカレントディレクトリから始まります。ローカルのシェルでは、
+バッファの default-directory をカレントディレクトリに合わせます。
+
+シェル自身の補完 (オプションや git のサブコマンドなど) は使えません。
+タブ文字を入力するには、C-q TAB を使います。
+</description>
+<seealso>shell</seealso>
+<seealso>*shell-remote-command-path*</seealso>
+<seealso>*popup-completion-list-default*</seealso>
+<section>プロセス</section>
+<file>shell-complete.l</file>
+</chapter>
+
+<chapter>
+<title>*shell-remote-command-path*</title>
+<type>Variable</type>
+<arguments></arguments>
+<package>editor</package>
+<description>
+shell-complete が、リモートと WSL のシェルでコマンド名の候補を探すディレクトリの
+リストです。~/ で始まるものは、ホームディレクトリの下を探します。
+</description>
+<seealso>shell-complete</seealso>
+<section>プロセス</section>
+<file>shell-complete.l</file>
 </chapter>
 
 <chapter>

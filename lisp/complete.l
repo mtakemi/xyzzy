@@ -25,6 +25,11 @@
 ;; ミニバッファで一覧を表示する前の、ウィンドウの配置
 (defvar-local *completion-window-configuration* nil)
 
+;; 一覧で RET を押したときに、選んだ候補を引数にして呼ぶ関数。nil なら、バッファ全体を候補に
+;; 置き換える (ミニバッファ)。print-completion-list を呼ぶときに束縛しておく
+(defvar *completion-insert-function* nil)
+(defvar-local *completion-select-function* nil)
+
 (defvar *executable-list* nil)
 (defvar *executable-file-suffixes* '("*.exe" "*.bat" "*.com" "*.lnk"))
 
@@ -78,6 +83,11 @@
 		  *completion-list*)))
       (unless (stringp s)
 	(plain-error))
+      (when *completion-select-function*
+	(let ((fn *completion-select-function*))
+	  (set-window w)
+	  (funcall fn s)
+	  (return-from completion-list-copy t)))
       (when (stringp *completion-prefix*)
 	(setq s (concatenate 'string *completion-prefix* s)))
       (save-excursion
@@ -162,6 +172,7 @@
 		       (setq *completion-list* list)
 		       (setq *completion-related-buffer* buffer)
 		       (setq *completion-prefix* prefix)
+		       (setq *completion-select-function* *completion-insert-function*)
 		       (use-keymap *completion-list-keymap*)
 		       (cond ((< (apply #'max (mapcar #'length *completion-list*)) 40)
 			      (format t "Possible completions are:~%~%~{~A~^~39T ~A~%~}"

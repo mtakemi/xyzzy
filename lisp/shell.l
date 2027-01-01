@@ -28,6 +28,22 @@
 ;; > や % を含む出力と区別できないので、送ったときの位置を覚えておく
 (defvar-local *shell-input-starts* nil)
 
+;; シェルのカレントディレクトリ (lisp/shell-complete.l)。補完するときに、送った行の中の
+;; *shell-directory-commands* (新しい順) をたどって決める
+(defvar-local *shell-directory* nil)
+(defvar-local *shell-previous-directory* nil)
+(defvar-local *shell-directory-stack* nil)
+(defvar-local *shell-directory-commands* nil)
+;; シェルでないバッファで使う、元の *minibuffer-default-directory-function*
+(defvar *shell-original-default-directory-function* nil)
+
+;; 前に default-directory に設定したもの
+(defvar-local *shell-tracked-directory* nil)
+
+;; 起動用のイメージ (xyzzy.wxp) が古くて、defs.l の autoload がなくても使えるようにする
+(unless (fboundp 'shell-complete)
+  (autoload 'shell-complete "shell-complete" t))
+
 (defvar *shell-mode-map* nil)
 (unless *shell-mode-map*
   (setq *shell-mode-map* (make-sparse-keymap))
@@ -36,6 +52,7 @@
   ;; Gates.l などで C-a をほかのことに使っていれば、そのままにする
   (when (eq (lookup-keymap *global-keymap* #\C-a) 'beginning-of-line)
     (define-key *shell-mode-map* #\C-a 'shell-beginning-of-line))
+  (define-key *shell-mode-map* #\TAB 'shell-complete)
   (define-key *shell-mode-map* #\M-p 'shell-previous-input)
   (define-key *shell-mode-map* #\M-n 'shell-next-input)
   (define-key *shell-mode-map* '(#\C-c #\C-c) 'shell-send-interrupt))
@@ -52,6 +69,13 @@
   (setq auto-save nil)
   (setq kept-undo-information nil)
   (set-buffer-fold-width 80)
+  (setq *shell-directory* (if (shell-remote-p) nil (default-directory)))
+  (setq *shell-previous-directory* nil)
+  (setq *shell-directory-stack* nil)
+  (setq *shell-directory-commands* nil)
+  (setq *shell-tracked-directory* *shell-directory*)
+  (when (shell-remote-p)
+    (shell-set-minibuffer-default-directory-function))
   (cond ((shell-remote-p)
 	 (setq *shell-ret* "\n" *shell-echo* nil))
 	((string-matchp *eshell* "command.com$")
@@ -61,6 +85,39 @@
 	(t
 	 (setq *shell-ret* "\n" *shell-echo* nil)))
   (run-hooks '*shell-mode-hook*))
+
+(defun shell-track-directory ()
+  "ローカルのシェルで cd していたら、バッファの default-directory もそこにする。
+*pre-command-hook* に入れる。"
+  (when (and (eq buffer-mode 'shell-mode)
+	     (not (shell-remote-p)))
+    (ignore-errors
+     (require "shell-complete")
+     (protect-match-data
+       (shell-update-default-directory)))))
+
+(add-hook '*pre-command-hook* 'shell-track-directory)
+
+(defun shell-minibuffer-default-directory (buffer type)
+  "リモートと WSL のシェルなら、ミニバッファに入れる既定のディレクトリとして、シェルの
+カレントディレクトリを返す。ほかのバッファなら、元の関数の値を返す。
+*minibuffer-default-directory-function* に入れる。"
+  ;; リモートの名前を使えないコマンドかどうかは、元の関数 (拡張のもの) が決める
+  (let ((dir (and *shell-original-default-directory-function*
+		  (funcall *shell-original-default-directory-function* buffer type))))
+    (if (and dir
+	     (remote-call-handlers :shell-buffer-p buffer))
+	(progn
+	  (require "shell-complete")
+	  (or (shell-buffer-directory buffer) dir))
+      dir)))
+
+(defun shell-set-minibuffer-default-directory-function ()
+  "C-x C-f などを、リモートのシェルのカレントディレクトリから始めるようにする。"
+  ;; defvar された変数はバッファローカルにできないので、元の関数を包む
+  (unless (eq *minibuffer-default-directory-function* 'shell-minibuffer-default-directory)
+    (setq *shell-original-default-directory-function* *minibuffer-default-directory-function*)
+    (setq *minibuffer-default-directory-function* 'shell-minibuffer-default-directory)))
 
 (defun shell-wsl-directory ()
   "カレントバッファのディレクトリが WSL のディレクトリ (//wsl.localhost/DISTRO/PATH など)
@@ -136,6 +193,10 @@
 	(set-marker (process-marker process))
 	(process-send-string process (concatenate 'string cmd *shell-ret*))
 	(shell-add-input-history cmd)
+	(when (string-matchp "\\b\\(cd\\|chdir\\|pushd\\|popd\\)\\b\\|[a-z]:" cmd)
+	  (push cmd *shell-directory-commands*))
+	(when (fboundp 'shell-close-completions)
+	  (shell-close-completions))
 	(setq *shell-input-history-index* -1)
 	(when (shell-remote-p)
 	  (remote-call-handlers :shell-note-input))))))
