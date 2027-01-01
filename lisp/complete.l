@@ -325,6 +325,40 @@
 	     (setq *completion-last-string* string)
 	     :ambigous)))))
 
+(defun remote-method-name-start (string)
+  "STRING が /方式: の途中 (/ss、C:/foo//ss など) かもしれなければ、方式の名前の開始位置を返す。
+//ss はサーバーの名前、C:/ss は普通のパスなので、nil を返す。"
+  (and (string-match "\\(^\\|/\\)/\\([A-Za-z][A-Za-z0-9_-]*\\)$" string)
+       (not (string-match "^//[^/]*$" string))
+       (string-match "[^/]*$" string)))
+
+(defun complete-local-file-name (string type word)
+  "STRING を *do-completion で補完する。/ss のように、拡張の方式の名前 (ssh: など) の途中かも
+しれなければ、ローカルのファイルに方式の名前を加えたものを候補にする。"
+  (let* ((start (remote-method-name-start string))
+	 (name (and start (subseq string start)))
+	 (methods (and name
+		       (mapcan #'(lambda (x)
+				   (let ((method (concat (car x) ":")))
+				     ;; 名前は : を含まないので、違いがなければ前方一致
+				     (and (eql (string-not-equal name method) (length name))
+					  (list method))))
+			       *remote-file-handlers*))))
+    (if (null methods)
+	(*do-completion string type word)
+      (let ((prefix (subseq string 0 start))
+	    (files (handler-case (second (multiple-value-list (*do-completion string type)))
+		     ;; ドライブがないときなども、方式の名前は補完できる
+		     (error () nil))))
+	(multiple-value-bind (result list)
+	    (*do-completion name :list-ignore-case word (append methods files))
+	  ;; C:/foo//ssh を C:/ssh にすると方式の名前ではなくなるので、前の部分は変えない
+	  (values (cond ((eq result name) string)
+			((stringp result) (concat prefix result))
+			(t result))
+		  list
+		  prefix))))))
+
 (defun do-completion-internal (from to type &optional compl not-uniq-ok word last-char popup-p)
   (let ((string (buffer-substring from to))
 	(file-type-p (member type '(:file-name :exist-file-name
@@ -344,7 +378,9 @@
 		   (remote-completion-name-p string))
 	      ;; /ssh:HOST:PATH などは、拡張が補完する (lisp/remote.l)
 	      (remote-file-operation :complete string type word)
-	    (*do-completion string type word compl))
+	    (if file-type-p
+		(complete-local-file-name string type word)
+	      (*do-completion string type word compl)))
 	(cond ((stringp result)
 	       (cond ((eq string result)
 		      (cond ((completion-insert-self string list prefix last-char to)
