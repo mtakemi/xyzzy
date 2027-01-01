@@ -167,6 +167,20 @@ LOCAL が non-nil なら、このマシンのファイルを扱う方式で、�
   "STRING が、拡張が扱うディレクトリの名前 (パスが空か / で終わる) なら t を返す。"
   (and (remote-file-name-match string "[^:/]+:\\(.*/\\)?$") t))
 
+(defun remote-file-name-after-cancel (string)
+  "ミニバッファで、リモートの名前のあとに /// を付けて別の名前を入力したもの
+(/ssh:HOST:/foo///ssh:HOST2:/bar など) なら、あとの名前 (/ssh:HOST2:/bar) を返す。
+そうでなければ nil。/ が 2 つまでなら HOST の中のファイルとみなす (Emacs の TRAMP と同じ)。"
+  (let ((pos (and (remote-file-name-match string "[^:/]+:")
+		  (match-end 0)))
+	(regexp (concat "//\\(/\\(" *remote-file-methods-regexp* "\\):\\)"))
+	(start nil))
+    (when pos
+      (while (string-match regexp string pos)
+	(setq start (match-beginning 1)
+	      pos (match-end 0)))
+      (and start (subseq string start)))))
+
 (defun remote-file-host (name)
   "リモートの名前 NAME の、接続先の部分 (/ssh:HOST: など) を返す。"
   (if (remote-file-name-match name "[^:/]+:")

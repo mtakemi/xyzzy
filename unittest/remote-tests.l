@@ -259,6 +259,70 @@
   => (t "Q:/foo//fake:" nil)
   => :error)
 
+(deftest remote-file-name-after-cancel ()
+  "リモートの名前のあとの ///方式: だけが、前の名前を打ち消す (Emacs の TRAMP と同じ)"
+  (with-remote-tests-handler ()
+    (register-remote-file-handler '("loc") 'remote-tests--handler :local t)
+    (mapcar #'ed::remote-file-name-after-cancel
+	    '("/fake:x:///fake:y:" "/fake:x:/a///fake:y:/b" "C:/foo//fake:x:/a////fake:y:/b"
+	      "/fake:x:/a///fake:y:/b///fake:z:" "/fake:x:/a///loc::C:/b"
+	      ;; / が 2 つまでは、前のホストの中のファイル
+	      "/fake:x:/fake:y:" "/fake:x://fake:y:" "/fake:x:/a/fake:y:/b" "/fake:x:/a//fake:y:/b"
+	      ;; リモートの名前のあとでないもの (もともと、あとの名前だけを使う)、方式の名前でないもの
+	      "/loc::C:/a///fake:y:/b" "C:/foo///fake:y:/b" "///fake:y:/b" "/fake:x:/a///etc" "/fake:x:/a///other:y:/b"
+	      "/fake:x:/a///fake" "")))
+  => ("/fake:y:" "/fake:y:/b" "/fake:y:/b" "/fake:z:" "/loc::C:/b"
+      nil nil nil nil nil nil nil nil nil nil nil))
+
+(deftest remote-file-name-after-cancel-without-handler ()
+  (without-remote-tests-handlers
+    (ed::remote-file-name-after-cancel "/fake:x:/a///fake:y:/b"))
+  => nil)
+
+(deftest remote-complete-after-cancel ()
+  "補完すると、前の名前を消して、あとの名前で補完する。/// のあとの方式の名前も補完する"
+  (with-remote-tests-handler ()
+    (values (remote-tests--tab-with-files "/fake:x:/a///fake:y:/b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a//fake:y:/b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a///f" '("fake.txt"))
+	    (remote-tests--tab-with-files "/fake:x:///fake" '("fake.txt"))
+	    (remote-tests--tab-with-files "/fake:x:/a//f" nil)
+	    (remote-tests--tab-with-files "/fake:x:/f" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a///etc" nil)))
+  => (t "/fake:y:/b!" nil)
+  => (t "/fake:x:/a//fake:y:/b!" nil)
+  => (t "/fake:x:/a///fake:" nil)
+  => (t "/fake:x:///fake:" nil)
+  => (t "/fake:x:/a//f!" nil)
+  => (t "/fake:x:/f!" nil)
+  => (t "/fake:x:/a///etc!" nil))
+
+(deftest remote-complete-cancel-other-types ()
+  "ファイル名でない補完では、何も消さない"
+  (with-remote-tests-handler ()
+    (with-temp-buffer
+      (insert "/fake:x:/a///fake:y:/b")
+      (ed::do-completion-internal (point-min) (point-max) :list '("z"))
+      (buffer-substring (point-min) (point-max))))
+  => "/fake:x:/a///fake:y:/b")
+
+(defun remote-tests-read-file ()
+  (interactive)
+  (setq *remote-tests-read*
+	(read-file-name "Test: " :default "/fake:x:/a/")))
+
+(defvar *remote-tests-read* nil)
+
+(deftest remote-cancel-in-minibuffer ()
+  "ミニバッファで RET を押したときも、前の名前を消す"
+  (with-remote-tests-handler ()
+    (mapcar #'(lambda (input)
+		(command-execute (concat (string #\ESC) "xremote-tests-read-file" (string #\RET)
+					 input (string #\RET)))
+		*remote-tests-read*)
+	    '("b" "/fake:y:/b" "//fake:y:/b" "///fake:y:/b")))
+  => ("/fake:x:/a/b" "/fake:x:/a//fake:y:/b" "/fake:y:/b" "/fake:y:/b"))
+
 (deftest remote-complete-wildcard ()
   "拡張が返した候補を * で絞り込む。/方式:場所: の直後と、: を含む名前も扱う"
   (with-remote-tests-handler ()

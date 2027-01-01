@@ -13788,6 +13788,9 @@ SEQUENCEのそれぞれをITEMに置換えます。元のSEQUENCEは置き換え
 Windows の sudo を使って管理者権限になり、Windows の確認画面がファイルごとに 1 回出ます。
 Windows 11 24H2 以降で、設定の「sudo を有効にする」がオンのときに使えます (sudo のモードは
 既定の「新しいウィンドウ」のままでかまいません)。ファイラーと Grep には対応していません (0.2.2.303 から)。
+
+ミニバッファでは、リモートの名前 (/ssh:HOST:PATH など) のあとに ///ssh:HOST2:PATH のように / を
+3 つ付けると、前の名前を消して、あとの名前を使います (0.2.2.303 から)。
 </description>
 <seealso>find-other-file</seealso>
 <seealso>find-file-other-window</seealso>
