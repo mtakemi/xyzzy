@@ -46236,6 +46236,9 @@ C-x C-f なども、シェルのカレントディレクトリから始まりま
 
 シェル自身の補完 (オプションや git のサブコマンドなど) は使えません。
 タブ文字を入力するには、C-q TAB を使います。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
 </description>
 <seealso>shell</seealso>
 <seealso>*shell-remote-command-path*</seealso>
@@ -46252,6 +46255,9 @@ C-x C-f なども、シェルのカレントディレクトリから始まりま
 <description>
 shell-complete が、リモートと WSL のシェルでコマンド名の候補を探すディレクトリの
 リストです。~/ で始まるものは、ホームディレクトリの下を探します。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
 </description>
 <seealso>shell-complete</seealso>
 <section>プロセス</section>
@@ -46273,6 +46279,9 @@ shell-complete が、リモートと WSL のシェルでコマンド名の候補
 
 C-a が beginning-of-line に割り当てられているときだけ、シェルのバッファの C-a に
 割り当てます。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
 </description>
 <seealso>shell</seealso>
 <seealso>beginning-of-line</seealso>
@@ -46297,6 +46306,9 @@ shell-next-input で戻せます。履歴から出したコマンドを書き換
 履歴はシェルのバッファの名前ごとで、同じコマンドは 1 つにまとめます。シェルを
 開き直しても残りますが、xyzzy を終了すると消えます。数は
 *minibuffer-maximum-history-count* までです。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
 </description>
 <seealso>shell-next-input</seealso>
 <seealso>shell-send-input</seealso>
@@ -46315,6 +46327,9 @@ shell-previous-input と逆に、次に送ったコマンドに置き換えま�
 次は空の行で、その次は一番古いものです。
 
   ARG : いくつ次のコマンドにするか。対話的に呼び出したときは前置引数です。
+
+補足：
+  xyzzy 0.2.2.303 から利用可能です。
 </description>
 <seealso>shell-previous-input</seealso>
 <section>プロセス</section>
