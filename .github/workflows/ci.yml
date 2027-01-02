@@ -2,10 +2,12 @@
 name: CI
 
 on:
-  # master は含めない。内容は develop で確かめてあり、リリースのときはタグの push で
+  # release/** は含めない。master への Pull Request (下書きでもよい) で確かめるので、
+  # 含めると同じ内容を 2 回確かめることになる。
+  # master も含めない。内容は Pull Request で確かめてあり、リリースのときはタグの push で
   # release.yml がビルドとテストを行う
   push:
-    branches: [develop, 'feature/**', 'fix/**', 'release/**']
+    branches: [develop, 'feature/**', 'fix/**']
     # 文書だけの変更では動かさない (ほかのファイルも変わっていれば動く)
     paths-ignore:
       - 'docs/**'
@@ -29,7 +31,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      # ほかの人が作った Action は、中身が変わらないようにコミットで指定する
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libxml2-utils
       - run: xmllint --valid --noout reference/reference.xml
 
@@ -44,10 +49,11 @@ jobs:
     steps:
       # テキストファイルは LF のまま取り出す (.gitattributes では指定していない)
       - run: git config --global core.autocrlf false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # バージョンの表示に git describe を使う
           fetch-depth: 0
+          persist-credentials: false
       - name: Build (Debug)
         run: call build.bat Debug Build minimal x64 /warnaserror
       # Release の exe だけがルートにコピーされるので、最後にビルドする

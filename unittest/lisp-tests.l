@@ -1759,3 +1759,38 @@ lisp-indent-hook property"
 		y)
 	      y))))
   => (t nil t))
+
+;;; last (xyzzy-022/xyzzy#426)
+
+(deftest last-dotted-list ()
+  "ドットリストでは、末尾のコンスを返す (0.2.2.235 と同じ)"
+  (list (last '(1 2 . 3)) (last '(1 . 2)) (last '(1 2 3 . 4) 2)
+	(last '(1 2 . 3) 10) (last '(1 2 . 3) 0))
+  => ((2 . 3) (1 . 2) (2 3 . 4) (1 2 . 3) 3))
+
+(deftest last-proper-list ()
+  (list (last '(1 2 3)) (last '(1 2 3) 2) (last '(1 2 3) 0) (last '(1 2 3) 5)
+	(last '(1 2 3) nil) (last nil) (last nil 2))
+  => ((3) (2 3) nil (1 2 3) (3) nil nil))
+
+(deftest last-returns-same-cons ()
+  (let ((l (list 1 2 3)))
+    (eq (last l) (cddr l)))
+  => t)
+
+(deftest last-circular-list ()
+  "循環する部分の長さと、その前の長さを変えても、終わらなくならない"
+  (let ((r nil))
+    (dolist (n '(0 1 2 3) (remove-duplicates r))
+      (dolist (m '(1 2 3 4))
+	(let* ((loop-part (make-list m))
+	       (l (append (make-list n) loop-part)))
+	  (setf (cdr (last loop-part)) loop-part)
+	  (push (handler-case (progn (last l) :returned)
+		  (program-error (c) :circle))
+		r)))))
+  => (:circle))
+
+(deftest last-not-a-list ()
+  (last 5)
+  !! type-error)

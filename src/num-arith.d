@@ -1122,6 +1122,9 @@ bb: {
       return make_fixnum (x->minusp () ? -1 : 0);
     }
 ss: {
+      // >> は、型のビット数以上ずらすと正しい結果にならない
+      if (count <= -long (sizeof (long) * CHAR_BIT))
+        return make_fixnum (x >= 0 ? 0 : -1);
       if (count < 0)
         return make_fixnum (x >> -count);
       bignum_rep_long xx (x);

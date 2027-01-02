@@ -230,15 +230,15 @@ detect_encoding (const mapf &mf)
     size = INT_MAX;
 
   return detect_char_encoding (static_cast <const char *> (mf.base ()),
-                               min (static_cast <int> (mf.size ()), static_cast <int> (size)),
-                               mf.size ());
+                               static_cast <int> (min (mf.size (), static_cast <size_t> (size))),
+                               static_cast <int> (min (mf.size (), static_cast <size_t> (INT_MAX))));
 }
 
 static eol_code
 detect_eol_code (const mapf &mf)
 {
   const u_char *p = (const u_char *)mf.base ();
-  const u_char *const pe = p + min (0x8000UL, mf.size ());
+  const u_char *const pe = p + min (static_cast <size_t> (0x8000), mf.size ());
 
   if (p < pe)
     {
@@ -276,6 +276,13 @@ Buffer::read_file_contents (ReadFileContext &rfc, const char *filename,
   bb = min (bb, be);
   if (read_size >= 0)
     be = min (be, bb + read_size);
+
+  // 文字の位置は 32bit なので、これ以上は扱えない。途中までを読むと、保存したときに残りを失う
+  if (be - bb > INT_MAX)
+    {
+      rfc.r_status = ReadFileContext::RFCS_TOO_LARGE;
+      return 0;
+    }
 
   xinput_strstream str (bb, be - bb);
 
@@ -358,7 +365,9 @@ Buffer::readin_chunk (ReadFileContext &rfc, const char *filename)
       rfc.r_errcode = GetLastError ();
       return 0;
     }
-  xinput_strstream str ((const char *)mf.base (), mf.size ());
+  // 読むのは先頭の 1 つのチャンクだけ
+  xinput_strstream str ((const char *)mf.base (),
+                        static_cast <int> (min (mf.size (), static_cast <size_t> (INT_MAX))));
 
   try
     {
@@ -1159,6 +1168,28 @@ public:
   void cancel_lock () {locked = 0;}
 };
 
+/// <summary>
+/// バッファの内容を NLINES 行、ファイルに書き込んだあとの処理をする。
+/// </summary>
+void
+Buffer::visited_file_written (int nlines)
+{
+  delete_auto_save_file ();
+  b_modified = 0;
+  b_need_auto_save = 0;
+  b_modtime.file_modtime (lfile_name, 0);
+  modify_mode_line ();
+  maybe_modify_buffer_bar ();
+
+  lisp flock = symbol_value (Slock_file, this);
+  if (flock != Qnil && flock != Kedit)
+    lock_file ();
+
+  save_modtime_undo (b_modtime);
+
+  format_message (MFwrote_n_lines, nlines);
+}
+
 lisp
 Buffer::save_buffer (lisp encoding, lisp eol)
 {
@@ -1201,6 +1232,29 @@ Buffer::save_buffer (lisp encoding, lisp eol)
   if (!modtime.voidp () && modtime != b_modtime
       && !yes_or_no_p (Mdisk_file_has_changed))
     FEsilent_quit ();
+
+  lisp write_hook = symbol_value (Vwrite_visited_file_hook, this);
+  if (write_hook != Qnil && write_hook != Qunbound)
+    {
+      keep_lock lock (this);
+      lisp lbuffer = lbp;
+      lisp args = xcons (wr_param.encoding, xcons (make_fixnum (wr_param.eol), Qnil));
+      protect_gc gcpro (args);
+      r = Frun_hook_with_args_until_success (Vwrite_visited_file_hook, args);
+      if (!xbuffer_bp (lbuffer))
+        {
+          // 書き込みを待つ間に消された
+          lock.cancel_lock ();
+          return Qt;
+        }
+      if (r != Qnil)
+        {
+          lock.cancel_lock ();
+          visited_file_written (short_int_p (r) ? xshort_int_value (r) : 0);
+          run_hook (Vafter_save_buffer_hook);
+          return Qt;
+        }
+    }
 
   char tmpname[PATH_MAX + 1];
   char backup[PATH_MAX + 1];
@@ -1353,20 +1407,7 @@ Buffer::save_buffer (lisp encoding, lisp eol)
       lock.cancel_lock ();
     }
 
-  delete_auto_save_file ();
-  b_modified = 0;
-  b_need_auto_save = 0;
-  b_modtime.file_modtime (lfile_name, 0);
-  modify_mode_line ();
-  maybe_modify_buffer_bar ();
-
-  lisp flock = symbol_value (Slock_file, this);
-  if (flock != Qnil && flock != Kedit)
-    lock_file ();
-
-  save_modtime_undo (b_modtime);
-
-  format_message (MFwrote_n_lines, nlines);
+  visited_file_written (nlines);
 
   if (backup_result)
     warn_msgbox (message_code (backup_result), make_path_string (backup));

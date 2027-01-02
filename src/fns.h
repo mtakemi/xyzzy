@@ -15,7 +15,28 @@ struct Buffer;
 lisp symbol_value (lisp, const Buffer *);
 void set_globally (lisp, lisp, Buffer *);
 int symbol_value_as_integer (lisp, const Buffer *);
+/// <summary>
+/// スタックの残りが少なければ stack-overflow のコンディションにする。入れ子のデータを再帰で
+/// たどる関数は、段ごとに呼ぶ。
+/// </summary>
 void check_stack_overflow ();
+/// <summary>
+/// メインスレッドのスタックの下端から RESERVE バイト上のアドレスを返す。
+/// </summary>
+char *stack_limit_address (size_t reserve);
+/// <summary>
+/// スタックがあふれたあとのハンドラーや後始末のために、普段は使わない予備の部分を、
+/// スコープを抜けるまで使えるようにする。
+/// </summary>
+class stack_reserve
+{
+  char *last;
+  stack_reserve (const stack_reserve &);
+  stack_reserve &operator = (const stack_reserve &);
+public:
+  stack_reserve ();
+  ~stack_reserve ();
+};
 lisp call_hook_nargs (lisp, lisp, lisp);
 
 /* pathname.cc */

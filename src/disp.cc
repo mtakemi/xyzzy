@@ -448,8 +448,9 @@ paint_char_pairs (HDC hdc, int x, int y, int flags, const RECT &r,
           w[n++] = utf16_ucs4_to_pair_high (wc);
           w[n++] = utf16_ucs4_to_pair_low (wc);
         }
-      else
+      else if (wc < 0xfe00 || wc > 0xfe0f)
         w[n++] = WCHAR (wc);
+      // 異体字セレクタは見えない文字なので、背景だけを塗る (フォントにないと四角になる)
       cr.right = min (cr.left + cellw, r.right);
       SIZE sz;
       int o = GetTextExtentPoint32W (hdc, w, n, &sz) ? max (0, int (cellw - sz.cx) / 2) : 0;

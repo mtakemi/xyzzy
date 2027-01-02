@@ -52,7 +52,8 @@
 ;; 公開している関数と変数を、すべてリファレンスに書いておく Lisp ライブラリ。
 ;; 新しいライブラリを作ったら足す。
 (defvar *reference-tests-libraries*
-  '("hideif" "http" "jumplist" "process" "remote" "secret" "shell" "terminal"))
+  '("hideif" "http" "jumplist" "process" "remote" "secret" "shell"
+    "shell-complete" "terminal"))
 
 (defun reference-tests--library-file (library)
   (merge-pathnames (concat "../../lisp/" library ".l") *reference-tests-file*))

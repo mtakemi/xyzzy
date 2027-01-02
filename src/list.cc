@@ -142,6 +142,7 @@ Fcons (lisp x, lisp y)
 static int
 tree_equal (lisp x, lisp y, seq_testproc &t)
 {
+  check_stack_overflow ();
   if (consp (x))
     return (consp (y)
             && tree_equal (xcar (x), xcar (y), t)
@@ -217,13 +218,36 @@ Fnthcdr (lisp n, lisp list)
   return list;
 }
 
+/// <summary>
+/// LIST のコンスの数を返す。ドットリストでもよい。循環していれば -1 を返す。
+/// </summary>
+static int
+count_conses (lisp list)
+{
+  int n = 0;
+  for (lisp slow = list; consp (list); slow = xcdr (slow))
+    {
+      n++;
+      list = xcdr (list);
+      if (!consp (list))
+        break;
+      n++;
+      list = xcdr (list);
+      if (list == xcdr (slow))
+        return -1;
+    }
+  return n;
+}
+
 lisp
 Flast (lisp list, lisp n)
 {
-  lisp l = Flist_length (list);
-  if (l == Qnil)
+  if (list != Qnil && !consp (list))
+    FEtype_error (list, Qlist);
+  // list-length はドットリストをエラーにするので使わない
+  int ll = count_conses (list);
+  if (ll < 0)
     FEprogram_error (Eargument_is_circle);
-  int ll = fixnum_value (l);
   int nn;
   if (!n || n == Qnil)
     nn = 1;
@@ -405,6 +429,7 @@ copy_tree (lisp object, lisp seen)
   if (!consp (object))
     return object;
   QUIT;
+  check_stack_overflow ();
 
   // circular list.
   lisp copy = assq (object, seen);
@@ -525,6 +550,7 @@ subst (lisp tree, lisp newi, test_proc &test)
   if (!consp (tree))
     return tree;
   QUIT;
+  check_stack_overflow ();
   lisp a = subst (xcar (tree), newi, test);
   protect_gc gcpro (a);
   lisp d = subst (xcdr (tree), newi, test);
@@ -560,6 +586,7 @@ nsubst (lisp tree, lisp newi, test_proc &test)
   if (consp (tree))
     {
       QUIT;
+      check_stack_overflow ();
       xcar (tree) = nsubst (xcar (tree), newi, test);
       xcdr (tree) = nsubst (xcdr (tree), newi, test);
     }
@@ -599,6 +626,7 @@ sublis (lisp alist, lisp tree, seq_testproc &t)
   if (!consp (tree))
     return tree;
   QUIT;
+  check_stack_overflow ();
   lisp a = sublis (alist, xcar (tree), t);
   protect_gc gcpro (a);
   lisp d = sublis (alist, xcdr (tree), t);
@@ -624,6 +652,7 @@ nsublis (lisp alist, lisp tree, seq_testproc &t)
   if (consp (tree))
     {
       QUIT;
+      check_stack_overflow ();
       xcar (tree) = nsublis (alist, xcar (tree), t);
       xcdr (tree) = nsublis (alist, xcdr (tree), t);
     }
@@ -793,6 +822,7 @@ static int
 tree_find (lisp tree, test_proc &test)
 {
   QUIT;
+  check_stack_overflow ();
   return (test.test (tree)
           || (consp (tree)
               && (tree_find (xcar (tree), test)
@@ -810,6 +840,7 @@ static int
 tree_count (lisp tree, test_proc &test)
 {
   QUIT;
+  check_stack_overflow ();
   if (test.test (tree))
     return 1;
   if (!consp (tree))

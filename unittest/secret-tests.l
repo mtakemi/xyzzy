@@ -54,6 +54,67 @@ si:set-kbd-secret-mode の引数を modes に集める。"
 		  (reverse modes)))))
   => ((:quit (t nil)) (:error (t nil))))
 
+(defun secret-tests-paste (clipboard keys &rest args)
+  "クリップボードが CLIPBOARD のときに KEYS を入力した結果と、最後の表示を返す。本物の
+クリップボードは使わない。"
+  (with-secret-tests-keys keys
+    (with-fake-functions ((get-clipboard-data () clipboard))
+      (list (apply #'read-secret-string "pw:" args) (car shown)))))
+
+(deftest read-secret-string-paste-keys ()
+  "C-y、C-v、S-Insert で貼り付ける。隠すときは * で、:show ならそのまま表示する"
+  (list (mapcar #'(lambda (key) (secret-tests-paste "a b" (list key #\RET)))
+		(list #\C-y #\C-v #\S-Insert))
+	(secret-tests-paste "a b" (list #\C-y #\RET) :show t))
+  => ((("a b" "pw: ***") ("a b" "pw: ***") ("a b" "pw: ***"))
+      ("a b" "pw: a b")))
+
+(deftest read-secret-string-paste-and-type ()
+  "手で入力した文字の末尾に加える。C-h は 1 文字、C-u はすべて消す"
+  (list (secret-tests-paste "bc" (list #\a #\C-y #\d #\C-v #\RET))
+	(secret-tests-paste "bc" (list #\a #\C-y #\C-h #\d #\RET))
+	(secret-tests-paste "bc" (list #\a #\C-y #\C-u #\C-y #\RET))
+	(secret-tests-paste "日本" (list #\C-y #\RET)))
+  => (("abcdbc" "pw: ******") ("abd" "pw: ***") ("bc" "pw: **") ("日本" "pw: **")))
+
+(deftest read-secret-string-paste-trailing-newline ()
+  "末尾の改行は除く"
+  (mapcar #'(lambda (newlines)
+	      (car (secret-tests-paste (concat "ab" (coerce newlines 'string))
+				       (list #\C-y #\RET))))
+	  '((#\LFD) (#\RET) (#\RET #\LFD) (#\LFD #\LFD)))
+  => ("ab" "ab" "ab" "ab"))
+
+(deftest read-secret-string-paste-rejected ()
+  "途中の改行や使えない文字があれば、何も加えず、中身を出さずに理由を次のキーまで表示する"
+  (mapcar #'(lambda (clipboard)
+	      (with-secret-tests-keys (list #\x #\C-y #\z #\RET)
+		(with-fake-functions ((get-clipboard-data () clipboard))
+		  (list (read-secret-string "pw:") (reverse shown)))))
+	  (list (format nil "ab~%cd") (concat "ab" (string #\RET) "cd")
+		(concat "ab" (string #\TAB)) (concat (string #\ESC) "ab")))
+  => (("xz" ("pw: " "pw: *" "pw: *  [途中に改行があるので貼り付けません]" "pw: **"))
+      ("xz" ("pw: " "pw: *" "pw: *  [途中に改行があるので貼り付けません]" "pw: **"))
+      ("xz" ("pw: " "pw: *" "pw: *  [使えない文字があるので貼り付けません]" "pw: **"))
+      ("xz" ("pw: " "pw: *" "pw: *  [使えない文字があるので貼り付けません]" "pw: **"))))
+
+(deftest read-secret-string-paste-empty ()
+  "クリップボードが空、文字列でない、改行だけのときは、何も起こさずに続ける"
+  (mapcar #'(lambda (clipboard)
+	      (secret-tests-paste clipboard (list #\x #\C-y #\RET)))
+	  (list nil "" (string #\LFD)))
+  => (("x" "pw: *") ("x" "pw: *") ("x" "pw: *")))
+
+(deftest read-secret-string-paste-leaves-no-trace ()
+  "貼り付けても、キルリングは変わらず、記録を止めた状態も元に戻る"
+  (let ((ring (copy-tree ed::*kill-ring*)))
+    (with-secret-tests-keys (list #\C-y #\RET)
+      (with-fake-functions ((get-clipboard-data () "secret-paste"))
+	(list (read-secret-string "pw:")
+	      (reverse modes)
+	      (equal ring ed::*kill-ring*)))))
+  => ("secret-paste" (t nil) t))
+
 (deftest read-secret-string-dialog ()
   "ファイラーが開いていれば、ダイアログで聞く。隠すときだけ ES_PASSWORD を付ける"
   (let ((dialogs nil) (answer t))

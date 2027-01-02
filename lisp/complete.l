@@ -25,6 +25,11 @@
 ;; ミニバッファで一覧を表示する前の、ウィンドウの配置
 (defvar-local *completion-window-configuration* nil)
 
+;; 一覧で RET を押したときに、選んだ候補を引数にして呼ぶ関数。nil なら、バッファ全体を候補に
+;; 置き換える (ミニバッファ)。print-completion-list を呼ぶときに束縛しておく
+(defvar *completion-insert-function* nil)
+(defvar-local *completion-select-function* nil)
+
 (defvar *executable-list* nil)
 (defvar *executable-file-suffixes* '("*.exe" "*.bat" "*.com" "*.lnk"))
 
@@ -78,6 +83,11 @@
 		  *completion-list*)))
       (unless (stringp s)
 	(plain-error))
+      (when *completion-select-function*
+	(let ((fn *completion-select-function*))
+	  (set-window w)
+	  (funcall fn s)
+	  (return-from completion-list-copy t)))
       (when (stringp *completion-prefix*)
 	(setq s (concatenate 'string *completion-prefix* s)))
       (save-excursion
@@ -162,6 +172,7 @@
 		       (setq *completion-list* list)
 		       (setq *completion-related-buffer* buffer)
 		       (setq *completion-prefix* prefix)
+		       (setq *completion-select-function* *completion-insert-function*)
 		       (use-keymap *completion-list-keymap*)
 		       (cond ((< (apply #'max (mapcar #'length *completion-list*)) 40)
 			      (format t "Possible completions are:~%~%~{~A~^~39T ~A~%~}"
@@ -314,11 +325,55 @@
 	     (setq *completion-last-string* string)
 	     :ambigous)))))
 
+(defun remote-method-name-start (string)
+  "STRING が /方式: の途中 (/ss、C:/foo//ss など) かもしれなければ、方式の名前の開始位置を返す。
+//ss はサーバーの名前、C:/ss は普通のパスなので、nil を返す。"
+  (and (string-match "\\(^\\|/\\)/[A-Za-z][A-Za-z0-9_-]*$" string)
+       (not (string-match "^//[^/]*$" string))
+       (string-match "[^/]*$" string)))
+
+(defun complete-file-name (string type word)
+  "ファイル名 STRING を補完する。リモートの名前は拡張が補完する (lisp/remote.l)。
+/ss のように、拡張の方式の名前 (ssh: など) の途中かもしれなければ、方式の名前も候補にする。"
+  (let* ((remote (remote-completion-name-p string))
+	 (start (and (not remote) (remote-method-name-start string)))
+	 (name (and start (subseq string start)))
+	 (methods (and name
+		       (mapcan #'(lambda (x)
+				   (let ((method (concat (car x) ":")))
+				     ;; 名前は : を含まないので、違いがなければ前方一致
+				     (and (eql (string-not-equal name method) (length name))
+					  (list method))))
+			       *remote-file-handlers*))))
+    (cond (methods
+	   (let ((prefix (subseq string 0 start))
+		 (files (handler-case (second (multiple-value-list (*do-completion string type)))
+			  ;; ドライブがないときなども、方式の名前は補完できる
+			  (error () nil))))
+	     (multiple-value-bind (result list)
+		 (*do-completion name :list-ignore-case word (append methods files))
+	       ;; C:/foo//ssh を C:/ssh にすると方式の名前ではなくなるので、前の部分は変えない
+	       (values (cond ((eq result name) string)
+			     ((stringp result) (concat prefix result))
+			     (t result))
+		       list
+		       prefix))))
+	  (remote
+	   (remote-file-operation :complete string type word))
+	  (t
+	   (*do-completion string type word)))))
+
 (defun do-completion-internal (from to type &optional compl not-uniq-ok word last-char popup-p)
   (let ((string (buffer-substring from to))
 	(file-type-p (member type '(:file-name :exist-file-name
 				    :file-name-list :directory-name)))
 	start)
+    (let ((name (and file-type-p (remote-file-name-substitute string))))
+      (when name
+	(delete-region from to)
+	(insert name)
+	(setq string name
+	      to (+ from (length name)))))
     (when (and file-type-p
 	       (string-match "\\(^\\|[\\/]\\)\\.\\.[\\/]?$" string)
 	       (not (remote-completion-name-p string))
@@ -329,10 +384,8 @@
       (return-from do-completion-internal t))
     (long-operation
       (multiple-value-bind (result list prefix)
-	  (if (and file-type-p
-		   (remote-completion-name-p string))
-	      ;; /ssh:HOST:PATH などは、拡張が補完する (lisp/remote.l)
-	      (remote-file-operation :complete string type word)
+	  (if file-type-p
+	      (complete-file-name string type word)
 	    (*do-completion string type word compl))
 	(cond ((stringp result)
 	       (cond ((eq string result)

@@ -76,11 +76,12 @@
 (defun delete-tree (dir)
   "DIR を中身ごと削除する。*tmp-directory* の下だけに使う。"
   (when (file-directory-p dir)
-    (dolist (f (sort (directory dir :absolute t :recursive t)
-		     #'> :key #'length))
-      (if (file-directory-p f)
-	  (delete-directory f :if-does-not-exist :skip :if-access-denied :skip)
-	(delete-file f :if-does-not-exist :skip :if-access-denied :force)))
+    ;; 書庫に入っていたリンクの参照先は消さない
+    (unless (si:*directory-link-p dir)
+      (dolist (f (directory dir :absolute t))
+	(if (file-directory-p f)
+	    (delete-tree f)
+	  (delete-file f :if-does-not-exist :skip :if-access-denied :force))))
     (delete-directory dir :if-does-not-exist :skip :if-access-denied :skip)))
 
 ;;; データ (packages.l sites.l installed.l)

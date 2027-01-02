@@ -36,13 +36,67 @@ Buffer::check_range (Point &point) const
 }
 
 /// <summary>
-/// 2 つの Char で表す文字 (::char_pair_p) の途中を指していれば真。
+/// CP の OFFSET から D 文字離れた Char を C に入れる。バッファの範囲の外なら 0 を返す。
+/// </summary>
+static int
+nearby_char (const Chunk *cp, int offset, int d, Char &c)
+{
+  offset += d;
+  while (offset < 0)
+    {
+      cp = cp->c_prev;
+      if (!cp)
+        return 0;
+      offset += cp->c_used;
+    }
+  while (offset >= cp->c_used)
+    {
+      offset -= cp->c_used;
+      cp = cp->c_next;
+      if (!cp)
+        return 0;
+    }
+  c = cp->c_text[offset];
+  return 1;
+}
+
+/// <summary>
+/// CP の OFFSET が、2 つの Char で表す文字 (::char_pair_p) の途中なら真。
+/// </summary>
+static int
+inside_char_pair_p (const Chunk *cp, int offset)
+{
+  Char prev, next;
+  return (nearby_char (cp, offset, 0, next) && nearby_char (cp, offset, -1, prev)
+          && char_pair_p (prev, next));
+}
+
+/// <summary>
+/// CP の OFFSET が 1 文字の途中なら真。2 つの Char で表す文字の途中と、異体字セレクタと
+/// その前の文字の間 (☠️ など) がある。続けて並んだ異体字セレクタは、最初の 1 つだけを
+/// 前の文字に含めるので、1 文字は 4 つの Char までになる。
+/// </summary>
+static int
+inside_char_p (const Chunk *cp, int offset)
+{
+  if (inside_char_pair_p (cp, offset))
+    return 1;
+
+  Char hi, lo, prev, prev2;
+  if (!nearby_char (cp, offset, 0, hi) || hi != CCS_UTF16_UNDEF_CHAR_HIGH + 0xfe
+      || !nearby_char (cp, offset, 1, lo) || !variation_selector_pair_p (hi, lo)
+      || !nearby_char (cp, offset, -1, prev) || prev <= ' ' || prev == CC_DEL)
+    return 0;
+  return !(nearby_char (cp, offset, -2, prev2) && variation_selector_pair_p (prev2, prev));
+}
+
+/// <summary>
+/// 1 文字の途中を指していれば真 (inside_char_p)。
 /// </summary>
 int
 Point::split_char_p () const
 {
-  return (p_point > 0 && p_offset < p_chunk->c_used
-          && ::char_pair_p (prevch (), ch ()));
+  return inside_char_p (p_chunk, p_offset);
 }
 
 /// <summary>
@@ -1008,38 +1062,32 @@ kinsoku (const Buffer *bp, fold_info &f, const fold_parameter &param)
 }
 
 /// <summary>
-/// 2 つの Char で表す文字の途中で折り返すなら、その文字の前で折り返すようにする。
+/// 2 つ以上の Char で表す文字の途中で折り返すなら、その文字の前で折り返すようにする。
 /// </summary>
 static void
 avoid_split_char (fold_info &f, const Chunk *cp0, const Char *p0)
 {
   Chunk *cp = f.cp;
   const Char *p = f.p;
-  if (p == cp->c_text + cp->c_used)
+  while (inside_char_p (cp, p - cp->c_text))
     {
-      cp = cp->c_next;
-      if (!cp)
+      if (p == cp->c_text)
+        {
+          cp = cp->c_prev;
+          p = cp->c_text + cp->c_used;
+        }
+      p--;
+      // 行の先頭まで戻ると、1 文字も進まなくなる
+      if (cp == cp0 && p == p0)
         return;
-      p = cp->c_text;
+      // 異体字セレクタの前まで戻れなくても、2 つの Char の組は分けない
+      if (!inside_char_pair_p (cp, p - cp->c_text))
+        {
+          f.cp = cp;
+          f.p = p;
+          f.pe = cp->c_text + cp->c_used;
+        }
     }
-  Char lo = *p;
-
-  cp = f.cp;
-  p = f.p;
-  if (p == cp->c_text)
-    {
-      cp = cp->c_prev;
-      if (!cp)
-        return;
-      p = cp->c_text + cp->c_used;
-    }
-  p--;
-  // 行の先頭まで戻ると、1 文字も進まなくなる
-  if (!char_pair_p (*p, lo) || (cp == cp0 && p == p0))
-    return;
-  f.cp = cp;
-  f.p = p;
-  f.pe = cp->c_text + cp->c_used;
 }
 
 int

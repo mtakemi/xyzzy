@@ -1199,6 +1199,7 @@ patch_number_equal (lisp p, lisp label, lisp object)
 {
   if (immediatep (p))
     return;
+  check_stack_overflow ();
   switch (object_typeof (p))
     {
     case Tcons:
@@ -1279,6 +1280,7 @@ reader_featurep (lisp stream, lisp feature, lisp cond)
     return memq (feature, xsymbol_value (Vfeatures)) ? Qt : Qnil;
 
   QUIT;
+  check_stack_overflow ();
   if (consp (feature))
     {
       lisp f = xcar (feature);

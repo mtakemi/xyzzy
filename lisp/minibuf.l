@@ -459,6 +459,12 @@ FORWARD なら新しいほうに探す。なければ nil。"
 	 t))
       ((:file-name :exist-file-name :file-name-list :directory-name)
        (let ((contents (buffer-substring (point-min) (point-max))))
+	 ;; /ssh:HOST:/foo//bar なら、前の /foo を消すなど
+	 (let ((name (remote-file-name-substitute contents)))
+	   (when name
+	     (delete-region (point-min) (point-max))
+	     (insert name)
+	     (setq contents name)))
 	 ;; リモートのディレクトリなら、ローカルと同じようにファイラーで選ばせる
 	 (when (and (eq type :file-name-list)
 		    (remote-file-name-p contents))

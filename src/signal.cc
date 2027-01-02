@@ -201,6 +201,7 @@ subtypep (lisp type1, lisp type2)
   if (consp (type2))
     {
       QUIT;
+      check_stack_overflow ();
       lisp s = xcar (type2);
       type2 = xcdr (type2);
       if (s == Qor)
@@ -408,6 +409,8 @@ FEstorage_error ()
 lisp
 FEstack_overflow ()
 {
+  // 予備を使わないと、ハンドラーの呼び出しも「あふれた」とみなされて実行できない
+  stack_reserve reserve;
   COND0 (stack_overflow);
 }
 

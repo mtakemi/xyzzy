@@ -308,6 +308,18 @@
     internal or external distribution as long as this notice remains
     attached.
 
+`CP1250.TXT`、`CP1251.TXT`、`CP1252.TXT`、`CP1253.TXT`、`CP1254.TXT`、`CP1257.TXT` は、
+Unicode, Inc. が配布している Microsoft のコードページの対応表です。ファイルには著作権の
+表示がなく、連絡先として Microsoft の担当者が書かれています。
+<https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/>
+
+`KOI8-R.TXT` は RFC 1489、`KOI8-U.TXT` は RFC 2319 の表から作ったものです
+(ファイルの先頭に記述があります)。
+
+`eucJP-ibmext.txt` は、ファイルの先頭に次の出典があります。ライセンスの記述はありません。
+
+    http://www.opengroup.or.jp/jvc/cde/eucJP-ibmext.txt
+
 ----
 
 ### misc/guess.scm, src/guess.cc

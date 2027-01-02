@@ -957,7 +957,8 @@ lshift (bignum_rep *r, const bignum_rep *x, long y)
 
   int rsign = x->br_sign;
 
-  long ay = y < 0 ? -y : y;
+  // y が LONG_MIN でもあふれないように、符号なしで計算する
+  u_long ay = y < 0 ? 0 - u_long (y) : u_long (y);
   int bw = ay / BR_SHIFT;
   int sw = ay % BR_SHIFT;
 
@@ -987,7 +988,7 @@ lshift (bignum_rep *r, const bignum_rep *x, long y)
   else
     {
       int rl = xl - bw;
-      if (rl < 0)
+      if (rl <= 0)
         return br_copy_zero (r);
 
       int xr_eq = x == r;
@@ -1019,14 +1020,18 @@ lshift (bignum_rep *r, const bignum_rep *x, long y)
 void
 ash (bignum_rep *&r, const bignum_rep *x, long y)
 {
-  int f = x->minusp () && y < 0;
-  r = lshift (r, x, y);
-  if (f)
+  if (x->minusp () && y < 0)
     {
+      // lshift は絶対値をずらす。負の無限大の方向に丸めるために、1 を足してからずらして、
+      // 1 を引く。割り切れるときも、割り切れないときも正しい
+      safe_bignum_rep t (add (0, x, &bignum_rep_one, 0));
+      r = lshift (r, t, y);
       safe_bignum_rep rr (r);
       r = add (r, r, &bignum_rep_minus_one, 0);
       rr.discard ();
     }
+  else
+    r = lshift (r, x, y);
 }
 
 bignum_rep *

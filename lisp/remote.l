@@ -8,6 +8,9 @@
 ;;; ここには接続の方法は何もない。拡張がなければ、このような名前も普通のファイルの名前と
 ;;; して扱う。
 ;;;
+;;; 本体にも、管理者権限でファイルを読み書きする /sudo::パス (lisp/sudo.l) がある。このマシンの
+;;; ファイルなので、場所は書かない (register-remote-file-handler の :local)。
+;;;
 ;;; 拡張は、起動するときに register-remote-file-handler で、方式の名前と、処理をする
 ;;; 関数 (ハンドラー) を登録する。
 ;;;
@@ -90,9 +93,13 @@
 ;; どうかを調べるのに使う
 (defvar *remote-file-prefixes* nil)
 
-(defun register-remote-file-handler (methods handler)
+;; 場所を書かない (/sudo::パス) 方式の名前のリスト
+(defvar *remote-file-local-methods* nil)
+
+(defun register-remote-file-handler (methods handler &key local)
   "/方式:場所:パス という名前のファイルを扱う関数を登録する。METHODS は方式の名前の
-リスト、HANDLER は関数 (シンボル)。すでに登録してある方式は置き換える。"
+リスト、HANDLER は関数 (シンボル)。すでに登録してある方式は置き換える。
+LOCAL が non-nil なら、このマシンのファイルを扱う方式で、名前は場所のない /方式::パス にする。"
   (dolist (method methods)
     ;; 1 文字だと、ドライブの名前と区別できない
     (unless (and (stringp method)
@@ -106,21 +113,44 @@
 	(format nil "~{~A~^\\|~}" (mapcar #'car *remote-file-handlers*)))
   (setq *remote-file-prefixes*
 	(mapcar #'(lambda (x) (concat "/" (car x) ":")) *remote-file-handlers*))
+  (setq *remote-file-local-methods*
+	(union (set-difference *remote-file-local-methods* methods :test #'string=)
+	       (and local methods)
+	       :test #'string=))
   t)
+
+(defun remote-file-name-match-1 (string methods rest exact)
+  (string-match (concat (if exact "\\(^\\)" "\\(^\\|^[A-Za-z]:\\|/\\)")
+			"/\\(" methods "\\):" rest)
+		string))
 
 (defun remote-file-name-match (string rest &optional exact)
   "STRING の中の /方式: のあとが、正規表現 REST に一致するか調べる。EXACT でなければ、
 ミニバッファで既定のディレクトリのあとに続けて入力したもの (C:/foo//ssh:... など) にも
-一致する。方式の名前は (match-string 2)。"
+一致する。方式の名前は (match-string 2)。REST の先頭が場所 ([^:/]+:) なら、場所を書かない
+方式の名前 (/sudo::PATH) にも一致する。"
   (and (stringp string)
        *remote-file-methods-regexp*
-       (string-match (concat (if exact "\\(^\\)" "\\(^\\|^[A-Za-z]:\\|/\\)")
-			     "/\\(" *remote-file-methods-regexp* "\\):" rest)
-		     string)))
+       (or (remote-file-name-match-1 string *remote-file-methods-regexp* rest exact)
+	   (and *remote-file-local-methods*
+		(eql (string-match "\\[^:/\\]\\+:" rest) 0)
+		(let ((methods (remove-if-not #'(lambda (method)
+						  (assoc method *remote-file-handlers*
+							 :test #'string=))
+					      *remote-file-local-methods*)))
+		  (and methods
+		       (remote-file-name-match-1 string (format nil "~{~A~^\\|~}" methods)
+						 (subseq rest (1- (match-end 0))) exact)))))))
 
 (defun remote-file-name-p (string)
   "STRING が、拡張が扱うファイルの名前 (/ssh:HOST:PATH など) なら t を返す。"
   (and (remote-file-name-match string "[^:/]+:") t))
+
+(defun remote-file-local-name-p (string)
+  "STRING が、このマシンのファイルを扱う方式の名前 (/sudo::PATH) なら t を返す。"
+  (and (remote-file-name-match string "[^:/]+:")
+       (member (match-string 2) *remote-file-local-methods* :test #'string=)
+       t))
 
 (defun remote-file-unknown-name-p (string)
   "STRING が /方式:場所:パス の形なのに、扱う拡張が登録されていなければ t を返す。"
@@ -136,6 +166,46 @@
 (defun remote-directory-name-p (string)
   "STRING が、拡張が扱うディレクトリの名前 (パスが空か / で終わる) なら t を返す。"
   (and (remote-file-name-match string "[^:/]+:\\(.*/\\)?$") t))
+
+(defun remote-file-name-path-start (string)
+  "リモートの名前 STRING の、パス (/ssh:HOST: のあと) の開始位置を返す。リモートの名前で
+なければ nil。"
+  (when (remote-file-name-match string "[^:/]+:")
+    (let ((method (match-beginning 2))
+	  (pos (match-end 0)))
+      ;; /ssh:HOST|sudo:USER@HOST: なら、2 つ目の : まで
+      (if (and (find #\| (subseq string method pos))
+	       (string-match "^[^:/]*:" (subseq string pos)))
+	  (+ pos (match-end 0))
+	pos))))
+
+(defun remote-file-name-substitute (string)
+  "ミニバッファで、リモートの名前のあとに続けて別の名前を入力したものなら、あとの名前を
+返す。そうでなければ nil。ローカルの名前や、Emacs の TRAMP と同じ。
+
+  /ssh:HOST:/foo//bar		/ssh:HOST:/bar (同じホストのルートから)
+  /ssh:HOST:/foo/~/bar		/ssh:HOST:~/bar
+  /ssh:HOST:/foo///bar		/bar (ローカル。/foo//~/bar なら ~/bar)
+  /ssh:HOST:/foo///C:/bar	C:/bar
+  /ssh:HOST:/foo///ssh:HOST2:/bar	/ssh:HOST2:/bar"
+  (let ((pos (remote-file-name-path-start string))
+	rest)
+    (cond ((null pos)
+	   nil)
+	  ((remote-file-local-name-p string)
+	   ;; /sudo:: のあとは、ローカルの名前として namestring が同じことをする
+	   (and (string-match (concat "//\\(/\\(" *remote-file-methods-regexp* "\\):\\)")
+			      string pos)
+		(setq rest (subseq string (match-beginning 1)))
+		(or (remote-file-name-substitute rest) rest)))
+	  ((string-match "//\\(~/\\)\\|///*\\(/~/\\|/[A-Za-z]:\\|/\\)" string pos)
+	   (setq rest (subseq string (or (match-beginning 1) (match-beginning 2))))
+	   ;; /~/ と /C: の前の / は、区切り
+	   (when (string-match "^/\\(~/\\|[A-Za-z]:\\)" rest)
+	     (setq rest (subseq rest 1)))
+	   (or (remote-file-name-substitute rest) rest))
+	  ((string-match "^.*/\\(/\\|~/\\)" (setq rest (subseq string pos)))
+	   (concat (subseq string 0 pos) (subseq rest (match-beginning 1)))))))
 
 (defun remote-file-host (name)
   "リモートの名前 NAME の、接続先の部分 (/ssh:HOST: など) を返す。"
@@ -172,8 +242,13 @@
 	(return value)))))
 
 (defun remote-buffer-directory (&optional (buffer (selected-buffer)))
-  "BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前を返す。"
-  (remote-call-handlers :buffer-directory buffer))
+  "BUFFER がリモートのファイルやシェルのバッファなら、そのディレクトリの名前を返す。
+シェルなら、分かっているカレントディレクトリを返す。"
+  (let ((dir (remote-call-handlers :buffer-directory buffer)))
+    (or (and dir
+	     (fboundp 'shell-known-directory)
+	     (shell-known-directory buffer))
+	dir)))
 
 (defun remote-find-file (filename)
   "*before-find-file-hook* に入れる関数。"
@@ -187,3 +262,18 @@
   (if (remote-file-name-p name)
       (find name (buffer-list) :key #'buffer-persistent-file-name :test #'equal)
     (get-file-buffer name)))
+
+;;; 管理者権限でファイルを読み書きする /sudo::PATH (lisp/sudo.l)
+
+(autoload 'sudo-file-handler "sudo")
+
+(defun remote-sudo-file-handler (operation &rest args)
+  "/sudo:: の操作。すべてのハンドラーを順に呼ぶ操作には関係ないので、sudo.l を読み込まずに
+nil を返す。"
+  (case operation
+    ((:buffer-directory :shell-buffer-p :shell-answer-prompt :shell-note-input
+      :shell-interrupt :wsl-shell :filer-connected-p)
+     nil)
+    (t (apply 'sudo-file-handler operation args))))
+
+(register-remote-file-handler '("sudo") 'remote-sudo-file-handler :local t)

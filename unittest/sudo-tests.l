@@ -1,0 +1,418 @@
+;;; -*- Mode: Lisp; Package: user; Encoding: utf-8 -*-
+;;; sudo-tests.l
+;;;
+;;; lisp/sudo.l (/sudo::) と src/sudohelp.cc のテスト。sudo と管理者権限は使わず、
+;;; xyzzycli.exe -sudo-serve を普通の権限で直接起動する。
+
+(require "sudo")
+
+(defvar *sudo-tests-connects* 0)
+
+(defun sudo-tests--command-line (file)
+  (incf *sudo-tests-connects*)
+  (format nil "~A -sudo-serve ~A"
+	  (ed::quote-command-argument (map-slash-to-backslash (ed::sudo-helper-program)))
+	  (ed::quote-command-argument (map-slash-to-backslash file))))
+
+(defun sudo-tests--write (file string)
+  (with-open-file (s file :direction :output :if-exists :supersede :encoding :binary)
+    (princ string s)))
+
+(defun sudo-tests--read (file)
+  (with-open-file (s file :encoding :binary)
+    (let ((o (make-string-output-stream)) c)
+      (while (setq c (read-char s nil))
+	(write-char c o))
+      (get-output-stream-string o))))
+
+(defun sudo-tests--modified-p (&optional (buffer (selected-buffer)))
+  (and (buffer-modified-p buffer) t))
+
+(defmacro with-sudo-tests ((dir) &body body)
+  "一時フォルダ DIR で、sudo なしの補助プログラムを使って BODY を実行する。"
+  `(with-temp-dirs (#1=#:dir)
+     (let ((,dir (append-trail-slash (truename #1#)))
+	   (*sudo-tests-connects* 0)
+	   (*find-file-default-encoding* ed::*encoding-utf8n*))
+       (with-fake-functions ((ed::sudo-command-line (file) (sudo-tests--command-line file))
+			     (ed::sudo-elevated-p (ready) t))
+	 (unwind-protect
+	     (save-window-excursion
+	       (save-excursion ,@body))
+	   (dolist (b (buffer-list))
+	     (when (eql (string-not-equal ,dir (or (get-buffer-file-name b) "")) (length ,dir))
+	       (set-buffer-modified-p nil b)
+	       (delete-buffer b)))
+	   (dolist (c (copy-list ed::*sudo-connections*))
+	     (ed::sudo-close c))
+	   (dolist (f (directory ,dir :absolute t :file-only t))
+	     (delete-file f :if-access-denied :force)))))))
+
+;;; 名前
+
+(deftest sudo-file-names ()
+  (mapcar #'(lambda (name)
+	      (list (remote-file-name-p name)
+		    (ed::remote-file-local-name-p name)
+		    (ed::remote-directory-name-p name)
+		    (ed::remote-completion-name-p name)))
+	  '("/sudo::C:/a/b" "/sudo::C:/a/" "/sudo::" "/sudo:" "/sudo" "C:/x//sudo::C:/a"
+	    "/sudo:host:C:/a" "C:/a/b" "/sudox::C:/a" "" "sudo::C:/a"))
+  => ((t t nil t) (t t t t) (t t t t) (nil nil nil t) (nil nil nil nil) (t t nil t)
+      (t t nil t) (nil nil nil nil) (nil nil nil nil) (nil nil nil nil) (nil nil nil nil)))
+
+;; 場所を省けるのは、:local で登録した方式だけ
+(deftest sudo-remote-place-required ()
+  (let ((ed::*remote-file-handlers* ed::*remote-file-handlers*)
+	(ed::*remote-file-methods-regexp* ed::*remote-file-methods-regexp*)
+	(ed::*remote-file-prefixes* ed::*remote-file-prefixes*)
+	(ed::*remote-file-local-methods* ed::*remote-file-local-methods*))
+    (register-remote-file-handler '("fake") 'ignore)
+    (mapcar #'remote-file-name-p '("/fake::/a" "/fake:x:/a" "/sudo::C:/a")))
+  => (nil t t))
+
+(deftest sudo-local-names ()
+  (list (ed::sudo-local-name "/sudo::c:/none/../none.txt")
+	(ed::sudo-local-name "D:/foo//sudo::C:/none/日本 語.txt"))
+  => ("c:/none.txt" "C:/none/日本 語.txt"))
+
+(deftest sudo-bad-names ()
+  (mapcar #'(lambda (name)
+	      (handler-case (progn (find-file name) :opened)
+		(error (c) (let ((s (format nil "~A" c)))
+			     (substitute-string (subseq s (1+ (or (position #\LFD s) -1)))
+						"\n" "|")))))
+	  '("/sudo:host:C:/a" "/sudo::" "/sudo::C:/" "/sudo::C:/Windows"
+	    "/sudo::/sudo::C:/a"))
+  => ("場所は指定できません。/sudo::C:/... のように書いてください"
+      "ファイル名を指定してください"
+      "ディレクトリは開けません" "ディレクトリは開けません"
+      "リモートのファイルには使えません"))
+
+;; すべてのハンドラーに聞く操作では、何もしない
+(deftest sudo-broadcast-operations ()
+  (list (ed::remote-buffer-directory)
+	(ed::remote-call-handlers :shell-buffer-p (selected-buffer))
+	(ed::remote-call-handlers :wsl-shell "C:/"))
+  => (nil nil nil))
+
+;;; 開く・保存する
+
+(deftest sudo-find-and-save ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "日本 語.txt")))
+      (sudo-tests--write file "abc\r\n")
+      (find-file (concat "/sudo::" file))
+      (let ((names (list (equal (get-buffer-file-name) file)
+			 (equal (ed::buffer-persistent-file-name) (concat "/sudo::" file))
+			 *sudo-tests-connects*)))
+	(insert "XYZ\n")
+	(save-buffer)
+	(insert "2")
+	(save-buffer)
+	(list names (sudo-tests--read file) (sudo-tests--modified-p)
+	      (verify-visited-file-modtime) *sudo-tests-connects*
+	      (length ed::*sudo-connections*)
+	      (directory dir :file-only t)))))
+  => ((t t 0) "XYZ\r\n2abc\r\n" nil t 1 1 ("日本 語.txt")))
+
+(deftest sudo-save-smaller-and-empty ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")) (r nil))
+      (sudo-tests--write file "0123456789\r\n0123456789\r\n")
+      (find-file (concat "/sudo::" file))
+      (delete-region 3 (point-max))
+      (save-buffer)
+      (push (sudo-tests--read file) r)
+      (delete-region (point-min) (point-max))
+      (save-buffer)
+      (push (sudo-tests--read file) r)
+      (nreverse r)))
+  => ("012" ""))
+
+(deftest sudo-new-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "new.txt")))
+      (find-file (concat "/sudo::" file))
+      (insert "あ")
+      (save-buffer)
+      (list (sudo-tests--read file) (sudo-tests--modified-p))))
+  => ("\xe3\x81\x82" nil))
+
+;; save-buffer に渡した文字コードと改行コードを使う
+(deftest sudo-save-encoding ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (find-file (concat "/sudo::" file))
+      (insert "あ\n")
+      (save-buffer *encoding-sjis* *eol-lf*)
+      (sudo-tests--read file)))
+  => "\x82\xa0\n")
+
+(deftest sudo-large-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "big.txt")) (line (format nil "~A~%" (make-sequence 'string 99 :initial-element #\x))))
+      (find-file (concat "/sudo::" file))
+      (set-buffer-eol-code *eol-lf*)
+      (dotimes (i 30000) (insert line))
+      (save-buffer)
+      (list (file-length file)
+	    (let ((ed::*sudo-connections* ed::*sudo-connections*))
+	      (with-temp-files (temp)
+		(ed::sudo-download file temp)
+		(null (compare-file file temp)))))))
+  => (3000000 nil))
+
+;; 普通に開いて変更したバッファを、変更を残したまま /sudo:: にする
+(deftest sudo-convert-buffer ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")) buffer)
+      (sudo-tests--write file "abc")
+      (find-file file)
+      (setq buffer (selected-buffer))
+      (insert "X")
+      (find-file (concat "/sudo::" file))
+      (list (eq buffer (selected-buffer)) (sudo-tests--modified-p buffer)
+	    (progn (save-buffer) (sudo-tests--read file))
+	    *sudo-tests-connects*)))
+  => (t t "Xabc" 1))
+
+;; 普通のバッファの保存には関係しない
+(deftest sudo-ordinary-save ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (find-file file)
+      (insert "abc")
+      (save-buffer)
+      (list (sudo-tests--read file) *sudo-tests-connects*)))
+  => ("abc" 0))
+
+;; バッファを閉じると、接続も閉じる
+(deftest sudo-delete-buffer-closes-connection ()
+  (with-sudo-tests (dir)
+    (find-file (concat "/sudo::" dir "a.txt"))
+    (insert "abc")
+    (save-buffer)
+    (let* ((conn (car ed::*sudo-connections*))
+	   (process (ed::sudo-connection-process conn)))
+      (delete-buffer (selected-buffer))
+      (list ed::*sudo-connections* (process-status process) (process-exit-code process)
+	    (deleted-buffer-p (ed::sudo-connection-buffer conn)))))
+  => (nil :exit 0 t))
+
+;; 補助プログラムが終わっていたら、つなぎ直す
+(deftest sudo-reconnect ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (find-file (concat "/sudo::" file))
+      (insert "abc")
+      (save-buffer)
+      (let ((conn (car ed::*sudo-connections*)))
+	(process-send-string (ed::sudo-connection-process conn) "QUIT\n")
+	(ed::sudo-wait conn #'(lambda () nil) 5))
+      (insert "X")
+      (save-buffer)
+      (list (sudo-tests--read file) *sudo-tests-connects*)))
+  => ("abcX" 2))
+
+;; 書き込めなければ、変更したままにする
+(deftest sudo-save-error ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (sudo-tests--write file "abc")
+      (find-file (concat "/sudo::" file))
+      (insert "X")
+      (with-open-file (s file :direction :input :share nil)
+	(list (handler-case (progn (save-buffer) :saved)
+		(quit () :quit)
+		(error (c) (and (string-match "ほかのプログラム" (format nil "~A" c)) :error)))
+	      (sudo-tests--modified-p)
+	      (equal (get-buffer-display-file-name) (concat "/sudo::" file))))))
+  => (:error t t))
+
+(deftest sudo-connect-failure ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (find-file (concat "/sudo::" file))
+      (insert "X")
+      (with-fake-functions ((ed::sudo-command-line (file)
+			      "cmd.exe /d /c echo canceled"))
+	(list (handler-case (progn (save-buffer) :saved)
+		(error (c) (and (string-match "canceled$" (format nil "~A" c)) :error)))
+	      (sudo-tests--modified-p)
+	      (file-exist-p file)
+	      ed::*sudo-connections*))))
+  => (:error t nil nil))
+
+;; 確認画面を待っている間に中断しても、何も残らない
+(deftest sudo-interrupt-connecting ()
+  (with-sudo-tests (dir)
+    (find-file (concat "/sudo::" dir "a.txt"))
+    (insert "X")
+    (let ((buffers (length (buffer-list))) r)
+      (with-fake-functions ((ed::sudo-command-line (file) "ping.exe -n 3 127.0.0.1")
+			    (ed::sudo-wait (conn pred &optional timeout)
+			      (unless timeout (quit))))
+	(setq r (handler-case (progn (save-buffer) :saved) (quit () :quit))))
+      (dotimes (i 200)
+	(when (= (length (buffer-list)) buffers) (return))
+	(do-events)
+	(sleep-for 0.05))
+      (list r (sudo-tests--modified-p) ed::*sudo-connections*
+	    (= (length (buffer-list)) buffers))))
+  => (:quit t nil t))
+
+;; 管理者権限になっていなければ使わない
+(deftest sudo-not-elevated ()
+  (with-sudo-tests (dir)
+    (with-fake-functions ((ed::sudo-elevated-p (ready) nil))
+      (find-file (concat "/sudo::" dir "a.txt"))
+      (insert "X")
+      (list (handler-case (progn (save-buffer) :saved) (error () :error))
+	    (file-exist-p (concat dir "a.txt"))
+	    ed::*sudo-connections*)))
+  => (:error nil nil))
+
+;;; 普通の権限では読めないファイル
+
+(deftest sudo-unreadable-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.l")))
+      (sudo-tests--write file ";; あ\n")
+      (with-fake-functions ((ed::sudo-file-state (file) :denied))
+	(find-file (concat "/sudo::" file))
+	(let ((first (list (equal (get-buffer-file-name) file) (buffer-name (selected-buffer))
+			   buffer-mode (buffer-substring (point-min) (point-max))
+			   (sudo-tests--modified-p))))
+	  (goto-char (point-max))
+	  (insert "X")
+	  (save-buffer)
+	  (sudo-tests--write file ";; い\n")
+	  (revert-buffer)
+	  (list first (buffer-substring (point-min) (point-max))
+		(sudo-tests--modified-p) *sudo-tests-connects*)))))
+  => ((t "a.l" ed:lisp-mode ";; あ\n" nil) ";; い\n" nil 1))
+
+(deftest sudo-insert-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (sudo-tests--write file "abc\n")
+      (with-temp-buffer
+	(insert-file (concat "/sudo::" file))
+	(with-fake-functions ((ed::sudo-file-state (file) :denied))
+	  (insert-file (concat "/sudo::" file)))
+	(list (buffer-substring (point-min) (point-max)) *sudo-tests-connects*
+	      ed::*sudo-connections*))))
+  => ("abc\nabc\n" 1 nil))
+
+;;; 名前を付けて保存
+
+(deftest sudo-write-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (with-temp-buffer
+	(insert "abc")
+	(write-file (concat "/sudo::" file) t)
+	(list (sudo-tests--read file) (get-buffer-file-name) ed::*sudo-connections*))))
+  => ("abc" nil nil))
+
+(deftest sudo-emacs-write-file ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")) (file2 (concat dir "b.txt")))
+      (find-file file)
+      (insert "abc")
+      (list (emacs-write-file (concat "/sudo::" file2))
+	    (equal (get-buffer-file-name) file2)
+	    (equal (get-buffer-display-file-name) (concat "/sudo::" file2))
+	    (buffer-name (selected-buffer))
+	    (sudo-tests--modified-p)
+	    (sudo-tests--read file2)
+	    (file-exist-p file))))
+  => (t t t "b.txt" nil "abc" nil))
+
+(deftest sudo-emacs-write-file-failure ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")) (file2 (concat dir "b.txt")))
+      (find-file file)
+      (insert "abc")
+      (with-fake-functions ((ed::sudo-command-line (file) "cmd.exe /d /c echo canceled"))
+	(list (handler-case (emacs-write-file (concat "/sudo::" file2)) (error () :error))
+	      (equal (get-buffer-file-name) file)
+	      (get-buffer-display-file-name)
+	      (buffer-name (selected-buffer))
+	      (sudo-tests--modified-p)
+	      (file-exist-p file2)))))
+  => (:error t nil "a.txt" t nil))
+
+;;; 補完
+
+(deftest sudo-completion ()
+  (with-sudo-tests (dir)
+    (dolist (f '("abc1.txt" "abc2.txt" "xyz.txt"))
+      (sudo-tests--write (concat dir f) ""))
+    (flet ((try (string)
+	     (multiple-value-bind (result list prefix)
+		 (ed::remote-file-operation :complete string :file-name nil)
+	       (list (if (eq result string) :same
+		       (if (stringp result) (substitute-string result (regexp-quote dir) "DIR/") result))
+		     (sort (copy-list list) #'string<)
+		     (and prefix (substitute-string prefix (regexp-quote dir) "DIR/"))))))
+      (list (try (concat "/sudo::" dir "x"))
+	    (try (concat "/sudo::" dir "a"))
+	    (try (concat "/sudo::" dir "abc"))
+	    (car (try (concat "/sudo::" dir "none")))
+	    (try "/sudo:")
+	    (car (try "/sudo:x"))
+	    *sudo-tests-connects*)))
+  => (("/sudo::DIR/xyz.txt" ("xyz.txt") "/sudo::DIR/")
+      ("/sudo::DIR/abc" ("abc1.txt" "abc2.txt") "/sudo::DIR/")
+      (:same ("abc1.txt" "abc2.txt") "/sudo::DIR/")
+      :no-match
+      ("/sudo::" ("/sudo::") "")
+      :no-match 0))
+
+;;; 補助プログラム
+
+(defun sudo-tests--serve (file input)
+  "xyzzycli -sudo-serve FILE に INPUT を渡した出力と、終了コードを返す。READY のあとの数字は、
+管理者権限なら 1 (CI など)、普通の権限なら 0 なので、どちらも * にする。"
+  (with-temp-files (in out)
+    (sudo-tests--write in input)
+    (let ((code (call-process (sudo-tests--command-line file) :input in :output out
+			      :wait t :show :hide)))
+      (list (substitute-string (substitute-string (sudo-tests--read out) "\n" "|")
+			       "^READY [01]|" "READY *|")
+	    code))))
+
+(deftest sudo-helper-protocol ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (list (sudo-tests--serve file "READ\nCREATE 3\nYWJj\n.\nCREATE 1\nWA==\n.\nREAD\nQUIT\n")
+	    (sudo-tests--serve file "WRITE 4\nYWJj\n.\nWRITE 2\nYWJj\n.\nWRITE 1\n!!\n.\nREAD\n")
+	    (sudo-tests--serve file "WRITE 3\nWFla")
+	    (sudo-tests--serve file "RUN cmd\nREAD\n")
+	    (sudo-tests--read file))))
+  => (("READY *|NG 2|OK 3|NG 80|OK 3|YWJj|.|" 0)
+      ("READY *|NG 13|NG 13|NG 13|OK 3|YWJj|.|" 0)
+      ("READY *|" 2)
+      ("READY *|NG 1|" 2)
+      "abc"))
+
+;; 普通のファイル以外の名前は断る
+(deftest sudo-helper-bad-path ()
+  (mapcar #'(lambda (name)
+	      (sudo-tests--serve name "READ\n"))
+	  '("a.txt" "C:a.txt" "//./PhysicalDrive0" "//?/C:/a.txt" "C:/a.txt:stream" "C:/"))
+  => (("NG 123|" 2) ("NG 123|" 2) ("NG 123|" 2) ("NG 123|" 2) ("NG 123|" 2) ("NG 123|" 2)))
+
+(deftest sudo-helper-keeps-attributes ()
+  (with-sudo-tests (dir)
+    (let ((file (concat dir "a.txt")))
+      (sudo-tests--write file "abc")
+      (set-file-attributes file 2)
+      (find-file (concat "/sudo::" file))
+      (insert "X")
+      (save-buffer)
+      (list (sudo-tests--read file)
+	    (/= 0 (logand (get-file-attributes file) 2)))))
+  => ("Xabc" t))

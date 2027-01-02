@@ -582,6 +582,7 @@ Fadjustable_array_p (lisp array)
 static void
 check_displace_array (lisp array, lisp dest, int dest_size)
 {
+  check_stack_overflow ();
   for (lisp x = xarray_referenced_list (array); consp (x); x = xcdr (x))
     {
       lisp r = xcar (x);

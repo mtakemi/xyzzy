@@ -111,3 +111,60 @@ FILES には、調べたファイルの名前 (フォルダを除く) が入る�
 	  (grepd-tests--wrapped-scan t))
   => ("b.txt:1:bar\n" (:sync))
   => ("b.txt:1:bar\n" (:async)))
+
+;;; 短い名前 (8.3 形式) のフォルダ。glob-expand は一覧の名前と比べるので、一覧に出ない名前は
+;;; そのまま使えるかを調べる。短い名前を作らないドライブでは、同じ長い名前で確かめる。
+
+(defmacro with-grepd-tests-long-directory ((long short) &body body)
+  "長い名前のフォルダ LONG に a.txt (foo) と [b]/b.txt (bar) を作る。SHORT はその短い名前。"
+  `(with-temp-dirs (dir)
+     (let* ((root (append-trail-slash (truename dir)))
+	    (,long (concat root "long folder name/"))
+	    (,short nil))
+       (create-directory (concat ,long "[b]"))
+       (dolist (f '(("a.txt" "foo") ("[b]/b.txt" "bar")))
+	 (with-open-file (s (concat ,long (first f)) :direction :output)
+	   (princ (second f) s)))
+       (setq ,short (append-trail-slash (get-short-path-name ,long)))
+       (unwind-protect
+	   (progn ,@body)
+	 (dolist (f '("a.txt" "[b]/b.txt"))
+	   (delete-file (concat ,long f)))
+	 (delete-directory (concat ,long "[b]"))
+	 (delete-directory ,long)))))
+
+(deftest glob-expand-short-name ()
+  (with-grepd-tests-long-directory (long short)
+    (mapcar #'(lambda (path expected)
+		(equal (glob-expand path) expected))
+	    (list short (remove-trail-slash short) (concat short "*") (concat short "[b]")
+		  (concat short "none") (concat long "none") (concat short "a.txt"))
+	    (list (list long) (list long) (list (concat long "[b]/")) (list (concat long "[b]/"))
+		  nil nil nil)))
+  => (t t t t t t t))
+
+;; 除くように指定したフォルダは、名前のとおりでも戻さない
+(deftest glob-expand-short-name-test ()
+  (with-grepd-tests-long-directory (long short)
+    (list (glob-expand short :test #'(lambda (d) nil))
+	  (glob-expand long :test #'(lambda (d) nil))))
+  => (nil nil))
+
+(deftest grepd-short-name ()
+  (with-grepd-tests-long-directory (long short)
+    (let ((ed::*grep-regexp-search* nil)
+	  (ed::*grep-subdir* t)
+	  (ed::*grep-name-only* nil))
+      (declare (special ed::*grep-regexp-search* ed::*grep-subdir* ed::*grep-name-only*))
+      (mapcar #'(lambda (async)
+		  (save-window-excursion
+		    (save-excursion
+		      (ed::scan-files "bar" '("*.txt") short async)
+		      (when async
+			(grepd-tests--wait))
+		      (set-buffer "*grep*")
+		      (prog1
+			  (buffer-substring (point-min) (point-max))
+			(delete-buffer "*grep*")))))
+	      '(nil t))))
+  => ("[b]/b.txt:1:bar\n" "[b]/b.txt:1:bar\n"))

@@ -1789,6 +1789,34 @@ strict_get_file_data (const char *path, winfs_find_data &fd)
   return WINFS::get_file_data (path, fd);
 }
 
+/// <summary>
+/// PATHNAME が、ほかのディレクトリを指すリンク (ジャンクション、シンボリックリンク、マウント
+/// ポイント) なら t を返す。中身を消したり移したりする処理が、参照先をたどらないために使う。
+/// OneDrive のフォルダーなどもリパースポイントだが、中身は本物なのでリンクではない。
+/// </summary>
+lisp
+Fsi_directory_link_p (lisp pathname)
+{
+  char path[PATH_MAX + 1];
+  pathname2cstr (pathname, path);
+  // 最後に / があると FindFirstFile が失敗する
+  char *sl = find_last_slash (path);
+  if (sl && !sl[1])
+    *sl = 0;
+
+  DWORD a = WINFS::GetFileAttributes (path);
+  if (a == DWORD (-1)
+      || !(a & FILE_ATTRIBUTE_DIRECTORY)
+      || !(a & FILE_ATTRIBUTE_REPARSE_POINT))
+    return Qnil;
+
+  // 種類を調べられなければ、中をたどらないほうが安全なので、リンクとみなす
+  winfs_find_data fd;
+  return boole (!strict_get_file_data (path, fd)
+                || !fd.dwReparseTag
+                || IsReparseTagNameSurrogate (fd.dwReparseTag));
+}
+
 lisp
 Ffile_length (lisp lpath)
 {
