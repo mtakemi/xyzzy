@@ -30,7 +30,17 @@ mapf::open (const char *path, int mode, int share_ok)
         return 0;
     }
 
-  mf_size = GetFileSize (mf_hfile, 0);
+  // GetFileSize の戻り値だけでは、4GB を超えるファイルが短いファイルに見える
+  LARGE_INTEGER size;
+  if (!GetFileSizeEx (mf_hfile, &size))
+    return 0;
+  if (static_cast <ULONGLONG> (size.QuadPart) > SIZE_MAX)
+    {
+      SetLastError (ERROR_NOT_ENOUGH_MEMORY);
+      return 0;
+    }
+
+  mf_size = static_cast <size_t> (size.QuadPart);
   if (mf_size)
     {
       mf_hmap = CreateFileMapping (mf_hfile, 0, PAGE_READONLY, 0, 0, 0);

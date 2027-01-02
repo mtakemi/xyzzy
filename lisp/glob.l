@@ -10,6 +10,14 @@
 (export '(glob glob-expand glob-expand-list glob-exec glob-common-length
 	  glob-common-path glob-enumerator))
 
+(defun glob-expand-literal (parent name)
+  "ディレクトリ PARENT (末尾は /) の一覧に NAME がないとき、NAME がそのまま使えるディレクトリの
+名前なら、長い名前にしたパスのリストを返す。短い名前 (RUNNER~1 など) は、一覧には出てこない。"
+  (let ((dir (concat parent name)))
+    (when (and (string/= name "")
+	       (file-directory-p dir))
+      (list (append-trail-slash (or (ignore-errors (truename dir)) dir))))))
+
 (defun glob-expand (path &key test)
   (let ((prefix ""))
     (setq path (namestring path))
@@ -24,12 +32,15 @@
       (let ((dir (car p))
 	    (r nil))
 	(mapc #'(lambda (path)
-		  (setq r (nconc r (mapcar #'(lambda (file)
-					       (concat path file))
-					   (directory path
-						      :wild dir
-						      :test test
-						      :directory-only t)))))
+		  (setq r (nconc r (or (mapcar #'(lambda (file)
+						   (concat path file))
+					       (directory path
+							  :wild dir
+							  :test test
+							  :directory-only t))
+				   ;; TEST が除いたものは戻さない
+				   (and (null test)
+					(glob-expand-literal path dir))))))
 	      prefix)
 	(setq prefix r)))))
 

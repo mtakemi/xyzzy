@@ -321,6 +321,63 @@ do_dnd (HDROP hdrop)
     DragFinish (hdrop);
 }
 
+/// <summary>
+/// 変換中の文字列に、文字セット charset にない文字 (絵文字など) が入っているかどうかを返す。
+/// </summary>
+static bool
+ime_composition_unmappable_p (HIMC hIMC, BYTE charset)
+{
+  int l = app.kbdq.gime.ImmGetCompositionStringW (hIMC, GCS_COMPSTR, 0, 0);
+  if (l < int (sizeof (WCHAR)))
+    return false;
+
+  CHARSETINFO ci;
+  if (!TranslateCharsetInfo (reinterpret_cast <DWORD *> (static_cast <UINT_PTR> (charset)),
+                             &ci, TCI_SRCCHARSET))
+    return false;
+
+  WCHAR *s = static_cast <WCHAR *> (malloc (l));
+  if (!s)
+    return false;
+  BOOL unmappable = FALSE;
+  l = app.kbdq.gime.ImmGetCompositionStringW (hIMC, GCS_COMPSTR, s, l);
+  if (l >= int (sizeof (WCHAR)))
+    WideCharToMultiByte (ci.ciACP, WC_NO_BEST_FIT_CHARS, s, l / sizeof (WCHAR),
+                         0, 0, 0, &unmappable);
+  free (s);
+  return unmappable != FALSE;
+}
+
+/// <summary>
+/// 変換中の文字列を表示するフォントを IME に渡す。変換中の文字列は IME が 1 つのフォントで
+/// 描くので、ビットマップフォントでは絵文字などが四角になる。そういう文字が入っている間だけ、
+/// ない文字を Windows が補えるフォントにする。
+/// </summary>
+/// <param name="force">フォントが変わらないときも渡し直すかどうか</param>
+static void
+set_ime_font (HIMC hIMC, const FontObject &font, bool force)
+{
+  static bool last_substitute = false;
+
+  bool substitute = (app.ime_composition
+                     && font.bitmap_font_p ()
+                     && ime_composition_unmappable_p (hIMC, font.charset ()));
+  if (!force && substitute == last_substitute)
+    return;
+  last_substitute = substitute;
+
+  LOGFONT lf = font.device_logfont ();
+  if (substitute)
+    {
+      // 日本語以外の Windows でも使える、英語の名前にする
+      strcpy (lf.lfFaceName, "MS Gothic");
+      lf.lfCharSet = SHIFTJIS_CHARSET;
+      lf.lfWidth = 0;
+      lf.lfOutPrecision = OUT_DEFAULT_PRECIS;
+    }
+  app.kbdq.gime.ImmSetCompositionFont (hIMC, &lf);
+}
+
 void
 set_ime_caret ()
 {
@@ -345,8 +402,7 @@ set_ime_caret ()
       cf.ptCurrentPos = pt;
       app.kbdq.gime.ImmSetCompositionWindow (hIMC, &cf);
 
-      LOGFONT lf = font.device_logfont ();
-      app.kbdq.gime.ImmSetCompositionFont (hIMC, &lf);
+      set_ime_font (hIMC, font, true);
       app.kbdq.gime.ImmReleaseContext (app.toplev, hIMC);
     }
 }
@@ -369,6 +425,16 @@ ime_open_status (HWND hwnd)
 static LPARAM
 ime_composition (HWND hwnd, LPARAM lparam)
 {
+  if (lparam & GCS_COMPSTR)
+    {
+      HIMC hIMC = app.kbdq.gime.ImmGetContext (hwnd);
+      if (hIMC)
+        {
+          set_ime_font (hIMC, kbd_queue::kbd_encoding_font (), false);
+          app.kbdq.gime.ImmReleaseContext (hwnd, hIMC);
+        }
+    }
+
   if (lparam & GCS_RESULTSTR)
     {
       HIMC hIMC = app.kbdq.gime.ImmGetContext (hwnd);
@@ -1457,7 +1523,7 @@ toplev_accept_mouse_move_p ()
 }
 
 /// <summary>
-/// コマンドが終わったとき、カーソルが 2 つの Char で表す文字 (絵文字など) の途中に
+/// コマンドが終わったとき、カーソルが 2 つ以上の Char で表す文字 (絵文字など) の途中に
 /// あれば、動いた向きに文字の端まで動かす。Lisp の関数の位置の数え方は変えない。
 /// OBUFP と OPOINT は、コマンドを実行する前のバッファと位置。
 /// </summary>
@@ -1468,11 +1534,15 @@ adjust_split_char (const Buffer *obufp, point_t opoint)
   if (!wp || !wp->w_bufp || !wp->w_point.split_char_p ())
     return;
   const Buffer *bp = wp->w_bufp;
-  const point_t p = wp->w_point.p_point;
-  int d = bp == obufp && opoint < p ? 1 : -1;
-  if (p + d < bp->b_contents.p1 || p + d > bp->b_contents.p2)
-    return;
-  bp->forward_char (wp->w_point, d);
+  const int d = bp == obufp && opoint < wp->w_point.p_point ? 1 : -1;
+  do
+    {
+      const point_t p = wp->w_point.p_point + d;
+      if (p < bp->b_contents.p1 || p > bp->b_contents.p2)
+        return;
+      bp->forward_char (wp->w_point, d);
+    }
+  while (wp->w_point.split_char_p ());
 }
 
 static lisp

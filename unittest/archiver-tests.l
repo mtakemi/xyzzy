@@ -39,17 +39,25 @@
          (delete-directory d :if-does-not-exist :skip))
        (delete-directory top :if-does-not-exist :skip))))
 
-(defun archiver-tests--refuses-unsafe (archive dll)
+(defun archiver-tests--refuses-unsafe (archive dll unsafe)
   "Returns T if DLL is unavailable, or if extracting ARCHIVE is refused,
 nothing is written outside the destination, and a safe entry can still be
-extracted on its own."
+extracted on its own.  File arguments which may select the unsafe entry
+(wildcards, or its name without the directory) are refused, too."
   (or (null (ignore-errors (archiver-dll-version dll)))
       (archiver-tests--with-dest (dest)
-        (let ((refused (handler-case
-                           (progn (extract-archive (archiver-tests--data archive) dest) nil)
-                         (simple-error (c)
-                           ;; the message names the offending entry
-                           (and (string-match "unsafe-" (si:*condition-string c)) t)))))
+        (let ((refused (every #'(lambda (files)
+                                  (handler-case
+                                      (progn
+                                        (apply #'extract-archive
+                                               (archiver-tests--data archive) dest files)
+                                        nil)
+                                    (simple-error (c)
+                                      ;; the message names the offending entry
+                                      (and (string-match "unsafe-" (si:*condition-string c)) t))))
+                              `(() ("*") ("*.txt") ("ok/fine.txt" "*.txt")
+                                ("unsafe-???.txt") (,unsafe) (,(string-upcase unsafe))
+                                (,(concat "../" unsafe))))))
           (and refused
                (null (directory (merge-pathnames "../" dest) :wild "unsafe*"))
                (null (directory dest :recursive t :file-only t))
@@ -58,9 +66,13 @@ extracted on its own."
                  (file-exist-p (merge-pathnames "ok/fine.txt" dest))))))))
 
 (deftest archiver-extract-refuses-unsafe-zip ()
-  (archiver-tests--refuses-unsafe "unsafe-path.zip" #+win64 :7-zip #-win64 :unzip32)
+  (archiver-tests--refuses-unsafe "unsafe-path.zip" #+win64 :7-zip #-win64 :unzip32 "unsafe-zip.txt")
   => t)
 
 (deftest archiver-extract-refuses-unsafe-tar ()
-  (archiver-tests--refuses-unsafe "unsafe-path.tar" :tar32)
+  (archiver-tests--refuses-unsafe "unsafe-path.tar" :tar32 "unsafe-tar.txt")
+  => t)
+
+(deftest archiver-extract-refuses-unsafe-lzh ()
+  (archiver-tests--refuses-unsafe "unsafe-path.lzh" :unlha32 "unsafe-lzh.txt")
   => t)

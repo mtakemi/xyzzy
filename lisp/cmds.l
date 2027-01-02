@@ -115,17 +115,20 @@
   (delete-region (point)
 		 (progn
 		   (forward-char n)
-		   ;; 絵文字などは 2 文字分で 1 文字なので、半分だけ残さない
-		   (when (si:split-character-p)
-		     (forward-char (if (minusp n) -1 1)))
+		   ;; 絵文字などは 2 文字分以上で 1 文字なので、一部だけ残さない
+		   (leave-split-character n)
 		   (point))))
+
+(defun leave-split-character (n)
+  "絵文字などの途中にいれば、N の向き (負なら前) に文字の端まで動く。"
+  (while (and (si:split-character-p)
+	      (forward-char (if (minusp n) -1 1)))))
 
 (defun forward-whole-char (&optional (n 1))
   "forward-char と同じだが、絵文字などの途中では止まらない。"
   (prog1
       (forward-char n)
-    (when (si:split-character-p)
-      (forward-char (if (minusp n) -1 1)))))
+    (leave-split-character n)))
 
 (defun delete-backward-char (&optional (n 1))
   (interactive "*p")
@@ -377,17 +380,18 @@
 			      (insert #\SPC nchars)
 			      (forward-char (- nchars)))
 			    (setq column (- nchars))))
-			 ((or (= (char-columns c) 2)
-			      ;; 絵文字など、2 文字分で 1 文字のもの
-			      (si:split-character-p (1+ (point))))
-			  (delete-char 1)
-			  (when (= column 1)
-			    (insert #\SPC 1)
-			    (forward-char -1))
-			  (setq column (- column 2)))
 			 (t
-			  (delete-char 1)
-			  (setq column (1- column)))))))
+			  ;; 絵文字などは 2 文字分以上で 1 文字なので、全体の幅を調べる
+			  (let ((ncolumns (count-column
+					   (buffer-substring (point)
+							     (save-excursion
+							       (forward-whole-char 1)
+							       (point))))))
+			    (delete-char 1)
+			    (when (< column ncolumns)
+			      (insert #\SPC (- ncolumns column))
+			      (forward-char (- column ncolumns)))
+			    (setq column (- column ncolumns))))))))
 	     (insert c))))
     t))
 

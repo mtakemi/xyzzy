@@ -678,6 +678,9 @@ Buffer::insert_file_contents (Window *wp, lisp filename, lisp visit,
         case ReadFileContext::RFCS_OPEN:
           file_error (rfc.r_errcode, filename);
 
+        case ReadFileContext::RFCS_TOO_LARGE:
+          file_error (Efile_too_large, filename);
+
         default:
           break;
         }

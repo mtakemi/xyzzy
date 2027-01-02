@@ -64,6 +64,7 @@ struct winfs_find_data
   FILETIME ftLastWriteTime;
   DWORD nFileSizeHigh;
   DWORD nFileSizeLow;
+  DWORD dwReparseTag;  // FILE_ATTRIBUTE_REPARSE_POINT がなければ 0
   char cFileName[MAX_PATH * 4 + 4];
   char cAlternateFileName[14 * 4 + 4];
 };

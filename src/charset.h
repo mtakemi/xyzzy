@@ -483,6 +483,16 @@ char_pair_to_ucs4 (ucs2_t hi, ucs2_t lo)
           : utf16_undef_pair_to_ucs2 (hi, lo));
 }
 
+/// <summary>
+/// HI と LO の 2 つで異体字セレクタ (U+FE00 から U+FE0F) を表していれば真。前の文字の形を
+/// 選ぶための見えない文字で、☠️ などの絵文字の後ろに付く。
+/// </summary>
+static inline int
+variation_selector_pair_p (ucs2_t hi, ucs2_t lo)
+{
+  return hi == CCS_UTF16_UNDEF_CHAR_HIGH + 0xfe && (lo & 0xfff0) == CCS_UTF16_UNDEF_CHAR_LOW;
+}
+
 static inline int
 ucs2_PUA_p (ucs2_t c)
 {

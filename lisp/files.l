@@ -174,7 +174,8 @@ find-file-default-encoding にする。"
 	 (not (eq other encoding))
 	 ;; Linux では UTF-8 でよい
 	 (not (wsl-file-name-p filename))
-	 (not (remote-file-name-p filename))
+	 (or (not (remote-file-name-p filename))
+	     (remote-file-local-name-p filename))
 	 (not (buffer-ascii-only-p))
 	 ;; Shift_JIS にない文字があれば、変えると失われる
 	 (or (not (eq other *encoding-sjis*))
@@ -623,6 +624,9 @@ find-file-default-encoding にする。"
     (unless (and (valid-path-p filename)
 		 (file-exist-p filename))
       (error "~a\nファイルまたはディレクトリが見つかりません" filename))
+    ;; 読めないと分かっているのに、今の内容を消さない
+    (when (> (or (file-length filename) 0) #x7fffffff)
+      (error "~a\nファイルが大きすぎます。2GB 以上のファイルは開けません" filename))
     (when (and (need-buffer-save-p (selected-buffer))
 	       (not (no-or-yes-p "バッファが変更されています。変更内容を破棄しますか?")))
       (return-from read-file nil))
@@ -761,6 +765,16 @@ find-file-default-encoding にする。"
 	 (get-special-folder-location :desktop)
 	 rest))
 
+(defun delete-extracted-directory (dir)
+  "書庫を展開した一時ディレクトリ DIR を、中身ごと削除する。書庫に入っていたリンクの参照先は
+消さない。"
+  (unless (si:*directory-link-p dir)
+    (dolist (f (directory dir :absolute t))
+      (if (file-directory-p f)
+	  (delete-extracted-directory f)
+	(delete-file f :if-access-denied :force))))
+  (delete-directory dir :if-does-not-exist :skip :if-access-denied :force))
+
 (defun find-file-in-archive (arcname filename)
   (let (dir file)
     (unwind-protect
@@ -785,13 +799,7 @@ find-file-default-encoding にする。"
 		   (set-buffer-file-name nil)
 		   (set-buffer-alternate-file-name name)))))
       (when dir
-	(directory dir
-		   :absolute t :recursive t
-		   :callback #'(lambda (f)
-				 (if (file-directory-p f)
-				     (delete-directory f :if-access-denied :force)
-				   (delete-file f :if-access-denied :force))))
-	(delete-directory dir :if-does-not-exist :skip :if-access-denied :force)))))
+	(delete-extracted-directory dir)))))
 
 (define-key ctl-x-map #\C-f 'find-file)
 (define-key ctl-x-map #\C-s 'save-buffer)

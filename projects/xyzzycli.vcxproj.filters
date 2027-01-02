@@ -14,6 +14,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\sudohelp.cc">
+      <Filter>ソース ファイル</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\xyzzycli.cc">
       <Filter>ソース ファイル</Filter>
     </ClCompile>
@@ -25,6 +28,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\listen.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\path-escape.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\sudohelp.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="..\src\xyzzycli.h">

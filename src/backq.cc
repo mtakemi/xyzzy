@@ -44,6 +44,7 @@ bq_maptree (lisp (*fn)(lisp), lisp x)
 {
   if (!consp (x))
     return fn (x);
+  check_stack_overflow ();
   lisp a = fn (xcar (x));
   lisp d = bq_maptree (fn, xcdr (x));
   return ((Feql (a, xcar (x)) != Qnil && Feql (d, xcdr (x)) != Qnil)
@@ -197,6 +198,7 @@ bq_bracket (lisp x)
 static lisp
 bq_process (lisp x)
 {
+  check_stack_overflow ();
   if (!consp (x))
     return list (Qbq_quote, x);
   if (xcar (x) == Qbackquote)

@@ -175,6 +175,181 @@
       (buffer-substring (point-min) (point-max))))
   => "/fake:x:/a!")
 
+(defun remote-tests--tab-with-files (input files &optional (type :file-name-list) word)
+  "ルートに FILES があることにして、INPUT を補完したときの、結果、入力、一覧とその前の部分を
+返す。FILES が関数なら、代わりに呼ぶ。"
+  (let ((original (symbol-function 'ed::*do-completion))
+	(shown nil))
+    (with-temp-buffer
+      (insert input)
+      (with-fake-functions
+	  ((ed::*do-completion (string type &optional word list)
+	     (cond ((eq type :list-ignore-case)
+		    (funcall original string type word list))
+		   ((functionp files)
+		    (funcall files))
+		   (t
+		    (multiple-value-bind (result list)
+			(funcall original (subseq string (string-match "[^/]*$" string))
+				 :list-ignore-case word files)
+		      (values (if (stringp result) (concat "C:/" result) result)
+			      list "C:/")))))
+	   (ed::print-completion-list (list prefix &rest args)
+	     (setq shown (cons prefix (sort (copy-list list) #'string<)))))
+	(list (ed::do-completion-internal (point-min) (point-max) type nil nil word)
+	      (buffer-substring (point-min) (point-max))
+	      shown)))))
+
+(deftest remote-complete-method ()
+  "/方式: の途中も補完する。前の部分は変えない"
+  (with-remote-tests-handler ()
+    (values (remote-tests--tab-with-files "/fa" nil)
+	    (remote-tests--tab-with-files "C:/foo//f" nil)
+	    (remote-tests--tab-with-files "C://fake" nil)
+	    (remote-tests--tab-with-files "C:/foo//FA" nil :directory-name)
+	    (remote-tests--tab-with-files "//sv/share//fa" nil :exist-file-name)
+	    (remote-tests--tab-with-files "/fa" nil :file-name t)))
+  => (t "/fake:" nil)
+  => (t "C:/foo//fake:" nil)
+  => (t "C://fake:" nil)
+  => (t "C:/foo//fake:" nil)
+  => (t "//sv/share//fake:" nil)
+  => (t "/fake:" nil))
+
+(deftest remote-complete-method-and-files ()
+  "同じ名前で始まるファイルがあれば、両方を候補にする"
+  (with-remote-tests-handler ()
+    (flet ((tab (input)
+	     (remote-tests--tab-with-files input '("fake.txt" "fake-d/" "other"))))
+      (values (tab "C:/foo//f")
+	      (tab "C:/foo//fake")
+	      (tab "C:/foo//fake.")
+	      (tab "/o")
+	      (tab "/zz")
+	      (remote-tests--tab-with-files "/fake" '("fake")))))
+  => (t "C:/foo//fake" nil)
+  => (t "C:/foo//fake" ("C:/foo//" "fake-d/" "fake.txt" "fake:"))
+  => (t "C:/fake.txt" nil)
+  => (t "C:/other" nil)
+  => (:no-match "/zz" nil)
+  => (:not-unique "/fake" ("/" "fake" "fake:")))
+
+(deftest remote-complete-method-not-root ()
+  "普通のパスの途中、サーバーの名前、/ だけの入力、方式の名前でないものは、今までどおり"
+  (with-remote-tests-handler ()
+    (mapcar #'(lambda (input)
+		(let ((n (remote-tests--tab-with-files input '("fake.txt"))))
+		  (list (second n) (third n))))
+	    '("C:/fa" "C:/foo/fa" "fa" "//fa" "C:/foo//" "/" "C:/foo//fakes" "C:/foo//.f")))
+  => (("C:/fake.txt" nil) ("C:/fake.txt" nil) ("C:/fake.txt" nil) ("C:/fake.txt" nil)
+      ("C:/fake.txt" nil) ("C:/fake.txt" nil) ("C:/foo//fakes" nil) ("C:/foo//.f" nil)))
+
+(deftest remote-complete-method-without-handler ()
+  (without-remote-tests-handlers
+    (remote-tests--tab-with-files "C:/foo//fa" '("fake.txt")))
+  => (t "C:/fake.txt" nil))
+
+(deftest remote-complete-method-file-error ()
+  "ドライブを読めなくても、方式の名前は補完する。方式の名前でなければ、エラーのまま"
+  (with-remote-tests-handler ()
+    (let ((files #'(lambda () (error "not ready"))))
+      (values (remote-tests--tab-with-files "Q:/foo//fa" files)
+	      (handler-case (remote-tests--tab-with-files "Q:/foo//x" files)
+		(simple-error () :error)))))
+  => (t "Q:/foo//fake:" nil)
+  => :error)
+
+(deftest remote-file-name-substitute ()
+  "リモートの名前のあとに続けて入力した名前。ローカルの名前や Emacs の TRAMP と同じ"
+  (with-remote-tests-handler ()
+    (register-remote-file-handler '("loc") 'remote-tests--handler :local t)
+    (let ((r nil))
+      (dolist (x '(;; 同じホストのルートから
+		   ("/fake:x:/a//b/c" "/fake:x:/b/c") ("/fake:x:/a//b//c" "/fake:x:/c")
+		   ("/fake:x://b" "/fake:x:/b") ("/fake:x:/a//" "/fake:x:/")
+		   ("/fake:x:~/a//b" "/fake:x:/b") ("/fake:x:a//b" "/fake:x:/b")
+		   ("/fake:x:/a//fake:y:/b" "/fake:x:/fake:y:/b") ("/fake:x:/a//C:/b" "/fake:x:/C:/b")
+		   ("C:/foo//fake:x:/a//b" "C:/foo//fake:x:/b")
+		   ;; 同じホストのホームから
+		   ("/fake:x:/a/~/b" "/fake:x:~/b") ("/fake:x:/a//b/~/c" "/fake:x:~/c")
+		   ("/fake:x:/a/~/b//c" "/fake:x:/c")
+		   ;; 打ち消して、ローカルか別のホストにする
+		   ("/fake:x:/a///b" "/b") ("/fake:x:/a////b" "/b") ("/fake:x:///b" "/b")
+		   ("/fake:x:/a///" "/") ("/fake:x:/a//b///c" "/c")
+		   ("/fake:x:/a//~/b" "~/b") ("/fake:x:/a///~/b" "~/b")
+		   ("/fake:x:/a///C:/b" "C:/b") ("/fake:x:/a////C:/b" "C:/b")
+		   ("/fake:x:/a///fake:y:/b" "/fake:y:/b") ("/fake:x:/a////fake:y:" "/fake:y:")
+		   ("/fake:x:/a///fake:y:/b//c" "/fake:y:/c")
+		   ("/fake:x:/a///fake:y:/b///fake:z:" "/fake:z:")
+		   ("/fake:x:/a///loc::C:/b//c" "/loc::C:/b//c")
+		   ;; sudo するユーザーは変えない
+		   ("/fake:x|sudo:u@x:/a//b" "/fake:x|sudo:u@x:/b")
+		   ("/fake:x|sudo::/a//b" "/fake:x|sudo::/b")
+		   ("/fake:me@x#22|sudo:u@:/a/~/b" "/fake:me@x#22|sudo:u@:~/b")
+		   ;; 変えないもの
+		   ("/fake:x:/a/b" nil) ("/fake:x:" nil) ("/fake:x:/" nil) ("/fake:x:~/a" nil)
+		   ("/fake:x:/fake:y:/b" nil) ("/fake:x:/a/fake:y:/b" nil)
+		   ("/fake:x:/a/~b" nil) ("/fake:x:/a/b~/c" nil) ("/fake:x:/a/~" nil)
+		   ("/fake:x|sudo:u@x:/a" nil)
+		   ("/loc::C:/a//b" nil) ("/loc:://sv/share" nil) ("/fake:x" nil) ("/fake:" nil)
+		   ("C:/a//b" nil) ("//sv/share" nil) ("C:/foo///fake:y:/b" nil) ("" nil)))
+	(let ((v (ed::remote-file-name-substitute (first x))))
+	  (unless (equal v (second x))
+	    (push (list (first x) v) r))))
+      r))
+  => nil)
+
+(deftest remote-file-name-substitute-without-handler ()
+  (without-remote-tests-handlers
+    (ed::remote-file-name-substitute "/fake:x:/a//b"))
+  => nil)
+
+(deftest remote-complete-substitute ()
+  "補完すると、前の部分を消して、あとの名前で補完する"
+  (with-remote-tests-handler ()
+    (values (remote-tests--tab-with-files "/fake:x:/a//b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a/~/b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a///fake:y:/b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a//fake:y:/b" nil)
+	    (remote-tests--tab-with-files "/fake:x:/a///f" nil)
+	    (remote-tests--tab-with-files "/fake:x:///fake" '("fake.txt"))
+	    (remote-tests--tab-with-files "/fake:x:/a///o" '("other"))
+	    (remote-tests--tab-with-files "/fake:x:/a/f" nil)))
+  => (t "/fake:x:/b!" nil)
+  => (t "/fake:x:~/b!" nil)
+  => (t "/fake:y:/b!" nil)
+  => (t "/fake:x:/fake:y:/b!" nil)
+  => (t "/fake:" nil)
+  => (t "/fake" ("/" "fake.txt" "fake:"))
+  => (t "C:/other" nil)
+  => (t "/fake:x:/a/f!" nil))
+
+(deftest remote-complete-substitute-other-types ()
+  "ファイル名でない補完では、何も消さない"
+  (with-remote-tests-handler ()
+    (with-temp-buffer
+      (insert "/fake:x:/a///fake:y:/b")
+      (ed::do-completion-internal (point-min) (point-max) :list '("z"))
+      (buffer-substring (point-min) (point-max))))
+  => "/fake:x:/a///fake:y:/b")
+
+(defvar *remote-tests-read* nil)
+
+(defun remote-tests-read-file ()
+  (interactive)
+  (setq *remote-tests-read*
+	(read-file-name "Test: " :default "/fake:x:/a/")))
+
+(deftest remote-substitute-in-minibuffer ()
+  "最初に入っている /fake:x:/a/ のあとに入力して RET を押したとき"
+  (with-remote-tests-handler ()
+    (mapcar #'(lambda (input)
+		(command-execute (concat (string #\ESC) "xremote-tests-read-file" (string #\RET)
+					 input (string #\RET)))
+		*remote-tests-read*)
+	    '("b" "/b" "~/b" "/fake:y:/b" "//fake:y:/b" "//zzz" "//C:/zzz")))
+  => ("/fake:x:/a/b" "/fake:x:/b" "/fake:x:~/b" "/fake:x:/fake:y:/b" "/fake:y:/b" "/zzz" "C:/zzz"))
+
 (deftest remote-complete-wildcard ()
   "拡張が返した候補を * で絞り込む。/方式:場所: の直後と、: を含む名前も扱う"
   (with-remote-tests-handler ()

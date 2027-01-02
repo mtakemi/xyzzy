@@ -51,6 +51,7 @@ call "%SRCDIR%\build.bat" Release Build normal %PLATFORM% "/p:GenerateDebugInfor
 call "%SRCDIR%\bytecompile.bat" || exit /b 1
 
 xcopy /F /G /H /R /K /Y *.exe %DISTDIR% || exit /b 1
+xcopy /F /G /H /R /K /Y LICENSE %DISTDIR% || exit /b 1
 xcopy /F /G /H /R /K /Y LICENSE %DISTDIR%\docs\ || exit /b 1
 xcopy /F /G /H /R /K /Y LEGAL.md %DISTDIR%\docs\ || exit /b 1
 xcopy /F /G /H /R /K /Y /S /E lisp %DISTDIR%\lisp\ || exit /b 1

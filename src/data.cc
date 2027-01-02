@@ -318,22 +318,95 @@ mark_toplev_list (lisp p)
     bitset (gc_place (p), bit_index (p));
 }
 
-/*GENERIC_FUNCTION*/
+/// <summary>
+/// 印を付けたが、スタックの残りが少ないので、まだ中をたどっていないオブジェクト。GC の途中では
+/// エラーにできないので、入れ子が深いときは、ここに入れて後回しにする。
+/// </summary>
+class gc_pending
+{
+  enum {STACK_RESERVE = 32 * 1024};
+  lisp *buf;
+  size_t used;
+  size_t size;
+  char *limit;
+public:
+  void init () {limit = stack_limit_address (STACK_RESERVE);}
+  int stack_low_p () const
+    {
+      char st;
+      return &st < limit;
+    }
+  int push (lisp object);
+  lisp pop () {return used ? buf[--used] : 0;}
+  void clear ();
+};
+
+int
+gc_pending::push (lisp object)
+{
+  if (used == size)
+    {
+      size_t nsize = size ? size * 2 : 1024;
+      lisp *nbuf = static_cast <lisp *> (realloc (buf, nsize * sizeof *buf));
+      if (!nbuf)
+        return 0;
+      buf = nbuf;
+      size = nsize;
+    }
+  buf[used++] = object;
+  return 1;
+}
+
+void
+gc_pending::clear ()
+{
+  free (buf);
+  buf = 0;
+  used = size = 0;
+}
+
+static gc_pending pending;
+
+/// <summary>
+/// OBJECT に印を付ける。中をたどる必要があれば (初めて印を付けたのなら) 1 を返す。
+/// </summary>
+static inline int
+gc_set_mark (lisp object)
+{
+  assert (object);
+  if (!object || immediatep (object))
+    return 0;
+
+  u_long *dr_gc = gc_place (object);
+  int index = bit_index (object);
+  if (bitisset (dr_gc, index))
+    return 0;
+  bitset (dr_gc, index);
+  return 1;
+}
+
+static void gc_mark_children (lisp);
+
 static void
 gc_mark_object (lisp object)
 {
-  while (1)
+  if (!gc_set_mark (object))
+    return;
+  // 後回しにするメモリもなければ、予備の部分を使って続ける
+  if (pending.stack_low_p () && pending.push (object))
+    return;
+  gc_mark_children (object);
+}
+
+/// <summary>
+/// 印を付けた OBJECT の中をたどって、印を付ける。
+/// </summary>
+/*GENERIC_FUNCTION*/
+static void
+gc_mark_children (lisp object)
+{
+  do
     {
-      assert (object);
-      if (!object || immediatep (object))
-        return;
-
-      u_long *dr_gc = gc_place (object);
-      int index = bit_index (object);
-      if (bitisset (dr_gc, index))
-        return;
-      bitset (dr_gc, index);
-
       switch (object_typeof (object))
         {
         case Tcons:
@@ -612,6 +685,7 @@ gc_mark_object (lisp object)
           return;
         }
     }
+  while (gc_set_mark (object));
 }
 
 static inline void
@@ -716,6 +790,8 @@ gc_mark_in_stack ()
 void
 gc_mark_object ()
 {
+  pending.init ();
+
   gc_mark_object (Qnil);
   gc_mark_object (Qunbound);
 
@@ -788,6 +864,11 @@ gc_mark_object ()
   app.user_timer.gc_mark (gc_mark_object);
 
   gc_mark_in_stack ();
+
+  // 1 つ取り出すごとに必ず 1 段は進むので、スタックの残りが少ないまま始まっても終わる
+  while (lisp object = pending.pop ())
+    gc_mark_children (object);
+  pending.clear ();
 
   for (Buffer *bp = Buffer::b_blist; bp; bp = bp->b_next)
     bp->lmarkers = gc_mark_list (bp->lmarkers);

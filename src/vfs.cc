@@ -496,6 +496,8 @@ store_find_data (winfs_find_data &fd, const WIN32_FIND_DATAW &w)
   fd.ftLastWriteTime = w.ftLastWriteTime;
   fd.nFileSizeHigh = w.nFileSizeHigh;
   fd.nFileSizeLow = w.nFileSizeLow;
+  fd.dwReparseTag = (w.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT
+                     ? w.dwReserved0 : 0);
   path_from_utf16 (fd.cFileName, MAX_PATH * 4 + 1, w.cFileName);
   path_from_utf16 (fd.cAlternateFileName, sizeof fd.cAlternateFileName, w.cAlternateFileName);
 }

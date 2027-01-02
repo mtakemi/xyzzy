@@ -283,7 +283,10 @@ ArchiverP::extract_noresp (HWND hwnd, const char *cmd,
   stdio_file fp (WINFS::open_file (path, "rb", _SH_DENYNO));
   if (!fp)
     return ARC_ERROR_FILE_OPEN;
-  size_t size = _filelength (_fileno (fp));
+  long length = _filelength (_fileno (fp));
+  if (length < 0)
+    return ARC_ERROR_CANNOT_READ;
+  size_t size = length;
   safe_ptr <char> buf = new char [cmdl + size + 1];
   memcpy (buf, cmd, cmdl);
   if (fread (buf + cmdl, 1, size, fp) != size)
@@ -1145,23 +1148,84 @@ unsafe_archive_entry_p (lisp name)
   return false;
 }
 
+static inline bool
+entry_separator_p (Char c)
+{
+  return c == '/' || c == '\\';
+}
+
+/// <summary>
+/// 展開するファイルとして NAME を書庫 DLL に渡したときに、書庫の中の ENTRY も
+/// 展開される可能性があるかを返す。名前の比べ方は DLL によって違う (ワイルドカード、
+/// フォルダを除いた名前だけの一致、フォルダの下のすべて) ので、NAME にワイルドカードが
+/// あるか、NAME の最後の部分が ENTRY のどこかの部分と同じなら、展開されるとみなす。
+/// </summary>
+static bool
+may_extract_entry_p (lisp name, lisp entry)
+{
+  const Char *const p0 = xstring_contents (name);
+  const Char *pe = p0 + xstring_length (name);
+  for (const Char *p = p0; p < pe; p++)
+    if (*p == '*' || *p == '?' || *p == '[')
+      return true;
+
+  while (pe > p0 && entry_separator_p (pe[-1]))
+    pe--;
+  const Char *p = pe;
+  while (p > p0 && !entry_separator_p (p[-1]))
+    p--;
+  const size_t l = pe - p;
+  if (!l || (l == 1 && *p == '.'))
+    return true;
+
+  const Char *e = xstring_contents (entry);
+  const Char *const ee = e + xstring_length (entry);
+  while (e < ee)
+    {
+      const Char *const start = e;
+      while (e < ee && !entry_separator_p (*e))
+        e++;
+      if (size_t (e - start) == l)
+        {
+          size_t i;
+          for (i = 0; i < l && char_upcase (start[i]) == char_upcase (p[i]); i++)
+            ;
+          if (i == l)
+            return true;
+        }
+      if (e < ee)
+        e++;
+    }
+  return false;
+}
+
 /// <summary>
 /// 書庫 PATH を展開する前に、展開するファイル (LFILES、nil なら書庫のすべての
 /// ファイル) の名前に、展開先の外を指すものがないかを確かめる。あればエラーにする。
+/// LFILES はワイルドカードのこともあるので、書庫の中の実際の名前も確かめる。
 /// 書庫の一覧を取れないときは確かめない (従来どおり DLL に任せる)。
 /// </summary>
 static void
 check_archive_entries (const char *path, lisp lfiles)
 {
-  lisp names = consp (lfiles) ? lfiles : archiver.list (path, 1);
+  for (lisp f = lfiles; consp (f); f = xcdr (f))
+    if (stringp (xcar (f)) && unsafe_archive_entry_p (xcar (f)))
+      FEsimple_error (Eunsafe_path_in_archive, xcar (f));
+
+  lisp names = archiver.list (path, 1);
   if (!names)
     return;
   protect_gc gcpro (names);
   for (; consp (names); names = xcdr (names))
     {
       lisp name = xcar (names);
-      if (stringp (name) && unsafe_archive_entry_p (name))
+      if (!stringp (name) || !unsafe_archive_entry_p (name))
+        continue;
+      if (!consp (lfiles))
         FEsimple_error (Eunsafe_path_in_archive, name);
+      for (lisp f = lfiles; consp (f); f = xcdr (f))
+        if (stringp (xcar (f)) && may_extract_entry_p (xcar (f), name))
+          FEsimple_error (Eunsafe_path_in_archive, name);
     }
 }
 

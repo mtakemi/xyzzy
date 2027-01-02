@@ -12,9 +12,11 @@ protected:
   POINT fo_offset;
   SIZE fo_size;
   int fo_ascent;
+  bool fo_bitmap_font;
+  BYTE fo_charset;
   LOGFONT fo_logfont;
 public:
-  FontObject () : fo_hfont (0) {}
+  FontObject () : fo_hfont (0), fo_bitmap_font (false), fo_charset (DEFAULT_CHARSET) {}
   ~FontObject () {if (fo_hfont) DeleteObject (fo_hfont);}
   /// <summary>
   /// フォントを作る。lfHeight と lfWidth は 96 DPI での大きさ (logfont () も同じ)。
@@ -40,6 +42,15 @@ public:
   /// 画面での大きさの LOGFONT を返す。Windows や IME にフォントを渡すときに使う。
   /// </summary>
   LOGFONT device_logfont () const;
+  /// <summary>
+  /// FixedSys のようなビットマップフォントかどうかを返す。
+  /// ビットマップフォントでは、ない文字をほかのフォントで補う Windows の機能が働かない。
+  /// </summary>
+  bool bitmap_font_p () const {return fo_bitmap_font;}
+  /// <summary>
+  /// 実際に選ばれたフォントの文字セットを返す。logfont () で指定したものと違うことがある。
+  /// </summary>
+  BYTE charset () const {return fo_charset;}
   static const bool update (LOGFONT &lf, const lisp keys, const bool recommend_size_p);
   static const int dpi ()
     {
@@ -94,7 +105,7 @@ protected:
   static const UINT fs_lang_id[];
   static const lisp *const fs_lang_key[];
   static const char *const fs_regent[];
-  struct fontface {const char *disp, *print; int charset;};
+  struct fontface {const char *face; int charset;};
   static const fontface fs_default_face[];
 public:
   enum
@@ -149,9 +160,7 @@ public:
   int size_pixel_p () const {return fs_size_pixel;}
 
   static const char *regent (int n) {return fs_regent[n];}
-  static const char *default_face (int n, int print)
-    {return (!print || !fs_default_face[n].print
-             ? fs_default_face[n].disp : fs_default_face[n].print);}
+  static const char *default_face (int n) {return fs_default_face[n].face;}
   static int default_charset (int n) {return fs_default_face[n].charset;}
   static UINT lang_id (int n) {return fs_lang_id[n];}
   static const lisp lang_key (int n) {return *fs_lang_key[n];}

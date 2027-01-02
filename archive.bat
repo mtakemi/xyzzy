@@ -36,6 +36,7 @@ mkdir %DISTDIR%\reference
 mkdir %DISTDIR%\site-lisp
 
 xcopy /F /G /H /R /K /Y *.exe %DISTDIR% || exit /b 1
+xcopy /F /G /H /R /K /Y LICENSE %DISTDIR% || exit /b 1
 xcopy /F /G /H /R /K /Y LICENSE %DISTDIR%\docs\ || exit /b 1
 xcopy /F /G /H /R /K /Y LEGAL.md %DISTDIR%\docs\ || exit /b 1
 xcopy /F /G /H /R /K /Y /S /E lisp %DISTDIR%\lisp\ || exit /b 1
