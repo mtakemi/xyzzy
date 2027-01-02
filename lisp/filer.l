@@ -600,7 +600,14 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
 		(unless (eq ie ':skip)
 		  (go retry))))
 	    (access-denied ()
-	      (cond ((file-directory-p file)
+	      (cond ((si:*directory-link-p file)
+		     ;; リンクは別のドライブに移せない。参照先の中身を移動しないように、
+		     ;; コピーしてからリンクだけを消す
+		     (create-directory to-file :if-exists :skip)
+		     (filer-do-copy (directory file :absolute t)
+				    to-file (length file))
+		     (ignore-errors (delete-directory file)))
+		    ((file-directory-p file)
 		     (create-directory to-file :if-exists :skip)
 		     (filer-do-move (directory file :absolute t)
 				    to-file (length file))
@@ -751,7 +758,11 @@ K:mkdir  L:ドライブ  M:移動  N:ファイル名  O:圧縮  P:DIR??"
       (tagbody
 	retry
 	(handler-case
-	    (cond ((file-directory-p file)
+	    (cond ((si:*directory-link-p file)
+		   ;; 参照先の中身を消さないように、リンクだけを消す
+		   (or *filer-delete-mask*
+		       (delete-directory file :if-access-denied iad)))
+		  ((file-directory-p file)
 		   (let ((files (directory file :absolute t)))
 		     (cond ((null files)
 			    (or *filer-delete-mask*

@@ -854,6 +854,7 @@ static symbols sys[] =
 
   /* pathnames.cc */
   SI_DEFUN3 (*file-operation, 3, 0, FFneed_rest),
+  SI_DEFUN3 (*directory-link-p, 1, 0, 0),
 
   /* lprint.cc */
   SI_DEFUN3 (*print-condition, 1, 0, 0),
