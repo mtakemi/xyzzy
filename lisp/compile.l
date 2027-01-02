@@ -83,6 +83,7 @@
 
   ;; *STACK-DEPTH*: 現在のスタックの深さ
   (defvar *stack-depth* 0)
+  (defvar *local-macro-p* nil) ; MACROLETの中?
 
   ;; *STACK-DEPTH-MAX*: 最大のスタックの深さ
   (defvar *stack-depth-max* 0)
@@ -538,6 +539,69 @@
 			      :datum arg)))))
     vars))
 
+;;; このフォームの外側に、関数の外からは見えない変数、関数、ブロックなどがある?
+(defun local-environment-p ()
+  (or *local-macro-p*
+      (dolist (env (list *bound-vars* *block-environment* *tagbody-environment*))
+	(when (dolist (x env)
+		(unless (eq x 'closure)
+		  (return t)))
+	  (return t)))))
+
+;;; 引数の初期値のフォームをコンパイルする。評価するときは引数はまだスタックフレームに
+;;; ないので、VARSをすべて「closureから参照された」とみなして、名前で参照させる。
+(defun compile-init-form (form vars)
+  (let ((*stack-depth* 0)
+	(*stack-depth-max* 0)
+	(*stack-frame-index* 0)
+	(*stack-frame-max* 0)
+	(*insn-list* nil)
+	(*bound-vars* (cons vars *bound-vars*)))
+    (compile-form form)
+    (output-bytecode (optimize-insn (nreverse *insn-list*)) 0)))
+
+;;; 引数リストの初期値のフォームは、そのまま実行時に評価されるので、外側のローカル関数や
+;;; 変数が見えない。外側にそういうものがあれば、コンパイルしたものに置き換える。なければ、
+;;; 引数リストは変えずに、初期値のclosureから参照される引数を調べるだけにする。
+;;; 引数のspecial宣言は本体に入ってから効くので、ここでは見ない。
+;;; ARGSはparse-lambda-listの値。新しい引数リストを返す。
+(defun compile-init-forms (lambda-list args)
+  (let ((localp (local-environment-p))
+	(vars '())
+	(mode nil)
+	(result '()))
+    (flet ((add-var (name)
+	     (push (list name (global-special-p name) 'init nil) vars)))
+      (dolist (arg lambda-list)
+	(cond ((member arg '(&optional &rest &key &aux) :test #'eq)
+	       (setq mode arg))
+	      ((atom arg)
+	       (add-var arg))
+	      (t
+	       (let ((init (cadr arg)))
+		 (unless (or (null init)
+			     (and (atom init)
+				  (not (symbolp init)))
+			     (and (consp init)
+				  (eq (car init) 'quote)))
+		   (if localp
+		       (setq arg (list* (car arg)
+					(compile-init-form init vars)
+					(cddr arg)))
+		     (ignore-errors (compile-init-form init vars)))))
+	       (add-var (if (consp (car arg)) (cadar arg) (car arg)))
+	       (when (and (not (eq mode '&aux))
+			  (caddr arg))
+		 (add-var (caddr arg)))))
+	(push arg result)))
+    (dolist (v vars)
+      (when (eq (bound-var-refered-from-closure-p v) 't)
+	(setf (bound-var-refered-from-closure-p
+	       (assoc (bound-var-symbol v) args :test #'eq))
+	      't)))
+    (nreverse result)))
+
+;;; (values 宣言 interactive 引数の数 引数リスト) を返す。
 (defun compile-lambda (form)
   (multiple-value-bind (decl body)
       (lisp::find-declaration (cddr form))
@@ -545,13 +609,14 @@
 	(lisp::find-interactive body)
       (let* ((*stack-frame-index* *stack-frame-index*)
 	     (args (parse-lambda-list (cadr form)))
+	     (lambda-list (compile-init-forms (cadr form) args))
 	     (nargs (length args)))
 	(push args *bound-vars*)
 	(make-stack-frame args)
 	(mark-special-vars (process-declare decl))
 	(compile-progn body)
 	(pop *bound-vars*)
-	(values decl intr nargs)))))
+	(values decl intr nargs lambda-list)))))
 
 (defun compile-closure (form)
   (let ((*stack-depth* 0)
@@ -562,16 +627,17 @@
 	decl
 	intr
 	nargs
+	lambda-list
 	insn)
     (push 'closure *tagbody-environment*)
     (push 'closure *block-environment*)
     (push 'closure *bound-vars*)
-    (multiple-value-setq (decl intr nargs) (compile-lambda form))
+    (multiple-value-setq (decl intr nargs lambda-list) (compile-lambda form))
     (pop *bound-vars*)
     (pop *block-environment*)
     (pop *tagbody-environment*)
     (setq insn (optimize-insn (nreverse *insn-list*)))
-    `(lambda ,(cadr form) ,@decl ,@intr ,(output-bytecode insn nargs))))
+    `(lambda ,lambda-list ,@decl ,@intr ,(output-bytecode insn nargs))))
 
 (defun compile-toplevel (fn form)
   (cond ((eq (car form) 'quote)
@@ -947,19 +1013,42 @@
   (check-type (car form) symbol)
   (multiple-value-bind (goal closurep)
       (find-block (car form))
-    (when (and (not closurep)
-	       (/= (cadadr goal) *stack-depth*))
-      (setq *stack-depth* (cadadr goal))
-      (output-insn 'insn-adjust-stack *stack-depth*))
-    (cond ((endp (cdr form))
-	   (compile-form 'nil))
-	  ((endp (cddr form))
-	   (compile-form (cadr form)))
-	  (t
-	   (compile-error "RETURN-FROMフォームの形式が不正です: ~S" form)))
-    (if closurep
-	(output-insn 'insn-return goal)
-      (output-insn 'insn-goto (cadr goal)))))
+    (unless (endp (cddr form))
+      (compile-error "RETURN-FROMフォームの形式が不正です: ~S" form))
+    (let ((value (cadr form))
+	  (depth (cadadr goal)))
+      (cond (closurep
+	     (compile-form value)
+	     (output-insn 'insn-return goal))
+	    (t
+	     (cond ((= depth *stack-depth*)
+		    (compile-form value))
+		   ((or (atom value)
+			(eq (car value) 'quote)
+			(eq (car value) 'function))
+		    ;; 値を積むだけなので、先にスタックを戻してよい
+		    (output-insn 'insn-adjust-stack depth)
+		    (setq *stack-depth* depth)
+		    (compile-form value))
+		   (t
+		    (compile-form value)
+		    (compile-lower-value depth)))
+	     (output-insn 'insn-goto (cadr goal)))))))
+
+;;; スタックの一番上の値 (多値も) を残して、その下をDEPTHまで捨てる。
+;;; VALUEを評価する前にスタックを戻すと、評価の途中で内側のBLOCKやCATCHに抜けたときに、
+;;; そこで待っている引数などが壊れている。
+(defun compile-lower-value (depth)
+  (let ((*stack-frame-index* *stack-frame-index*)
+	(var (make-variable (gensym)))
+	(end-tag (make-tag (gensym "RETURN-FROM"))))
+    (make-stack-frame (list var))
+    (output-insn 'insn-save-multiple-value end-tag)
+    (output-insn 'insn-lexical-set var)
+    (output-insn 'insn-discard)
+    (output-insn 'insn-adjust-stack depth)
+    (output-insn 'insn-lexical-ref var)
+    (output-label end-tag)))
 
 (defun compile-if (form)
   (let ((l (length form)))
@@ -1125,7 +1214,8 @@
     (setq *macro-environment* (append vars *macro-environment*))
     (multiple-value-bind (decl body)
 	(lisp::find-declaration (cdr form))
-      (compile-progn body))
+      (let ((*local-macro-p* t))
+	(compile-progn body)))
     (compile-flet-unbind vars)))
 
 (defun compile-save-excursion (form)

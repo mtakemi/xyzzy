@@ -183,6 +183,13 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
     0.2.2.235 と同じ結果になります。
 
+  * バイトコンパイルすると、`handler-case` の `:no-error` がエラーになる問題を修正 ([xyzzy-022/xyzzy#62])
+
+    `return-from` の値を計算する途中で、内側の `block` や `catch` などに抜けると、結果が正しくない問題です。
+
+  * バイトコンパイルすると、`labels` や `lambda` の引数の初期値から、外側のローカル関数や変数が
+    見えない問題を修正 ([xyzzy-022/xyzzy#61])
+
 
 既知の問題
 ----------
@@ -205,3 +212,5 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   [xyzzy-022/xyzzy#256]: https://github.com/xyzzy-022/xyzzy/issues/256
   [xyzzy-022/xyzzy#422]: https://github.com/xyzzy-022/xyzzy/issues/422
   [xyzzy-022/xyzzy#426]: https://github.com/xyzzy-022/xyzzy/issues/426
+  [xyzzy-022/xyzzy#61]: https://github.com/xyzzy-022/xyzzy/issues/61
+  [xyzzy-022/xyzzy#62]: https://github.com/xyzzy-022/xyzzy/issues/62
