@@ -218,6 +218,7 @@ print_circle::lookup (lisp object) const
 void
 print_circle::setup1 (lisp object)
 {
+  check_stack_overflow ();
   while (1)
     {
       if (immediatep (object))

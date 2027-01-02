@@ -169,6 +169,11 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
 
     そのまま保存すると、残りの内容が失われました。大きすぎて開けないことを、エラーで知らせます。
 
+  * 入れ子が非常に深いリストなどで、異常終了する問題を修正 ([xyzzy-022/xyzzy#256])
+
+    `equal`、`copy-tree`、`subst` などは「スタックオーバーフロー」のエラーになります。
+    ガベージコレクションは、入れ子の深さに関係なく動きます。
+
 
 既知の問題
 ----------
@@ -188,3 +193,4 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   [0.2.2.300 のリリースノート]: release-note-0.2.2.300.md
   [xyzzy-022/xyzzy#421]: https://github.com/xyzzy-022/xyzzy/issues/421
   [xyzzy-022/xyzzy#348]: https://github.com/xyzzy-022/xyzzy/issues/348
+  [xyzzy-022/xyzzy#256]: https://github.com/xyzzy-022/xyzzy/issues/256

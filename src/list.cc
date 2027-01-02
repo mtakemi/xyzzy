@@ -142,6 +142,7 @@ Fcons (lisp x, lisp y)
 static int
 tree_equal (lisp x, lisp y, seq_testproc &t)
 {
+  check_stack_overflow ();
   if (consp (x))
     return (consp (y)
             && tree_equal (xcar (x), xcar (y), t)
@@ -405,6 +406,7 @@ copy_tree (lisp object, lisp seen)
   if (!consp (object))
     return object;
   QUIT;
+  check_stack_overflow ();
 
   // circular list.
   lisp copy = assq (object, seen);
@@ -525,6 +527,7 @@ subst (lisp tree, lisp newi, test_proc &test)
   if (!consp (tree))
     return tree;
   QUIT;
+  check_stack_overflow ();
   lisp a = subst (xcar (tree), newi, test);
   protect_gc gcpro (a);
   lisp d = subst (xcdr (tree), newi, test);
@@ -560,6 +563,7 @@ nsubst (lisp tree, lisp newi, test_proc &test)
   if (consp (tree))
     {
       QUIT;
+      check_stack_overflow ();
       xcar (tree) = nsubst (xcar (tree), newi, test);
       xcdr (tree) = nsubst (xcdr (tree), newi, test);
     }
@@ -599,6 +603,7 @@ sublis (lisp alist, lisp tree, seq_testproc &t)
   if (!consp (tree))
     return tree;
   QUIT;
+  check_stack_overflow ();
   lisp a = sublis (alist, xcar (tree), t);
   protect_gc gcpro (a);
   lisp d = sublis (alist, xcdr (tree), t);
@@ -624,6 +629,7 @@ nsublis (lisp alist, lisp tree, seq_testproc &t)
   if (consp (tree))
     {
       QUIT;
+      check_stack_overflow ();
       xcar (tree) = nsublis (alist, xcar (tree), t);
       xcdr (tree) = nsublis (alist, xcdr (tree), t);
     }
@@ -793,6 +799,7 @@ static int
 tree_find (lisp tree, test_proc &test)
 {
   QUIT;
+  check_stack_overflow ();
   return (test.test (tree)
           || (consp (tree)
               && (tree_find (xcar (tree), test)
@@ -810,6 +817,7 @@ static int
 tree_count (lisp tree, test_proc &test)
 {
   QUIT;
+  check_stack_overflow ();
   if (test.test (tree))
     return 1;
   if (!consp (tree))

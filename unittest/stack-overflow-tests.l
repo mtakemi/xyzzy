@@ -200,3 +200,100 @@
   => (((a b nil c 3 (3 2 1)) (a b nil c 3 (3 2 1)))
       ((a (5 6) f (1)) (a (5 6) f (1)))
       (20000 20000)))
+
+;;; 深い入れ子のデータ (xyzzy-022/xyzzy#256)
+;;;
+;;; C++ の中でデータを再帰でたどる関数。32MB のスタックを使い切るほど深いデータを作らなくても
+;;; 済むように、先に Lisp の再帰でスタックをほとんど使ってから呼ぶ。
+
+(defvar *stack-overflow-tests-calls* 0)
+
+(defun stack-overflow-tests--burn (n fn)
+  (incf *stack-overflow-tests-calls*)
+  (if (<= n 0)
+      (funcall fn)
+    (+ 0 (stack-overflow-tests--burn (- n 1) fn))))
+
+(defun stack-overflow-tests--on-deep-stack (fn)
+  "スタックをほとんど使った状態で FN を呼んで、その値を返す。"
+  (let ((*stack-overflow-tests-calls* 0)
+	(result nil))
+    (stack-overflow-tests--catch
+      (stack-overflow-tests--burn 1000000 nil))
+    (stack-overflow-tests--burn
+     (- *stack-overflow-tests-calls* 400)
+     #'(lambda ()
+	 (setq result (stack-overflow-tests--catch (funcall fn)))
+	 0))
+    result))
+
+(defun stack-overflow-tests--nest (fn n)
+  (let ((x nil))
+    (dotimes (i n x)
+      (setq x (funcall fn x)))))
+
+(defun stack-overflow-tests--list-depth (x)
+  (let ((n 0))
+    (while x
+      (setq x (car x))
+      (incf n))
+    n))
+
+(deftest stack-overflow-deep-tree-functions ()
+  "異常終了せず、stack-overflow になる"
+  (let ((a (stack-overflow-tests--nest #'list 60000))
+	(b (stack-overflow-tests--nest #'list 60000)))
+    (mapcar #'stack-overflow-tests--on-deep-stack
+	    (list #'(lambda () (equal a b))
+		  #'(lambda () (equalp a b))
+		  #'(lambda () (tree-equal a b))
+		  #'(lambda () (copy-tree a))
+		  #'(lambda () (subst 1 2 a))
+		  #'(lambda () (nsubst 1 2 a))
+		  #'(lambda () (sublis '((1 . 2)) a))
+		  #'(lambda () (nsublis '((1 . 2)) a))
+		  #'(lambda () (si:*tree-find 1 a))
+		  #'(lambda () (si:*tree-count 1 a))
+		  #'(lambda () (format nil "~S" a))
+		  #'(lambda () (let ((*print-circle* t))
+				 (format nil "~S" a))))))
+  => (:overflow :overflow :overflow :overflow :overflow :overflow
+      :overflow :overflow :overflow :overflow :overflow :overflow))
+
+(deftest stack-overflow-deep-vectors ()
+  (let ((a (stack-overflow-tests--nest #'vector 20000))
+	(b (stack-overflow-tests--nest #'vector 20000)))
+    (stack-overflow-tests--on-deep-stack #'(lambda () (equalp a b))))
+  => :overflow)
+
+(deftest stack-overflow-data-is-intact ()
+  "途中であふれても、もとのデータは壊れず、そのあとの処理も正しい"
+  (let ((a (stack-overflow-tests--nest #'list 60000)))
+    (stack-overflow-tests--on-deep-stack #'(lambda () (nsubst 1 2 a)))
+    (stack-overflow-tests--on-deep-stack #'(lambda () (subst 1 2 a)))
+    (list (stack-overflow-tests--list-depth a)
+	  (stack-overflow-tests--list-depth (subst 1 2 a))
+	  (subst 1 2 '(1 (2 3) 2))
+	  (equal '(1 (2 3)) (list 1 (list 2 3)))
+	  (copy-tree '(1 (2 . 3)))))
+  => (60000 60000 (1 (1 3) 1) t (1 (2 . 3))))
+
+(deftest gc-deeply-nested-data ()
+  "GC はスタックの残りが少なくても、深い入れ子の中身をすべて残す"
+  (let ((a (stack-overflow-tests--nest #'list 100000))
+	(v (stack-overflow-tests--nest #'vector 50000))
+	(w (stack-overflow-tests--nest #'(lambda (x) (list x (format nil "~D" 7))) 20000)))
+    (stack-overflow-tests--on-deep-stack
+     #'(lambda ()
+	 (gc)
+	 ;; 残っていなければ、ここで使い回されて壊れる
+	 (dotimes (i 100000) (list i))
+	 (gc)))
+    (list (stack-overflow-tests--list-depth a)
+	  (let ((n 0))
+	    (while v (setq v (svref v 0)) (incf n))
+	    n)
+	  (let ((n 0))
+	    (while (and w (string= (cadr w) "7")) (setq w (car w)) (incf n))
+	    n)))
+  => (100000 50000 20000))

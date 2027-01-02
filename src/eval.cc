@@ -29,6 +29,7 @@ class check_stack_depth
 public:
   check_stack_depth ();
   void check ();
+  char *address (size_t reserve) const {return base + reserve;}
   friend class stack_reserve;
 };
 
@@ -54,6 +55,12 @@ void
 check_stack_overflow ()
 {
   stack_depth.check ();
+}
+
+char *
+stack_limit_address (size_t reserve)
+{
+  return stack_depth.address (reserve);
 }
 
 stack_reserve::stack_reserve ()

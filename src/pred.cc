@@ -483,6 +483,7 @@ equal (lisp x, lisp y, lisp seen)
     {
     case Tcons:
       QUIT;
+      check_stack_overflow ();
       if (lisp dup = assq (x, seen))
         return boole (xcdr (dup) == y);
       seen = xcons (xcons (x, y), seen);
@@ -552,6 +553,8 @@ equalp (lisp x, lisp y, lisp seen)
 
   if (immediatep (x) || immediatep (y))
     return Qnil;
+
+  check_stack_overflow ();
 
   int xtype = object_typeof (x);
   int ytype = object_typeof (y);
