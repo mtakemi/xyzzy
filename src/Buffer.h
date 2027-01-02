@@ -942,7 +942,8 @@ struct ReadFileContext
       RFCS_NOERR,
       RFCS_OPEN,
       RFCS_MEM,
-      RFCS_IOERR
+      RFCS_IOERR,
+      RFCS_TOO_LARGE  // 一度に読める大きさ (INT_MAX バイト) を超えている
     };
   int r_status;
   eol_code r_expect_eol;

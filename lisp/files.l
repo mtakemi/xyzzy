@@ -624,6 +624,9 @@ find-file-default-encoding にする。"
     (unless (and (valid-path-p filename)
 		 (file-exist-p filename))
       (error "~a\nファイルまたはディレクトリが見つかりません" filename))
+    ;; 読めないと分かっているのに、今の内容を消さない
+    (when (> (or (file-length filename) 0) #x7fffffff)
+      (error "~a\nファイルが大きすぎます。2GB 以上のファイルは開けません" filename))
     (when (and (need-buffer-save-p (selected-buffer))
 	       (not (no-or-yes-p "バッファが変更されています。変更内容を破棄しますか?")))
       (return-from read-file nil))

@@ -165,6 +165,10 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     エクスプローラに任せる」を使っていないときの問題です。
     別のドライブへの移動でも、参照先のファイルは移動せず、コピーします。
 
+  * 2GB 以上のファイルを開くと、途中までの短いファイルとして表示される問題を修正 ([xyzzy-022/xyzzy#348])
+
+    そのまま保存すると、残りの内容が失われました。大きすぎて開けないことを、エラーで知らせます。
+
 
 既知の問題
 ----------
@@ -183,3 +187,4 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   [QuickTour - XyzzyWiki]: http://xyzzy.s53.xrea.com/wiki/index.php?QuickTour
   [0.2.2.300 のリリースノート]: release-note-0.2.2.300.md
   [xyzzy-022/xyzzy#421]: https://github.com/xyzzy-022/xyzzy/issues/421
+  [xyzzy-022/xyzzy#348]: https://github.com/xyzzy-022/xyzzy/issues/348

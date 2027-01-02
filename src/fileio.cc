@@ -230,15 +230,15 @@ detect_encoding (const mapf &mf)
     size = INT_MAX;
 
   return detect_char_encoding (static_cast <const char *> (mf.base ()),
-                               min (static_cast <int> (mf.size ()), static_cast <int> (size)),
-                               mf.size ());
+                               static_cast <int> (min (mf.size (), static_cast <size_t> (size))),
+                               static_cast <int> (min (mf.size (), static_cast <size_t> (INT_MAX))));
 }
 
 static eol_code
 detect_eol_code (const mapf &mf)
 {
   const u_char *p = (const u_char *)mf.base ();
-  const u_char *const pe = p + min (0x8000UL, mf.size ());
+  const u_char *const pe = p + min (static_cast <size_t> (0x8000), mf.size ());
 
   if (p < pe)
     {
@@ -276,6 +276,13 @@ Buffer::read_file_contents (ReadFileContext &rfc, const char *filename,
   bb = min (bb, be);
   if (read_size >= 0)
     be = min (be, bb + read_size);
+
+  // 文字の位置は 32bit なので、これ以上は扱えない。途中までを読むと、保存したときに残りを失う
+  if (be - bb > INT_MAX)
+    {
+      rfc.r_status = ReadFileContext::RFCS_TOO_LARGE;
+      return 0;
+    }
 
   xinput_strstream str (bb, be - bb);
 
@@ -358,7 +365,9 @@ Buffer::readin_chunk (ReadFileContext &rfc, const char *filename)
       rfc.r_errcode = GetLastError ();
       return 0;
     }
-  xinput_strstream str ((const char *)mf.base (), mf.size ());
+  // 読むのは先頭の 1 つのチャンクだけ
+  xinput_strstream str ((const char *)mf.base (),
+                        static_cast <int> (min (mf.size (), static_cast <size_t> (INT_MAX))));
 
   try
     {
