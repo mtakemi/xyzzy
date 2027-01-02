@@ -190,6 +190,12 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   * バイトコンパイルすると、`labels` や `lambda` の引数の初期値から、外側のローカル関数や変数が
     見えない問題を修正 ([xyzzy-022/xyzzy#61])
 
+  * `setf` が、場所の引数と新しい値を、書いた順に評価しないことがある問題を修正 ([xyzzy-022/xyzzy#63])
+
+    `defsetf` の長い形式と `define-setf-method` で定義した場所 (`nth`、`aref`、`gethash` など) が対象です。
+
+    この 3 つは、`.lc` を作り直すと直ります。拡張の `.lc` は、必要ならバイトコンパイルし直してください。
+
 
 既知の問題
 ----------
@@ -214,3 +220,4 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   [xyzzy-022/xyzzy#426]: https://github.com/xyzzy-022/xyzzy/issues/426
   [xyzzy-022/xyzzy#61]: https://github.com/xyzzy-022/xyzzy/issues/61
   [xyzzy-022/xyzzy#62]: https://github.com/xyzzy-022/xyzzy/issues/62
+  [xyzzy-022/xyzzy#63]: https://github.com/xyzzy-022/xyzzy/issues/63

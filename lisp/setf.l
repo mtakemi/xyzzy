@@ -97,6 +97,13 @@
       (error "複数の格納変数があります"))
     (values vars vals stores store-form access-form)))
 
+;;; FORMSを評価しても、ほかの変数の値が変わらない?
+(defun setf-simple-forms-p (forms)
+  (dolist (x forms t)
+    (unless (or (symbolp x)
+		(constantp x))
+      (return nil))))
+
 (defun optimize-setf-method (vars vals stores store-form access-form newvalues)
   (let ((new-vars '())
 	(new-vals '())
@@ -106,9 +113,18 @@
 	 (val vals (cdr val)))
 	((endp var))
       (cond ((or (constantp (car val))
-		 (symbolp (car val)))
-	     (setq store-form (nsubst (car val) (car var) store-form :test #'eq))
-	     (setq access-form (nsubst (car val) (car var) access-form :test #'eq)))
+		 ;; あとで評価する式が変数の値を変えるかもしれなければ、一時変数に入れる
+		 (and (symbolp (car val))
+		      (setf-simple-forms-p (cdr val))
+		      (setf-simple-forms-p newvalues)))
+	     (let ((new (car val))
+		   (old (car var)))
+	       (setq store-form (subst new old store-form :test #'eq))
+	       (setq access-form (subst new old access-form :test #'eq))
+	       ;; あとの式は、前の一時変数を参照していることがある
+	       (setq val (cons new
+			       (mapcar #'(lambda (x) (subst new old x :test #'eq))
+				       (cdr val))))))
 	    (t
 	     (push (car var) new-vars)
 	     (push (car val) new-vals))))
@@ -117,11 +133,13 @@
 	((endp store))
       (if (or (constantp (car newvalue))
 	      (symbolp (car newvalue)))
-	  (setq store-form (nsubst (car newvalue) (car store) store-form :test #'eq))
+	  (setq store-form (subst (car newvalue) (car store) store-form :test #'eq))
 	(progn
 	  (push (car store) new-stores)
 	  (push (car newvalue) new-newvalues))))
-    (values new-vars new-vals new-stores store-form access-form new-newvalues)))
+    ;; let* で束縛するので、評価する順に並べる
+    (values (nreverse new-vars) (nreverse new-vals) (nreverse new-stores)
+	    store-form access-form (nreverse new-newvalues))))
 
 ;;;(defun setf-expand-1 (place newvalue env)
 ;;;  (if (atom place)

@@ -175,3 +175,74 @@
 	    (funcall fn 1)))
   => (a &optional (b (+ a 1)) &key (c (list b) cp))
   => (1 2 (2) nil))
+
+;;; setf の評価の順序 (xyzzy-022/xyzzy#63)
+
+(defvar *compile-tests-log* nil)
+(defvar *compile-tests-table* nil)
+
+(defun compile-tests--log (x)
+  (push x *compile-tests-log*)
+  x)
+
+(defun compile-tests--store (value &rest args)
+  (push (append args (list value)) *compile-tests-table*)
+  value)
+
+(defsetf compile-tests--place (a b) (v)
+  `(compile-tests--store ,v ,a ,b))
+
+;; 2 つ目の式が、1 つ目の一時変数を参照する
+(define-setf-method compile-tests--method (a b)
+  (let ((ta (gensym)) (tb (gensym)) (store (gensym)))
+    (values (list ta tb) (list a `(list ,ta ,b)) (list store)
+	    `(compile-tests--store ,store ,ta ,tb)
+	    `(compile-tests--method ,ta ,tb))))
+
+(defmacro compile-tests--setf (&body body)
+  "BODY で格納された (引数 ... 値) のリストと、compile-tests--log の順序を返す。"
+  `(let ((*compile-tests-log* nil)
+	 (*compile-tests-table* nil))
+     ,@body
+     (list (reverse *compile-tests-table*) (reverse *compile-tests-log*))))
+
+(deftest defsetf-evaluates-subforms-in-order ()
+  (compile-tests--setf
+    (setf (compile-tests--place (compile-tests--log 1) (compile-tests--log 2))
+	  (compile-tests--log 3)))
+  => (((1 2 3)) (1 2 3)))
+
+(deftest defsetf-variable-changed-by-later-subform ()
+  (let ((x 2))
+    (compile-tests--setf
+      (setf (compile-tests--place x (incf x)) :v)))
+  => (((2 3 :v)) nil))
+
+(deftest defsetf-variable-changed-by-new-value ()
+  (let ((x 2))
+    (compile-tests--setf
+      (setf (compile-tests--place x 0) (incf x))
+      (setf (compile-tests--place 1 x) x)))
+  => (((2 0 3) (1 3 3)) nil))
+
+(deftest setf-builtin-places-evaluation-order ()
+  (let ((l (list 1 2 3)) (v (vector 0 0 0)) (i 0) (j 0) (p (list :a 1)) (k :a))
+    (setf (nth i l) (incf i))
+    (setf (aref v j) (incf j))
+    (setf (getf p k) (progn (setq k :b) 9))
+    (list l (coerce v 'list) p))
+  => ((1 2 3) (1 0 0) (:a 9)))
+
+(deftest setf-method-refering-earlier-temporary ()
+  (let ((x 5))
+    (compile-tests--setf
+      (setf (compile-tests--method (compile-tests--log 1) (compile-tests--log 2))
+	    (compile-tests--log 3))
+      (setf (compile-tests--method x 2) 3)
+      (setf (compile-tests--method x (incf x)) (incf x))))
+  => (((1 (1 2) 3) (5 (5 2) 3) (5 (5 6) 7)) (1 2 3)))
+
+(deftest setf-simple-place-expansion ()
+  "変数と定数だけなら、今までどおり一時変数を使わない"
+  (values (macroexpand-1 '(setf (compile-tests--place 1 x) y)))
+  => (compile-tests--store y 1 x))
