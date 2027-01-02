@@ -179,6 +179,10 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
     `(ash 64 -32)` が 0 でなく 64 になるなど、32 以上ずらしたときの問題です。
     負の大きな整数で結果が 1 ずれる問題と、ずらす数が非常に大きいと異常終了する問題も修正しました。
 
+  * `last` が、`(1 2 . 3)` のようなドットリストでエラーになる問題を修正 ([xyzzy-022/xyzzy#426])
+
+    0.2.2.235 と同じ結果になります。
+
 
 既知の問題
 ----------
@@ -200,3 +204,4 @@ lisp/ 配下や etc/ 配下をカスタマイズしている場合は
   [xyzzy-022/xyzzy#348]: https://github.com/xyzzy-022/xyzzy/issues/348
   [xyzzy-022/xyzzy#256]: https://github.com/xyzzy-022/xyzzy/issues/256
   [xyzzy-022/xyzzy#422]: https://github.com/xyzzy-022/xyzzy/issues/422
+  [xyzzy-022/xyzzy#426]: https://github.com/xyzzy-022/xyzzy/issues/426

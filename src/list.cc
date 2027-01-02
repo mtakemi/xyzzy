@@ -218,13 +218,36 @@ Fnthcdr (lisp n, lisp list)
   return list;
 }
 
+/// <summary>
+/// LIST のコンスの数を返す。ドットリストでもよい。循環していれば -1 を返す。
+/// </summary>
+static int
+count_conses (lisp list)
+{
+  int n = 0;
+  for (lisp slow = list; consp (list); slow = xcdr (slow))
+    {
+      n++;
+      list = xcdr (list);
+      if (!consp (list))
+        break;
+      n++;
+      list = xcdr (list);
+      if (list == xcdr (slow))
+        return -1;
+    }
+  return n;
+}
+
 lisp
 Flast (lisp list, lisp n)
 {
-  lisp l = Flist_length (list);
-  if (l == Qnil)
+  if (list != Qnil && !consp (list))
+    FEtype_error (list, Qlist);
+  // list-length はドットリストをエラーにするので使わない
+  int ll = count_conses (list);
+  if (ll < 0)
     FEprogram_error (Eargument_is_circle);
-  int ll = fixnum_value (l);
   int nn;
   if (!n || n == Qnil)
     nn = 1;

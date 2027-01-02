@@ -17363,6 +17363,8 @@ flet と違って、定義した関数の本体の中から、自分自身や同
   (last '(a b c d))     =&gt; (d)
   (last '(a b c d) 2)   =&gt; (c d)
   (last '(a b c d) 5)   =&gt; (a b c d)
+  ;;; ドットリストでは、末尾のコンスからN個分を返す。
+  (last '(a b . c))     =&gt; (b . c)
 </description>
 <seealso>butlast</seealso>
 <seealso>subseq</seealso>
