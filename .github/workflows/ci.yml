@@ -2,10 +2,12 @@
 name: CI
 
 on:
-  # master は含めない。内容は develop で確かめてあり、リリースのときはタグの push で
+  # release/** は含めない。master への Pull Request (下書きでもよい) で確かめるので、
+  # 含めると同じ内容を 2 回確かめることになる。
+  # master も含めない。内容は Pull Request で確かめてあり、リリースのときはタグの push で
   # release.yml がビルドとテストを行う
   push:
-    branches: [develop, 'feature/**', 'fix/**', 'release/**']
+    branches: [develop, 'feature/**', 'fix/**']
     # 文書だけの変更では動かさない (ほかのファイルも変わっていれば動く)
     paths-ignore:
       - 'docs/**'

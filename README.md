@@ -65,12 +65,14 @@ xyzzy 0.2.2 系列は以下の観点を重視したバージョンです。
 ## 開発
 
 オリジナルの開発は https://github.com/xyzzy-022 という GitHub Organization で行われています。
-この派生版への変更は、https://github.com/mtakemi/xyzzy に Pull Request を送ってください。以下の方針は、オリジナルから引き継いでいます。
+この派生版への変更は、https://github.com/mtakemi/xyzzy の開発中の release ブランチに Pull Request を送ってください。以下の方針は、ブランチモデル以外はオリジナルから引き継いでいます。
 
-  * ブランチモデルは [A successful Git branching model] に従います
-    * topic ブランチ、develop ブランチ、release ブランチ、master ブランチ
-    * topic ブランチで開発して develop ブランチの `merge --no-ff`
-    * Fast Forward な merge だと問題があった時に revert するのが面倒なので、かならず `--no-ff` でマージコミットを生成する
+  * ブランチモデルは [A successful Git branching model] を簡単にしたものです
+    * release ブランチ (`release/v0.2.2.303` など): 次のバージョンの開発に使う。前のバージョンを公開したら master ブランチから作り、そのバージョンに入れる修正を直接コミットする
+    * master ブランチ: 公開したバージョンの内容。release ブランチから Pull Request で merge する
+    * develop ブランチ: 公開したあとに master ブランチを merge して、内容を合わせる (GitHub の既定のブランチ)
+    * topic ブランチ (`feature/...`、`fix/...`): 大きな変更や、どのバージョンに入れるか決まっていない変更にだけ使う。入れるときに release ブランチへ merge する
+    * Fast Forward な merge だと問題があった時に revert するのが面倒なので、かならず `--no-ff` でマージコミットを生成する (Pull Request では squash と rebase を使わない)
     * master ブランチは常にリリース可能な状態に置く
   * チケット・ドリブン
     * とりあえず気づいたことは GitHub Issues に登録しておく
@@ -115,12 +117,25 @@ xyzzy 0.2.2 系列は以下の観点を重視したバージョンです。
 
   * リリースは不定期
     * オリジナルは、毎月 29 日（肉の日）の定期リリースのあと、0.2.2.253 (2014-04-29) で止まっている
+  * 開発の始め方
+    1. master ブランチから `release/vVERSION` ブランチを作る
+    2. `src/version.h` の `PROGRAM_MINOR_REVISION` を上げ、`docs/release-note-VERSION.md` を「リリース日: 未定」で作ってコミットする
+    3. push して、master ブランチへの Pull Request を下書きで作る。CI はこの Pull Request で動く
+       * フォークしたリポジトリなので、宛先がオリジナルにならないように指定する:
+         `gh pr create --repo mtakemi/xyzzy --base master --head release/vVERSION --draft`
+    4. 修正をコミットするたびに、リリースノートにも書く
   * リリース手順
-    1. `src/version.h` の `PROGRAM_MINOR_REVISION` を上げ、`docs/release-note-VERSION.md` を書いてリリース日を入れる
-    2. push して、CI が成功することを確かめる
-    3. `git tag -a v0.2.2.300 -m "xyzzy 0.2.2.300"` のようにタグを作って、push する
+    1. `docs/release-note-VERSION.md` にリリース日を入れて push し、Pull Request の CI が成功することを確かめる
+    2. Pull Request の下書きを解除して、マージコミットで master ブランチに merge する
+    3. master ブランチの merge したコミットに `git tag -a v0.2.2.303 -m "xyzzy 0.2.2.303"` のようにタグを作って、push する
     4. GitHub Actions (`.github/workflows/release.yml`) がビルドとテストを行い、zip を付けた Release の下書きを作る
     5. 下書きの内容を確かめて、GitHub の画面で公開する
+    6. master ブランチを develop ブランチに `merge --no-ff` して push する
+    7. release ブランチは最新の 3 つを残して、古いものを消す (タグは消さない)。公開したバージョンの release ブランチには、もうコミットしない
+  * 開発中のバージョンより先に、急ぎの修正を公開するとき
+    1. master ブランチから `fix/...` ブランチを作って直す
+    2. 開発中のバージョンの番号を 1 つ上げ (ブランチの名前、`src/version.h`、リリースノート)、空いた番号の release ブランチを `fix/...` から作って公開する
+    3. 公開したら、master ブランチを開発中の release ブランチに merge する
   * zip には、このリポジトリの CI でビルドしたことの証明 (GitHub の artifact attestation) を付ける。次のように確かめられる
     * `gh attestation verify xyzzy-0.2.2.300.zip --repo mtakemi/xyzzy`
   * 手元で作るときは `dist.bat VERSION`（タグ作成、クリーンビルド、zip 作成。64bit 版を作る。32bit 版は `dist.bat VERSION Win32`）
